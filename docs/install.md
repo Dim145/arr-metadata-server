@@ -64,6 +64,17 @@ AMS_DATABASE_URL=postgres://ams:password@localhost:5432/ams cargo run --release
 The schema is maintained separately for each engine, under `migrations/`.
 Migrations run automatically at startup.
 
+A PostgreSQL in a container wants more shared memory than Docker gives one:
+a large query — the readings of Wikidata's links, of TVmaze's index or of
+IMDb's lists, a million rows — is run by several workers at once, which share
+their work in `/dev/shm`, 64 MB by default. Past it, the query fails with
+`could not resize shared memory segment … No space left on device`. The
+compose files give it 256 MB (`shm_size: 256mb`), taken only as a query needs
+it; with `docker run`, `--shm-size=256m`; under Kubernetes, an `emptyDir` with
+`medium: Memory` mounted on `/dev/shm`. Where that cannot be had,
+`ALTER DATABASE ams SET max_parallel_workers_per_gather = 0;` runs every query
+in one process instead, which needs none, at some cost in speed.
+
 ## Verifying the image
 
 An image published from a tag carries what is needed to check it, so that none

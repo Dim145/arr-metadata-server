@@ -7,6 +7,14 @@ may change what the API or the configuration means, and says so here.
 
 ## [Unreleased]
 
+### Changed
+
+- The compose files give PostgreSQL 256 MB of shared memory (`shm_size`):
+  Docker gives a container 64 MB of `/dev/shm`, and a large reading run by
+  several workers at once failed past it with "could not resize shared memory
+  segment … No space left on device". docs/install.md says what to give a
+  PostgreSQL run otherwise.
+
 ## [0.15.1] — 2026-11-04
 
 ### Fixed

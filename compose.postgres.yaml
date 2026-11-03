@@ -19,6 +19,11 @@ services:
     image: postgres:18-alpine
     container_name: arr-metadata-postgres
     restart: unless-stopped
+    # Room in /dev/shm for the segments a parallel query shares between its
+    # workers: Docker gives a container 64 MB, and a large reading — a list of a
+    # million links — came to more ("could not resize shared memory segment").
+    # Taken only as a query needs it.
+    shm_size: 256mb
 
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-ams}
