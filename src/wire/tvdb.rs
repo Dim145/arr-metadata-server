@@ -69,7 +69,7 @@ const ARTWORKS: &str = "https://artworks.thetvdb.com";
 const STILL_TYPE: i64 = 11;
 
 /// TheTVDB's id of a season poster's type.
-const SEASON_POSTER_TYPE: i64 = 7;
+pub(crate) const SEASON_POSTER_TYPE: i64 = 7;
 
 /// TheTVDB's genres, by id, name and slug (`/v4/genres`): what a genre of
 /// the catalogue is written as.

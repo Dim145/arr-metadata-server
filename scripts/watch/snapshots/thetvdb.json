@@ -1,16 +1,16 @@
 {
-  "taken": "2026-11-01",
+  "taken": "2026-12-04",
   "swagger": "https://raw.githubusercontent.com/thetvdb/v4-api/main/docs/swagger.yml",
-  "version": "4.7.10",
+  "version": "4.9.0",
   "main": {
-    "commit": "c1536e0b0109ad5349ec963fa8e9c4d778995390",
-    "date": "2024-05-11T18:58:03Z",
-    "subject": "Merge pull request #331 from thetvdb/absoluteNumber"
+    "commit": "ebb7cad70824a6702e2f322b0b2d7e7491ea6108",
+    "date": "2026-11-17T15:07:15Z",
+    "subject": "docs: align swagger with real responses (#134, #139) (#391)"
   },
   "pulls": {
-    "386": "docs(search): add primaryLanguage filter, bump to 4.8.0",
+    "392": "docs(search): note which /search filters ignore case (#385)",
+    "388": "docs(auth): document token lifetime and renewal, bump to 4.8.1",
     "379": "docs: fix broken Postman collection markdown link (#319)",
-    "370": "fixed /updates endpoint example",
     "341": "Update seasonextendedrecord docs",
     "325": "Set some fields to nullable in Link"
   }

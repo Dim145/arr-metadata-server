@@ -20,6 +20,13 @@ may change what the API or the configuration means, and says so here.
   kept: AniList shows them only to a query signed with its viewer's token,
   which the relay never kept either, and the list follows the schema.
 
+### Fixed
+
+- A season's poster chosen here reaches TheTVDB's record of the season
+  through the relay when TheTVDB has none: TheTVDB leaves `image` out of
+  such a season, as its swagger says since 4.9.0, and the poster was only
+  written over one already there.
+
 ## [0.15.1] — 2026-11-04
 
 ### Fixed

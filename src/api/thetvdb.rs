@@ -1480,8 +1480,9 @@ fn write_seasons(data: &mut Value, item: &MediaItem) -> bool {
 /// A season's locks into TheTVDB's record of it, and its episodes': its
 /// title as its name, put in when TheTVDB gives it none; its title and
 /// overview into the translations asked with it ([`write_translated`]); its
-/// chosen poster as its image; and each of its episodes as the catalogue's
-/// episode it is.
+/// chosen poster as its image, whether or not TheTVDB has one — it leaves
+/// `image` and `imageType` out of a season that has none (swagger 4.9.0);
+/// and each of its episodes as the catalogue's episode it is.
 fn write_season(data: &mut Value, item: &MediaItem, stored: &str) -> bool {
     let Value::Object(record) = data else {
         return false;
@@ -1500,10 +1501,12 @@ fn write_season(data: &mut Value, item: &MediaItem, stored: &str) -> bool {
         changed |= write_translated(record, item, &scope, "title", stored);
         changed |= write_translated(record, item, &scope, "overview", stored);
         if relay::season_locked(item, number, "primaryPoster")
-            && record.contains_key("image")
             && let Some(url) = relay::chosen_season_poster(season)
         {
             record.insert("image".to_string(), Value::String(url));
+            record
+                .entry("imageType")
+                .or_insert(Value::from(crate::wire::tvdb::SEASON_POSTER_TYPE));
             changed = true;
         }
     }
@@ -1843,8 +1846,8 @@ mod updates {
     /// as TheTVDB writes them. `seriesId` is for an episode's record alone,
     /// and `mergeToId` and `mergeToType` for a record deleted as the
     /// duplicate of another: both left out, as TheTVDB leaves them out of an
-    /// update — not the swagger's `mergeToEntityType`, a name the feed does
-    /// not use. A client that syncs by this list reads the record again, as
+    /// update — not `mergeToEntityType`, the swagger's name for it before
+    /// 4.9.0, which the feed does not use. A client that syncs by this list reads the record again, as
     /// after an edit at TheTVDB, and meets the locks laid into it.
     pub(super) fn record(changed: &Changed) -> Value {
         json!({
@@ -4039,6 +4042,19 @@ mod tests {
         assert!(write_season(&mut dvd, &item, "fra"));
         assert!(dvd.get("name").is_none());
         assert_eq!(dvd["episodes"][0]["name"], json!("Titre verrouillé 1x1"));
+
+        // A season TheTVDB has no picture of comes without `image` and
+        // `imageType` at all: the poster chosen here is still put in.
+        let mut bare = json!({
+            "id": 30272, "seriesId": 81189, "number": 1,
+            "type": { "id": 1, "type": "official", "name": "Aired Order" }
+        });
+        assert!(write_season(&mut bare, &item, "fra"));
+        assert_eq!(
+            bare["image"],
+            json!("https://artworks.thetvdb.com/banners/seasons/chosen.jpg")
+        );
+        assert_eq!(bare["imageType"], json!(7));
     }
 
     #[test]
@@ -4247,7 +4263,7 @@ mod tests {
         assert_eq!(records.len(), 4, "81189 is TheTVDB's already");
         // The fields TheTVDB's own record of an update carries, and no more:
         // no `seriesId` (an episode's), no `mergeToId` nor `mergeToType` (a
-        // merge's), no `mergeToEntityType` (the swagger's alone).
+        // merge's), no `mergeToEntityType` (the swagger's before 4.9.0).
         assert_eq!(
             records[2],
             json!({ "recordType": "", "recordId": 990_201, "methodInt": 2, "method": "update",

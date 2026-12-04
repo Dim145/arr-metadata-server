@@ -2,13 +2,13 @@
 gives, the last commit of thetvdb/v4-api on `main`, and the pull requests
 open there.
 
-The swagger stood at 4.7.10 from May 2024 until, on 2026-10-31, a pull
-request (#386) proposed 4.8.0 — a `primaryLanguage` filter for the search,
-its `language` deprecated — to be merged "together with the API deploy".
-This server relays TheTVDB's API and imitates parts of it: the day that
-version lands, the version here moves, and so does `main`. A pull request
-opened or closed is a move too, since that is where the next one shows
-first.
+The swagger stood at 4.7.10 from May 2024 until November 2026, when 4.8.0
+(a `primaryLanguage` filter for the search, its `language` deprecated) and
+4.9.0 (a `language` for a series' extended record, and the swagger set
+right by the answers the API really gives) landed in a week. This server
+relays TheTVDB's API and imitates parts of it: a new version moves the
+version here, and `main`. A pull request opened or closed is a move too,
+since that is where the next one shows first.
 """
 
 from __future__ import annotations

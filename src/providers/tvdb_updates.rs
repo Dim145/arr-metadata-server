@@ -6,7 +6,8 @@
 //! done to it (`method`, and `methodInt`: 1 created, 2 updated, 3 deleted),
 //! which it is (`recordId`) and when (`timeStamp`); one deleted as the
 //! duplicate of another names the record it was merged into (`mergeToId`,
-//! and its kind, `mergeToType` — `mergeToEntityType` in TheTVDB's swagger),
+//! and its kind, `mergeToType` — `mergeToEntityType` in TheTVDB's swagger
+//! before 4.9.0),
 //! nothing otherwise. Asked for the deletions
 //! of series alone (`type=series&action=delete`), it says which series
 //! TheTVDB no longer knows, and which of them it kept under another id: what
@@ -52,7 +53,7 @@ struct Record {
     #[serde(default)]
     merge_to_id: Option<i64>,
     /// `mergeToType` in the feed as TheTVDB sends it (read on 3 November
-    /// 2026); `mergeToEntityType` in its swagger.
+    /// 2026), and in its swagger since 4.9.0; `mergeToEntityType` before.
     #[serde(default, alias = "mergeToType")]
     merge_to_entity_type: Option<String>,
 }
