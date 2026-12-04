@@ -27,6 +27,17 @@ may change what the API or the configuration means, and says so here.
   such a season, as its swagger says since 4.9.0, and the poster was only
   written over one already there.
 
+### Security
+
+- `cookie` 0.18.3, `url` 2.5.9, `sqlx` 0.9.1 with `libsqlite3-sys` 0.40
+  (SQLite 3.54), `openidconnect` 4.1 with `curve25519-dalek` 5.1, and `rmcp`
+  3.12, past RUSTSEC-2026-0594, -0592, -0459, -0620 and -0462; the
+  documentation site's `astro` 7.4.13, past GHSA-mh32-jxcr-mh9f and
+  GHSA-r3h5-4585-7x3w. `curve25519-dalek` 4.1.3 stays through `age` 0.12,
+  its advisory set aside with its reason — x25519 is not affected, and the
+  backend at fault needs a nightly compiler — and so does `crypto-bigint`
+  0.5's, until `age` 0.13 is taken.
+
 ## [0.15.1] — 2026-11-04
 
 ### Fixed

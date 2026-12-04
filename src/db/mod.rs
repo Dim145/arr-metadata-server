@@ -162,16 +162,20 @@ pub struct Db {
 /// A number that may be missing — a rating, a popularity — bound as the
 /// double PostgreSQL holds it as, missing or not.
 ///
-/// sqlx 0.9's `Any` driver hands a missing `f64` to PostgreSQL as a
+/// sqlx 0.9.0's `Any` driver handed a missing `f64` to PostgreSQL as a
 /// single-precision null, and a missing `f32` as a double one —
-/// `sqlx-core`'s `any/arguments.rs` has `Real` and `Double` the wrong way
+/// `sqlx-core`'s `any/arguments.rs` had `Real` and `Double` the wrong way
 /// round — and PostgreSQL types a statement by its first run, which sqlx's
 /// cache then keeps: one first run with a missing rating refused the eight
 /// bytes of every rating after it ("incorrect binary data format"), and the
 /// work was not stored. A Fan-Kai has no rating on any episode; the series
-/// stored after one on the same connection failed. A missing number goes
-/// out here as the `f32` it is not, and arrives as the double it is: every
-/// `Option<f64>` is bound through it.
+/// stored after one on the same connection failed. This sent a missing
+/// number out as an `f32` for 0.9.0 to turn into a double. sqlx 0.9.1 set
+/// the two right, which made that `f32` a single-precision null again — a
+/// collection's films failed to be kept that way — so a missing number goes
+/// out as the `f64` it is. Every `Option<f64>` is still bound through here,
+/// the one place to look should the driver move again; the test below and
+/// the tests on PostgreSQL say whether it has.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Double(pub Option<f64>);
 
@@ -188,7 +192,7 @@ impl sqlx::Encode<'_, sqlx::Any> for Double {
     ) -> Result<sqlx::encode::IsNull, sqlx::error::BoxDynError> {
         match self.0 {
             Some(number) => <f64 as sqlx::Encode<'_, sqlx::Any>>::encode_by_ref(&number, buf),
-            None => <Option<f32> as sqlx::Encode<'_, sqlx::Any>>::encode_by_ref(&None, buf),
+            None => <Option<f64> as sqlx::Encode<'_, sqlx::Any>>::encode_by_ref(&None, buf),
         }
     }
 }
@@ -799,14 +803,14 @@ mod tests {
         use sqlx::{Arguments as _, any::AnyArguments};
 
         // What sqlx hands PostgreSQL is what the `Any` arguments say: a
-        // missing f32, which it turns into a missing f64.
+        // missing f64, which sqlx 0.9.1 sends as a double precision null.
         let mut ours = AnyArguments::default();
         ours.add(super::Double(None)).unwrap();
-        let mut f32s = AnyArguments::default();
-        f32s.add(None::<f32>).unwrap();
+        let mut f64s = AnyArguments::default();
+        f64s.add(None::<f64>).unwrap();
         assert_eq!(
             format!("{:?}", ours.values.0),
-            format!("{:?}", f32s.values.0)
+            format!("{:?}", f64s.values.0)
         );
 
         let mut given = AnyArguments::default();

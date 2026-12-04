@@ -36,7 +36,7 @@ reqwest = { version = "0.13.5", default-features = false, features = [
 ] }
 
 # ── Database ─────────────────────────────────────────────────────────────────
-sqlx = { version = "0.9.0", default-features = false, features = [
+sqlx = { version = "0.9.1", default-features = false, features = [
     "runtime-tokio", "tls-rustls-aws-lc-rs", "any", "sqlite", "postgres",
     # `macros` is what provides `sqlx::migrate!`; `migrate` alone only ships the runtime.
     "macros", "migrate", "json",
@@ -92,7 +92,7 @@ subtle = "2.6.1"
 # Signing in through an identity provider. No default features: its reqwest
 # is an older one, and the requests go through this crate's own client
 # (see `auth::oidc`), which never follows a redirect.
-openidconnect = { version = "4.0.1", default-features = false }
+openidconnect = { version = "4.1.0", default-features = false }
 # The lifetime of the cookie a sign-in through the provider travels in; the
 # version the cookie crate already brings.
 time = { version = "0.3.55", default-features = false, features = ["std", "formatting"] }
@@ -123,7 +123,7 @@ utoipa-axum = "0.3.0"
 utoipa-swagger-ui = { version = "10.0.2", features = ["axum", "vendored"] }
 dns-lookup = "4.0.1"
 parking_lot = "0.13.0"
-url = "2.5.8"
+url = "2.5.9"
 # Sonarr's own title cleaning takes accents off through a canonical
 # decomposition; the version sqlx's PostgreSQL driver already brings.
 unicode-normalization = "0.1.25"
@@ -195,9 +195,11 @@ tokio-util = { version = "0.7.19", features = ["io", "io-util"] }
 # ── MCP ──────────────────────────────────────────────────────────────────────
 # The Model Context Protocol, for agents (src/mcp): the official SDK, its
 # server and its Streamable HTTP transport alone. Pinned to a minor — it
-# breaks every few months — and to 3.7 at least: 3.0 to 3.5 kept a cache an
-# unauthenticated caller could grow without end (GHSA-4432-vg92-fqh6).
-rmcp = { version = "~3.7", default-features = false, features = ["server", "transport-streamable-http-server"] }
+# breaks every few months — and to 3.9 at least: 3.0 to 3.5 kept a cache an
+# unauthenticated caller could grow without end (GHSA-4432-vg92-fqh6), and
+# before 3.9 its client, which the tests use, read a server's answer whole
+# however long it ran (RUSTSEC-2026-0462).
+rmcp = { version = "~3.12", default-features = false, features = ["server", "transport-streamable-http-server"] }
 
 [features]
 # rav1e's assembly: an AVIF copy in less than half the time (see
@@ -221,7 +223,7 @@ quick-xml = "0.41"
 syn = { version = "3.0.6", default-features = false, features = ["full", "parsing", "visit"] }
 # The SDK's own client, which the MCP endpoint's tests talk to it with: over
 # the reqwest already here, in plain HTTP.
-rmcp = { version = "~3.7", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
+rmcp = { version = "~3.12", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
 
 [profile.release]
 opt-level = 3
