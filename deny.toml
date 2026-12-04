@@ -49,6 +49,16 @@ ignore = [
     # RUSTSEC-2026-0374, `basic-toml` unmaintained: read by age's
     # translations' proc-macros at compile time, on age's own file.
     { id = "RUSTSEC-2026-0374", reason = "basic-toml is read at compile time by age's i18n proc-macros, on age's own configuration file; nothing of it runs in the server" },
+    # RUSTSEC-2026-0543, `chrono` unmaintained, without a flaw: it is in the
+    # public API of `object_store` 0.14 and `oauth2` 5 (`openidconnect` 4),
+    # which can leave it only in a major release. Drop it when the server
+    # moves its own dates to `jiff` along with those releases, or at once if
+    # a flaw is found in `chrono`.
+    { id = "RUSTSEC-2026-0543", reason = "chrono has no known flaw and is in the public API of object_store 0.14 and oauth2 5 (openidconnect 4); the server's own move to jiff waits for their major releases, or it would leave chrono in the tree all the same" },
+    # RUSTSEC-2026-0542, `humantime` unmaintained because it wraps `chrono`,
+    # through `object_store` 0.14, whose apache/arrow-rs-object-store#938
+    # replaces it with a copy of its own. Drop it once that release is taken.
+    { id = "RUSTSEC-2026-0542", reason = "humantime comes in through object_store 0.14 alone, to parse configured durations; object_store's PR 938 replaces it with its own copy in a 0.14 release, taken here once it has waited its week" },
 ]
 
 [licenses]

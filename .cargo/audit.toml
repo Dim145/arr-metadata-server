@@ -38,4 +38,19 @@ ignore = [
     # compiled. Nothing of it runs in the server, and it reads only that
     # file. Kept in step with deny.toml.
     "RUSTSEC-2026-0374",
+    # RUSTSEC-2026-0543, `chrono` unmaintained: no flaw, its author has wound
+    # it down in favour of `jiff`. Beside the server's own use, it is in the
+    # public API of `object_store` 0.14 and of `oauth2` 5 (`openidconnect`
+    # 4), which can leave it only in a major release; until both have, moving
+    # the server's own dates to `jiff` would leave `chrono` in the tree all
+    # the same. Drop this when the server moves to `jiff` along with those
+    # releases, or at once if a flaw is found in `chrono`. Kept in step with
+    # deny.toml.
+    "RUSTSEC-2026-0543",
+    # RUSTSEC-2026-0542, `humantime` unmaintained because it wraps `chrono`:
+    # `object_store` 0.14 parses its configured durations with it. Its
+    # apache/arrow-rs-object-store#938 swaps it for a copy of its own in a
+    # 0.14 release; drop this once that release is taken, after the week
+    # every release waits here. Kept in step with deny.toml.
+    "RUSTSEC-2026-0542",
 ]

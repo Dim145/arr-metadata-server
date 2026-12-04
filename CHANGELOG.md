@@ -42,6 +42,12 @@ may change what the API or the configuration means, and says so here.
   and `cross-spawn` is taken to 7.1.1 past GHSA-ghv9-86vm-4v8m,
   GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f. Neither reaches the image:
   both only run while the interface is built and checked.
+- `chrono` and `humantime`, declared unmaintained (RUSTSEC-2026-0543 and
+  -0542) without a known flaw, are set aside with their reasons: `chrono`
+  is in the public API of `object_store` and `oauth2`, which can leave it
+  only in a major release, and `object_store` is replacing `humantime` in a
+  0.14 release. The dependency scan reports a new advisory again instead of
+  failing on these two every time.
 
 ## [0.15.1] — 2026-11-04
 
