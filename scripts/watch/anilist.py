@@ -198,8 +198,10 @@ def reader_documents(report):
     """Each reader's name, its GraphQL documents, and where they were read."""
     for source in SOURCES:
         text = source.read_text(encoding="utf-8")
-        lists = rust_lists(text)
-        queries = [fill(s, lists) for s in rust_strings(text) if re.match(r"\s*(query\b|fragment\b|\{)", s)]
+        strings, lists = rust_strings(text), rust_lists(text)
+        queries = [
+            fill(s, lists, strings) for s in strings.values() if re.match(r"\s*(query\b|fragment\b|\{)", s)
+        ]
         if not queries:
             report.unreadable(
                 f"no query found in {shown(source)}, where this watch reads this server's own: "
@@ -218,7 +220,7 @@ def reader_documents(report):
 # ─── Rust ───────────────────────────────────────────────────────────────────
 
 RUST_CONST = re.compile(
-    r"const\s+[A-Z][A-Z0-9_]*\s*:\s*&(?:'static\s+)?str\s*=\s*"
+    r"const\s+(?P<name>[A-Z][A-Z0-9_]*)\s*:\s*&(?:'static\s+)?str\s*=\s*"
     r'(?:r(?P<hashes>#*)"(?P<raw>.*?)"(?P=hashes)|"(?P<text>(?:[^"\\]|\\.)*)")',
     re.S,
 )
@@ -233,12 +235,11 @@ RUST_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "0": "\0", "\\": "\\", '"': '"'
 
 
 def rust_strings(source):
-    """The values of the `&str` constants of a Rust file."""
-    for match in RUST_CONST.finditer(source):
-        if match.group("raw") is not None:
-            yield match.group("raw")
-        else:
-            yield unescape(match.group("text"))
+    """The `&str` constants of a Rust file, by name, in the order written."""
+    return {
+        m.group("name"): m.group("raw") if m.group("raw") is not None else unescape(m.group("text"))
+        for m in RUST_CONST.finditer(source)
+    }
 
 
 def rust_lists(source):
@@ -246,16 +247,19 @@ def rust_lists(source):
     return {m.group("name"): [unescape(i) for i in RUST_ITEM.findall(m.group("items"))] for m in RUST_LIST.finditer(source)}
 
 
-def fill(query, lists):
+def fill(query, lists, strings):
     """A query with its placeholders filled as the code fills them before
     sending it: `{scores}` becomes the names `SCORES` holds, all of them,
-    since the code leaves one out only once AniList refuses it. A
-    placeholder with no list of its name is left, and then reads as a field
-    the schema does not have — which shows."""
+    and `{characters}` the selection `CHARACTERS` holds, since the code
+    leaves one out only once AniList refuses it. A placeholder with neither
+    a list nor a string of its name is left, and the query then cannot be
+    read — which shows."""
 
     def one(match):
-        names = lists.get(match.group(1).upper())
-        return " ".join(names) if names else match.group(0)
+        name = match.group(1).upper()
+        if lists.get(name):
+            return " ".join(lists[name])
+        return strings.get(name, match.group(0))
 
     return re.sub(r"\{([a-z][a-z0-9_]*)\}", one, query)
 

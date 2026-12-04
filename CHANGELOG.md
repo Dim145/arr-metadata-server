@@ -14,6 +14,11 @@ may change what the API or the configuration means, and says so here.
   several workers at once failed past it with "could not resize shared memory
   segment … No space left on device". docs/install.md says what to give a
   PostgreSQL run otherwise.
+- The AniList relay counts the follow requests AniList's schema grew by
+  December 2026 (`FollowRequest`, `SentFollowRequest`, `Page.followRequests`,
+  `Page.sentFollowRequests`) among what makes an answer somebody's, never
+  kept: AniList shows them only to a query signed with its viewer's token,
+  which the relay never kept either, and the list follows the schema.
 
 ## [0.15.1] — 2026-11-04
 

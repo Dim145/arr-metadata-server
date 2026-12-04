@@ -120,12 +120,12 @@ const MANGA_ONLY: &[&str] = &["chapters", "volumes"];
 /// kept, shared with another caller or served stale, even when nobody signed
 /// the query — a public list is still somebody's, read for its latest state.
 ///
-/// Read off AniList's schema, by introspection, on 1 November 2026: every
-/// field a query can reach whose value is a user; every root and `Page`
-/// field whose entries are a person's doing; and the two filters by a user
-/// that roots of their own take. The other filters by one — `userName`,
-/// `userId_in`, `replyUserId`, `isFollowing` — only the roots named here
-/// take.
+/// Read off AniList's schema, by introspection, on 1 November 2026, and the
+/// follow requests it grew by 4 December: every field a query can reach
+/// whose value is a user; every root and `Page` field whose entries are a
+/// person's doing; and the two filters by a user that roots of their own
+/// take. The other filters by one — `userName`, `userId_in`, `replyUserId`,
+/// `isFollowing` — only the roots named here take.
 const PERSONAL: &[&str] = &[
     // A user.
     "Viewer",
@@ -138,6 +138,10 @@ const PERSONAL: &[&str] = &[
     "followers",
     "following",
     "mutualFollowers",
+    "FollowRequest",
+    "SentFollowRequest",
+    "followRequests",
+    "sentFollowRequests",
     "Like",
     "likes",
     "messenger",
@@ -2029,13 +2033,18 @@ mod tests {
     }
 
     /// Every name AniList's schema files a user under, or a person's doing,
-    /// or picks by one — read by introspection on 1 November 2026.
+    /// or picks by one — read by introspection on 1 November 2026, and on 4
+    /// December for the follow requests.
     #[test]
     fn whatever_the_schema_files_under_somebody_is_theirs() {
         for somebodys in [
             "{ Page { users(search: \"x\") { name } } }",
             "{ MutualFollower(userId: 1) { id } }",
             "{ Page { mutualFollowers(userId: 1) { name } } }",
+            "{ FollowRequest { id } }",
+            "{ SentFollowRequest { name } }",
+            "{ Page { followRequests { id } } }",
+            "{ Page { sentFollowRequests { id } } }",
             "{ Like(likeableId: 1, type: THREAD) { name } }",
             "{ Page { likes(likeableId: 1, type: ACTIVITY) { name } } }",
             "{ ActivityReply(id: 1) { text } }",
