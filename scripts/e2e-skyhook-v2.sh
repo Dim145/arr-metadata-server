@@ -14,6 +14,10 @@
 # TMDB numbers them, each episode by its TMDB id, TMDB's episode groups as
 # season types under their bare ids — and a search for each by `tmdb:`.
 #
+# A series the real service answers with an error of its own — a 5xx, or no
+# answer at all, three times — is passed over with a warning rather than
+# failed: there is nothing to compare with, and nothing this server did.
+#
 # Reaches the internet, for Skyhook's side. The server is one already
 # running, given by address, that admits this host on the Sonarr surface:
 # that surface is guarded by address, not by key. Needs python3 and nothing
@@ -52,7 +56,8 @@ import http.client, json, os, ssl, sys, time, urllib.error, urllib.request
 SKYHOOK, SERVER, LANGUAGE = os.environ["SKYHOOK"], os.environ["SERVER"], os.environ["LANGUAGE"]
 SERIES = [int(s) for s in os.environ["SERIES"].split()]
 TMDB_SERIES = [int(s) for s in os.environ["TMDB_SERIES"].split()]
-failures, additions = [], []
+failures, additions, skipped = [], [], []
+compared = 0
 
 # The server's own certificate is one it made for itself; the real service's
 # is checked as a browser would.
@@ -60,24 +65,43 @@ LENIENT = ssl.create_default_context()
 LENIENT.check_hostname = False
 LENIENT.verify_mode = ssl.CERT_NONE
 
+class Unanswered(RuntimeError):
+    """A service that answered an error of its own, a 5xx, or nothing at
+    all: no word on what it was asked."""
+
 def fetch(base, path, lenient):
     request = urllib.request.Request(base + path, headers={"User-Agent": "Sonarr/5.0.0.0 (e2e-skyhook-v2)"})
     # A body cut short, which the real service sends now and then to a
-    # client that closes its connection, is asked for again.
+    # client that closes its connection, a connection reset, and an error of
+    # the service's own are asked for again, ten seconds apart. A 4xx is an
+    # answer, and final.
     for attempt in range(3):
         try:
             with urllib.request.urlopen(request, timeout=120, context=LENIENT if lenient else None) as response:
                 return json.loads(response.read().decode())
         except urllib.error.HTTPError as e:
-            raise RuntimeError(f"{base}{path}: {e.code} {e.read()[:300]!r}") from None
+            if e.code < 500:
+                raise RuntimeError(f"{base}{path}: {e.code} {e.read()[:300]!r}") from None
+            error = Unanswered(f"{base}{path}: {e.code} {e.read()[:300]!r}")
         except http.client.IncompleteRead:
-            if attempt == 2:
-                raise RuntimeError(f"{base}{path}: the body was cut short three times") from None
-            time.sleep(2)
+            error = Unanswered(f"{base}{path}: the body was cut short")
+        except OSError as e:
+            error = Unanswered(f"{base}{path}: {getattr(e, 'reason', None) or e}")
+        if attempt < 2:
+            time.sleep(10)
+    raise error
 
 def fail(message):
     failures.append(message)
     print(f"    FAILED: {message}")
+
+def skip(message):
+    skipped.append(message)
+    print(f"    skipped: {message}")
+    # Shown on the run's page by GitHub's and Forgejo's runners, which both
+    # set GITHUB_ACTIONS.
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::warning::{message}")
 
 def add(message):
     additions.append(message)
@@ -194,17 +218,26 @@ def episode_ids(label, ours, real, fields):
 
 def both(label, path):
     """The real service's answer and this server's, or none when either did
-    not answer, which is a failure."""
+    not answer. This server not answering is a failure, and so is the real
+    service refusing what it was asked (a 4xx): it no longer knows it. The
+    real service answering an error of its own, or nothing, is not one —
+    Skyhook's TMDB edition has answered 500 for The Office (US), tmdb:2316,
+    every week since 9 November 2026 — and the comparison is passed over."""
+    global compared
     try:
         real = fetch(SKYHOOK, path, lenient=False)
-    except (RuntimeError, OSError) as e:
-        fail(f"{label}: the real service did not answer: {e}")
+    except Unanswered as e:
+        skip(f"{label}: the real service did not answer: {e}")
+        return None
+    except RuntimeError as e:
+        fail(f"{label}: the real service refused it: {e}")
         return None
     try:
         ours = fetch(SERVER, path, lenient=True)
-    except (RuntimeError, OSError) as e:
+    except RuntimeError as e:
         fail(f"{label}: this server did not answer: {e}")
         return None
+    compared += 1
     return ours, real
 
 # By TheTVDB's id, as Sonarr v5 asks today.
@@ -273,7 +306,9 @@ for tmdb in TMDB_SERIES or tmdb_ids:
     if "episodes" in ours[0]:
         fail(f"{label}: a search result carries its episodes here")
 
-print(f"  {len(failures)} failures, {len(additions)} additions")
+if not compared:
+    fail("the real service answered none of the comparisons: nothing was compared")
+print(f"  {len(failures)} failures, {len(additions)} additions, {len(skipped)} passed over")
 sys.exit(1 if failures else 0)
 PY
 

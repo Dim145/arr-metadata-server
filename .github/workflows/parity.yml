@@ -9,7 +9,9 @@ name: Skyhook parity
 # real service sends and this server does not, a season type or a season
 # missing here, an episode without one of its ids. Sonarr v5 reads the real
 # service's shape, and that shape moved twice in October 2026 without a word:
-# a run that fails is the notice that it moved again.
+# a run that fails is the notice that it moved again. A series the real
+# service answers with an error of its own is passed over, with a warning on
+# the run's page: Skyhook's 500s are not a difference.
 on:
   schedule:
     # Monday, early: a week of the real service's changes, read before the
