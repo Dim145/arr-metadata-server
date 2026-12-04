@@ -37,6 +37,11 @@ may change what the API or the configuration means, and says so here.
   its advisory set aside with its reason — x25519 is not affected, and the
   backend at fault needs a nightly compiler — and so does `crypto-bigint`
   0.5's, until `age` 0.13 is taken.
+- The interface's lint tools, `eslint` 10.16 and `typescript-eslint` 8.74,
+  bring `minimatch` 11.0.9 past GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4,
+  and `cross-spawn` is taken to 7.1.1 past GHSA-ghv9-86vm-4v8m,
+  GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f. Neither reaches the image:
+  both only run while the interface is built and checked.
 
 ## [0.15.1] — 2026-11-04
 
