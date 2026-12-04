@@ -38,7 +38,8 @@ may change what the API or the configuration means, and says so here.
   backend at fault needs a nightly compiler — and so does `crypto-bigint`
   0.5's, until `age` 0.13 is taken.
 - The interface's lint tools, `eslint` 10.16 and `typescript-eslint` 8.74,
-  bring `minimatch` 11.0.9 past GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4,
+  bring `minimatch`, taken to 11.0.10 past GHSA-g3hv-75wg-m249,
+  GHSA-c859-jr93-m5j4 and GHSA-3924-r96c-gp9w,
   and `cross-spawn` is taken to 7.1.1 past GHSA-ghv9-86vm-4v8m,
   GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f. Neither reaches the image:
   both only run while the interface is built and checked.
