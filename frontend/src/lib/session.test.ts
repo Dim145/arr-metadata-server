@@ -83,6 +83,28 @@ describe('the end of a session', () => {
     stop()
   })
 
+  it('keeps what the site tells everybody alike, so the page that is up is not drawn again from nothing', async () => {
+    const queryClient = cache()
+    let asked = 0
+    const options = new QueryObserver<{ site: string }>(queryClient, {
+      queryKey: ['auth', 'options'],
+      queryFn: () => {
+        asked += 1
+        return Promise.resolve({ site: 'public' })
+      },
+    })
+    const stop = options.subscribe(() => undefined)
+    await vi.waitFor(() => expect(options.getCurrentResult().data).toEqual({ site: 'public' }))
+
+    endSession(queryClient)
+    // Reset, it went back to pending: the site behind its loading screen,
+    // and the page under it unmounted and mounted again.
+    expect(options.getCurrentResult().status).toBe('success')
+    expect(options.getCurrentResult().data).toEqual({ site: 'public' })
+    expect(asked).toBe(1)
+    stop()
+  })
+
   it('drops an answer that was still on its way for the account that left', async () => {
     const queryClient = cache()
     let answer: (me: Me) => void = () => undefined

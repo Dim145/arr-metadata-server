@@ -38,8 +38,22 @@ export function endSession(queryClient: QueryClient) {
   signedIn.delete(queryClient)
   forget()
   queryClient.getMutationCache().clear()
-  void queryClient.resetQueries()
-  queryClient.removeQueries({ predicate: (query) => query.getObserversCount() === 0 })
+  void queryClient.resetQueries({ predicate: (query) => !isSitewide(query.queryKey) })
+  queryClient.removeQueries({
+    predicate: (query) => query.getObserversCount() === 0 && !isSitewide(query.queryKey),
+  })
+}
+
+/**
+ * What the site tells everybody alike (`/auth/options`: whether it is open,
+ * how one signs in), which nobody's session ended. Reset with the rest, it
+ * put the whole site behind its loading screen until it was answered again,
+ * and the page that was up came back from nothing: a work's page, back, noted
+ * itself again on the shelf just cleared, while the sign-in page it was
+ * leaving for was still on its way.
+ */
+function isSitewide(key: QueryKey) {
+  return key.length === 2 && key[0] === 'auth' && key[1] === 'options'
 }
 
 /**

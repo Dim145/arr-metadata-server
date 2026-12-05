@@ -7,6 +7,18 @@ may change what the API or the configuration means, and says so here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Signing out from a work's page could leave that work on the shelf of the
+  works opened lately, for whoever used the browser next. The end of a
+  session reset what the site tells everybody alike too, which drew the
+  whole site again from its loading screen; the work's page came back while
+  the sign-in page was still loading, and noted itself on the shelf just
+  cleared. That answer is kept now, and a page notes its work once per
+  opening rather than each time it reads it again. The end-to-end test that
+  caught it now and then holds the sign-in page back, so it meets the race
+  every run.
+
 ## [0.15.2] — 2026-12-05
 
 ### Changed

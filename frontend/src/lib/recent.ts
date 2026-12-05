@@ -108,6 +108,25 @@ export function remember(item: MediaItem) {
   write([entry, ...read().filter((recent) => recent.id !== item.id)].slice(0, KEPT))
 }
 
+/**
+ * A page's way of noting the work it shows: once each time a work is opened
+ * on it, not again when the same work is only read anew.
+ *
+ * A session that ends clears the shelf, then resets every answer, and the
+ * page still up asks for its work again, as whoever is left. Signing out
+ * from a work's page, that answer could land before the sign-in page was
+ * drawn, and put back on the shelf the work the session's end had just
+ * taken off it.
+ */
+export function opening(): (item: MediaItem) => void {
+  let noted: string | undefined
+  return (item) => {
+    if (item.id === noted) return
+    noted = item.id
+    remember(item)
+  }
+}
+
 /** The shelf, cleared. */
 export function forget() {
   write([])

@@ -159,8 +159,20 @@ test.describe('accounts', () => {
         await them.page.goto('/')
         await them.page.getByRole('button', { name: /^(more|plus)$/i }).click()
       }
+      // The sign-in page's code comes late, as it may on a slow line: the
+      // page left stays up meanwhile, and asks again, as a visitor, what it
+      // shows. The shelf must stay empty all the same. Only now and then on
+      // CI, a work's page came back and noted itself on it again.
+      let held = false
+      await them.page.route(/\/assets\/Login-[^/]+\.js$/, async (route) => {
+        held = true
+        await new Promise((resolve) => setTimeout(resolve, 2000))
+        await route.continue()
+      })
       await them.page.getByRole('button', { name: /sign out|déconnecter/i }).click()
       await them.page.waitForURL('**/login')
+      await expect(them.page.getByLabel(/username|identifiant/i)).toBeVisible()
+      expect(held, 'the sign-in page is its own chunk, Login-*.js').toBe(true)
       expect((await them.page.request.get('/api/v1/account')).status()).toBe(401)
       expect(await them.page.evaluate(() => localStorage.getItem('ams.recent'))).toBeNull()
     } finally {

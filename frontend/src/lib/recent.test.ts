@@ -123,6 +123,24 @@ describe('the works opened lately', () => {
     expect(local.kept.has('ams.recent')).toBe(false)
   })
 
+  it('are noted once per opening, so a work read again after the shelf was cleared stays off it', async () => {
+    const { opening, forget } = await fresh()
+    const note = opening()
+    note(work({ id: 'a' }))
+    expect(shelf(local.kept).map((recent) => recent.id)).toEqual(['a'])
+
+    // The session ends on the work's page: the shelf is cleared, and the
+    // page reads its work again before it is gone.
+    forget()
+    note(work({ id: 'a' }))
+    expect(local.kept.has('ams.recent')).toBe(false)
+
+    // Another work opened on the same page is an opening of its own.
+    note(work({ id: 'b' }))
+    note(work({ id: 'a' }))
+    expect(shelf(local.kept).map((recent) => recent.id)).toEqual(['a', 'b'])
+  })
+
   it('are kept for the visit where the browser refuses to store them', async () => {
     vi.stubGlobal('localStorage', {
       getItem: () => {

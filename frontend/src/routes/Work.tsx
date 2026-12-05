@@ -25,7 +25,7 @@ import { cn } from '../lib/cn'
 import { useMe, useOrders, useTitle, useWork } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import { cast, episodesOf, seasonNumbers } from '../lib/media'
-import { remember } from '../lib/recent'
+import { opening } from '../lib/recent'
 import { pickedRegion, readerRegion } from '../lib/releases'
 import { POSTER } from '../lib/transitions'
 import { NotFound, Unavailable } from './NotFound'
@@ -110,10 +110,12 @@ export function Work() {
   const watch = useWatch(work.data?.id, picked)
   const similar = useSimilar(work.data?.id)
 
-  // Noted as opened, for the shelf of recent works and the palette's list.
+  // Noted as opened, for the shelf of recent works and the palette's list:
+  // once per work opened here, not each time it is read again (`opening`).
+  const [note] = useState(opening)
   useEffect(() => {
-    if (work.data) remember(work.data)
-  }, [work.data])
+    if (work.data) note(work.data)
+  }, [work.data, note])
 
   // What is on screen stays through a refetch that failed; only a read that
   // never came back decides between "gone" and "try again".
