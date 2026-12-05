@@ -7,6 +7,8 @@ may change what the API or the configuration means, and says so here.
 
 ## [Unreleased]
 
+## [0.15.3] — 2026-12-05
+
 ### Fixed
 
 - Signing out from a work's page could leave that work on the shelf of the
@@ -3192,7 +3194,8 @@ and arm64.
 - End-to-end checks against a real Sonarr, against two instances, and a
   Playwright suite over the whole interface.
 
-[Unreleased]: https://github.com/Dim145/arr-metadata-server/compare/v0.15.2...HEAD
+[Unreleased]: https://github.com/Dim145/arr-metadata-server/compare/v0.15.3...HEAD
+[0.15.3]: https://github.com/Dim145/arr-metadata-server/compare/v0.15.2...v0.15.3
 [0.15.2]: https://github.com/Dim145/arr-metadata-server/compare/v0.15.1...v0.15.2
 [0.15.1]: https://github.com/Dim145/arr-metadata-server/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/Dim145/arr-metadata-server/compare/v0.14.0...v0.15.0
