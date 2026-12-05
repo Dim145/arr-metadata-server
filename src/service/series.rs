@@ -1,7 +1,10 @@
 //! Series resolution, for Sonarr's surface and the native API.
 
 use anyhow::{Context, Result};
-use futures::future::join_all;
+use futures::{
+    FutureExt as _,
+    future::{BoxFuture, join_all},
+};
 
 use crate::{
     db::repo,
@@ -83,10 +86,18 @@ pub async fn by_tvdb_id(state: &AppState, tvdb_id: i64) -> Result<Option<MediaIt
 }
 
 /// A series fetched again by its TVDB id, whatever is held: for a refresh,
-/// which the copy held does not answer. `None` when nothing answered.
-pub async fn refetch_by_tvdb_id(state: &AppState, tvdb_id: i64) -> Result<Option<MediaItem>> {
-    let _fetching = FETCHING.lock(&format!("series:tvdb:{tvdb_id}")).await;
-    fetch_by_tvdb_id(state, tvdb_id).await
+/// which the copy held does not answer. `None` when nothing answered. Boxed
+/// where it is made, for the refresh's sake: see
+/// [`crate::jobs::refresh::refresh_one`].
+pub fn refetch_by_tvdb_id(
+    state: &AppState,
+    tvdb_id: i64,
+) -> BoxFuture<'_, Result<Option<MediaItem>>> {
+    async move {
+        let _fetching = FETCHING.lock(&format!("series:tvdb:{tvdb_id}")).await;
+        fetch_by_tvdb_id(state, tvdb_id).await
+    }
+    .boxed()
 }
 
 /// What a client's fetch came to: what the sources said — or, when nothing

@@ -17,7 +17,7 @@ use std::{
 };
 
 use anyhow::Result;
-use futures::FutureExt as _;
+use futures::{FutureExt as _, future::BoxFuture};
 
 use crate::{
     db::{
@@ -32,28 +32,42 @@ use crate::{
 /// Refetch one entry from its provider.
 ///
 /// Returns the refreshed entry, or `None` if there was nothing to refresh from.
-pub async fn refresh_one(state: &AppState, item: &MediaItem) -> Result<Option<MediaItem>> {
-    let ids = &item.external_ids;
+///
+/// Handed back on the heap, made in this function's own frame, which is gone
+/// before the refresh is polled: inline, the whole of it — every provider's
+/// state machine — was built in the frame of whoever awaited it, and again in
+/// each wrapper around it (`unhurried`, `without_panicking`). A sweep's
+/// refresh of a series overflowed the two megabytes of a debug build's tokio
+/// worker that way, a minute after a start on a catalogue with works due;
+/// see [`crate::providers::noting`] for the same on the Plex match path.
+pub fn refresh_one<'a>(
+    state: &'a AppState,
+    item: &'a MediaItem,
+) -> BoxFuture<'a, Result<Option<MediaItem>>> {
+    async move {
+        let ids = &item.external_ids;
 
-    if ids.is_empty() {
-        tracing::debug!(id = %item.id, "nothing to refresh: no external ids");
-        return Ok(None);
+        if ids.is_empty() {
+            tracing::debug!(id = %item.id, "nothing to refresh: no external ids");
+            return Ok(None);
+        }
+
+        let refreshed = match item.kind {
+            MediaKind::Series => refresh_series(state, item).await?,
+            MediaKind::Movie => refresh_movie(state, item).await?,
+        };
+
+        // Served differently since: told to the operator's Sonarr or Radarr,
+        // when that is asked for — and when it was written, not previewed.
+        if let Some(fresh) = &refreshed
+            && !crate::service::is_previewing()
+        {
+            crate::arr::push::refreshed(state, item, fresh);
+        }
+
+        Ok(refreshed)
     }
-
-    let refreshed = match item.kind {
-        MediaKind::Series => refresh_series(state, item).await?,
-        MediaKind::Movie => refresh_movie(state, item).await?,
-    };
-
-    // Served differently since: told to the operator's Sonarr or Radarr,
-    // when that is asked for — and when it was written, not previewed.
-    if let Some(fresh) = &refreshed
-        && !crate::service::is_previewing()
-    {
-        crate::arr::push::refreshed(state, item, fresh);
-    }
-
-    Ok(refreshed)
+    .boxed()
 }
 
 /// What a refresh of `item` would write over, without writing anything: its
@@ -70,57 +84,75 @@ pub async fn preview(
     Ok(refreshed?.map(|_| found))
 }
 
-async fn refresh_series(state: &AppState, item: &MediaItem) -> Result<Option<MediaItem>> {
+/// Boxed where it is made, as [`refresh_one`] is, and so is each way it
+/// takes: awaited inline, each was built again in the frame of the future
+/// that chose it, and with [`refresh_one`] alone boxed a sweep still took
+/// half of a debug build's stack.
+fn refresh_series<'a>(
+    state: &'a AppState,
+    item: &'a MediaItem,
+) -> BoxFuture<'a, Result<Option<MediaItem>>> {
     let ids = &item.external_ids;
 
     // A Fan-Kai has one source. It carries no TheTVDB or TMDB id for the
     // others to be asked by, and one given by hand would have them answer for
     // the anime it was cut from.
     if let Some(fankai_id) = ids.fankai {
-        return crate::service::gather::fankai_series(state, fankai_id).await;
+        return crate::service::gather::fankai_series(state, fankai_id).boxed();
     }
 
-    // Both ids are already known here, so every provider is asked at once
-    // rather than one resolving the other first.
-    if (ids.tmdb.is_some() || ids.tvdb.is_some())
-        && let Some(refreshed) = force_series(state, ids.tmdb, ids.tvdb).await?
-    {
-        return Ok(Some(refreshed));
-    }
+    async move {
+        // Both ids are already known here, so every provider is asked at once
+        // rather than one resolving the other first.
+        if (ids.tmdb.is_some() || ids.tvdb.is_some())
+            && let Some(refreshed) = force_series(state, ids.tmdb, ids.tvdb).await?
+        {
+            return Ok(Some(refreshed));
+        }
 
-    // Fetched again, not looked up: the copy held is no refresh. Through the
-    // lookup Sonarr's requests take, it came back — fresh as it was, or kept
-    // because nobody answered — and a refresh nobody answered was reported
-    // as one from a provider.
-    if let Some(tvdb_id) = ids.tvdb {
-        return series::refetch_by_tvdb_id(state, tvdb_id).await;
-    }
+        // Fetched again, not looked up: the copy held is no refresh. Through
+        // the lookup Sonarr's requests take, it came back — fresh as it was,
+        // or kept because nobody answered — and a refresh nobody answered was
+        // reported as one from a provider.
+        if let Some(tvdb_id) = ids.tvdb {
+            return series::refetch_by_tvdb_id(state, tvdb_id).await;
+        }
 
-    Ok(None)
+        Ok(None)
+    }
+    .boxed()
 }
 
-/// Refetch from every provider, bypassing the local-first ladder.
-async fn force_series(
+/// Refetch from every provider, bypassing the local-first ladder. Boxed here,
+/// for [`refresh_series`]'s sake.
+fn force_series(
     state: &AppState,
     tmdb_id: Option<i64>,
     tvdb_id: Option<i64>,
-) -> Result<Option<MediaItem>> {
-    crate::service::gather::series(state, tmdb_id, tvdb_id).await
+) -> BoxFuture<'_, Result<Option<MediaItem>>> {
+    crate::service::gather::series(state, tmdb_id, tvdb_id).boxed()
 }
 
-async fn refresh_movie(state: &AppState, item: &MediaItem) -> Result<Option<MediaItem>> {
-    let ids = &item.external_ids;
+/// Boxed where it is made, as [`refresh_series`] is.
+fn refresh_movie<'a>(
+    state: &'a AppState,
+    item: &'a MediaItem,
+) -> BoxFuture<'a, Result<Option<MediaItem>>> {
+    async move {
+        let ids = &item.external_ids;
 
-    if ids.tmdb.is_none() && ids.imdb.is_none() {
-        return Ok(None);
-    }
+        if ids.tmdb.is_none() && ids.imdb.is_none() {
+            return Ok(None);
+        }
 
-    let refreshed = crate::service::gather::movie(state, ids.tmdb, ids.imdb.as_deref()).await?;
-    // Its collection with it, when the one kept is due.
-    if let Some(film) = &refreshed {
-        crate::service::collection::keep_for(state, film).await;
+        let refreshed = crate::service::gather::movie(state, ids.tmdb, ids.imdb.as_deref()).await?;
+        // Its collection with it, when the one kept is due.
+        if let Some(film) = &refreshed {
+            crate::service::collection::keep_for(state, film).await;
+        }
+        Ok(refreshed)
     }
-    Ok(refreshed)
+    .boxed()
 }
 
 /// Writes down what a run did to each work, in the order it took them: the
@@ -676,11 +708,13 @@ async fn light_refresh(state: &AppState, id: &str, recorder: &Recorder) -> Light
 
     use crate::service::gather::{ResyncOutcome, resync};
     let asking = [crate::providers::names::TMDB];
-    // A refresh, in its journal, though TMDB is asked as a sync asks it.
+    // A refresh, in its journal, though TMDB is asked as a sync asks it. On
+    // the heap, so that the wrappers hold a pointer and not three copies of
+    // it: see [`refresh_one`].
     let outcome = without_panicking(crate::providers::unhurried(crate::service::asked(
         None,
         Some(crate::db::repo::change::Cause::Refresh),
-        resync(state, &stored, &provenance, &asking),
+        Box::pin(resync(state, &stored, &provenance, &asking)),
     )))
     .await;
 
@@ -2245,11 +2279,20 @@ mod size_tests {
     /// everything's the same. The per-work branches are boxed, so the
     /// futures the task holds stay at a few hundred bytes whatever a
     /// refresh grows to.
+    ///
+    /// So is a work's refresh, and each of the ways it takes: the stack of a
+    /// debug build holds a copy of an inline future in the frame of every
+    /// wrapper that polls it — `unhurried`, `without_panicking`, the sweep's
+    /// branch — and a series' refresh, inline, overflowed the worker's two
+    /// megabytes that way a minute after a start, the sweep's own futures
+    /// small as they were.
     #[tokio::test]
     async fn the_sweeps_future_stays_small_whatever_a_refresh_carries() {
         let state = super::tests::server("http://127.0.0.1:9").await;
         let recorder = Recorder::for_run(None);
         let flag = super::super::cancel::register("run");
+        let series = MediaItem::empty(MediaKind::Series);
+        let film = MediaItem::empty(MediaKind::Movie);
 
         let small = |what: &str, size: usize| {
             assert!(size < 4096, "{what}: {size} bytes");
@@ -2262,6 +2305,25 @@ mod size_tests {
         small(
             "everything",
             std::mem::size_of_val(&everything(&state, 1, "run", &flag)),
+        );
+        for (what, item) in [("a series' refresh", &series), ("a film's", &film)] {
+            small(what, std::mem::size_of_val(&refresh_one(&state, item)));
+        }
+        small(
+            "refresh_series",
+            std::mem::size_of_val(&refresh_series(&state, &series)),
+        );
+        small(
+            "refresh_movie",
+            std::mem::size_of_val(&refresh_movie(&state, &film)),
+        );
+        small(
+            "force_series",
+            std::mem::size_of_val(&force_series(&state, Some(1), Some(1))),
+        );
+        small(
+            "refetch_by_tvdb_id",
+            std::mem::size_of_val(&series::refetch_by_tvdb_id(&state, 1)),
         );
     }
 }

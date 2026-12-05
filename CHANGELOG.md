@@ -18,6 +18,14 @@ may change what the API or the configuration means, and says so here.
   opening rather than each time it reads it again. The end-to-end test that
   caught it now and then holds the sign-in page back, so it meets the race
   every run.
+- A debug build of the server could abort with a stack overflow about a
+  minute after it started on a catalogue with works due for a refresh: the
+  sweep's refresh of a series was built inline, and a copy of it sat in the
+  frame of each wrapper polling it, until the worker's 2 MiB were full. A
+  work's refresh, and each of the ways a series or a film is refreshed, is
+  now boxed where it is made; the same sweep runs on half that stack. A
+  release build was not affected: it ran the same sweep on a quarter of the
+  stack before the change.
 
 ## [0.15.2] — 2026-12-05
 
