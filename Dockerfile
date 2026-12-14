@@ -22,14 +22,14 @@ RUN npm run build
 # version set to nought: a release changes nothing else in them, and must not
 # send six hundred crates to be compiled again — the layer is kept by the
 # content of these two files. The build of the sources takes the real ones.
-FROM rust:1.99-trixie AS manifests
+FROM rust:1.100-trixie AS manifests
 
 WORKDIR /m
 COPY Cargo.toml Cargo.lock ./
 RUN sed -i '0,/^version = /s/^version = .*/version = "0.0.0"/' Cargo.toml \
  && sed -i '/^name = "arr-metadata-server"$/{n;s/^version = .*/version = "0.0.0"/}' Cargo.lock
 
-FROM rust:1.99-trixie AS server
+FROM rust:1.100-trixie AS server
 
 WORKDIR /src
 
