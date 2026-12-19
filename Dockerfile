@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.28
+# syntax=docker/dockerfile:1.29
 #
 # Three stages: build the UI, build the server with the UI embedded in it, then
 # ship the single resulting binary on a distroless base — no shell, no package
@@ -22,14 +22,14 @@ RUN npm run build
 # version set to nought: a release changes nothing else in them, and must not
 # send six hundred crates to be compiled again — the layer is kept by the
 # content of these two files. The build of the sources takes the real ones.
-FROM rust:1.99-trixie AS manifests
+FROM rust:1.100-trixie AS manifests
 
 WORKDIR /m
 COPY Cargo.toml Cargo.lock ./
 RUN sed -i '0,/^version = /s/^version = .*/version = "0.0.0"/' Cargo.toml \
  && sed -i '/^name = "arr-metadata-server"$/{n;s/^version = .*/version = "0.0.0"/}' Cargo.lock
 
-FROM rust:1.99-trixie AS server
+FROM rust:1.100-trixie AS server
 
 WORKDIR /src
 
@@ -40,7 +40,7 @@ WORKDIR /src
 # that changes, so that it is compiled once and the layer kept; the version is
 # named because this runs in every build, and `--locked` keeps its own
 # dependencies to the ones it was released with.
-RUN cargo install --locked --version 0.7.7 cargo-auditable
+RUN cargo install --locked --version 0.7.8 cargo-auditable
 
 # NASM assembles rav1e's x86_64 assembly, which makes an AVIF copy in less
 # than half the time (the `avif-asm` feature; docs/media.md has the figures).

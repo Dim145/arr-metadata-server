@@ -80,7 +80,7 @@ kept (`tvmaze.index`), the series it lists by that name — or, for a `tvdb:`,
 `imdb:` or `tmdb:` lookup, under that id — are answered in the `502`'s place,
 under their TheTVDB ids: see [TVmaze's index](sources.md#tvmazes-index).
 
-Sonarr v5 is a pre-release: this was checked against 5.0.0.2701
+Sonarr v5 is a pre-release: this was checked against 5.0.0.3041
 ([Verified against](integration.md#verified-against)).
 [`scripts/e2e-skyhook-v2.sh`](../scripts/e2e-skyhook-v2.sh) sets the real
 service's second edition beside this server's for a few real series — by

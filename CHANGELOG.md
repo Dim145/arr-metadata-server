@@ -21,6 +21,17 @@ may change what the API or the configuration means, and says so here.
   Tailwind CSS 4.3.5, and is checked by Vitest 5.1, `eslint` 10.17,
   `typescript-eslint` 8.75 and Playwright 1.66, which brings Chrome 160:
   the image CONTRIBUTING.md names for drawing the pictures follows it.
+- The image's server is built by Rust 1.100, where it was 1.99, with
+  cargo-auditable 0.7.8; CI's own services are PostgreSQL 18.7 and Valkey
+  9.2.2.
+- `compose.multi.yaml` keeps its media in Garage v2.6.0, which mends two
+  flaws of its S3 API — a bucket's quota not checked when an object is
+  copied, a panic on a posted object — and asks nothing of its
+  configuration.
+- The real clients the server is checked against are now Sonarr 4.0.20 and
+  5.0.0.3041, Radarr 7.0.3 — a new major, which asks nothing new of the
+  server — and Plex Media Server 1.43.6: the 149 checks of
+  `scripts/e2e-stack.sh` pass against them as they stood.
 
 ### Security
 

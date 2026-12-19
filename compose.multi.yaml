@@ -198,7 +198,7 @@ services:
   # and drop this service. (MinIO no longer publishes the images this
   # example used to pull.)
   bucket:
-    image: dxflrs/garage:v2.5.0
+    image: dxflrs/garage:v2.6.0
     container_name: arr-metadata-bucket
     restart: unless-stopped
     command: ["/garage", "server", "--single-node", "--default-bucket"]
