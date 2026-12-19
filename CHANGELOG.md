@@ -17,9 +17,17 @@ may change what the API or the configuration means, and says so here.
   request of its is in flight and replays, on a stream taken up again, only
   what followed the event named. Some hundred and seventy other crates move
   to their releases of a week or more.
+- The interface carries React Router 8.5.4, TanStack Query 5.108 and
+  Tailwind CSS 4.3.5, and is checked by Vitest 5.1, `eslint` 10.17,
+  `typescript-eslint` 8.75 and Playwright 1.66, which brings Chrome 160:
+  the image CONTRIBUTING.md names for drawing the pictures follows it.
 
 ### Security
 
+- The interface is built by `vite` 8.4.2, past GHSA-p4f5-76q4-ffq7, which
+  covers 8.3.0 to 8.3.6: a development server that could be reached from
+  the network ran what it was sent. `npm run dev` listens on its own
+  machine alone, and nothing of Vite reaches the image.
 - `serde_json` 1.0.157, past RUSTSEC-2026-0649, -0650 and -0659, and `ecdsa`
   0.17.1, past RUSTSEC-2026-0675 — a P-521 signature's nonce used twice,
   where the server only checks an identity provider's signatures and signs

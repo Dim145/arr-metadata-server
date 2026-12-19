@@ -99,9 +99,13 @@ test.describe('the programmer’s note', () => {
       await reader.close()
     }
 
-    // A link to the page carries the note, in the catalogue's own language.
-    const html = await (await visitor.request.get('/genre/drama')).text()
-    expect(html).toMatch(/<meta property="og:description" content="(The quiet ones|Les calmes)/)
+    // A link to the page carries the note, in the catalogue's own language —
+    // once the server has let go of the page it rendered before the note was
+    // written, which it keeps five seconds: a run quicker than that is still
+    // handed that one.
+    await expect
+      .poll(async () => (await visitor.request.get('/genre/drama')).text(), { timeout: 10_000 })
+      .toMatch(/<meta property="og:description" content="(The quiet ones|Les calmes)/)
     await visitor.close()
   })
 
