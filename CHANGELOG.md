@@ -29,6 +29,11 @@ may change what the API or the configuration means, and says so here.
   the tree, and RUSTSEC-2026-0387 and -0620 are no longer set aside.
   `serde` 1.0.229, `pin-project-lite` 0.2.17 and `ecdsa` 0.17.0, withdrawn
   by their authors since they were taken, are replaced.
+- The documentation site's lockfile holds `css-what` 8.1.0, past
+  GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4 and GHSA-9j36-46c5-8qff: `svgo`
+  4.1.0, the latest, still asks for 7, so `site/package.json` overrides it
+  there. It only runs while the site is built, with Starlight 0.43.2 and
+  Astro 7.4.14 now.
 
 ## [0.15.3] — 2026-12-05
 
