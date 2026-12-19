@@ -29,8 +29,10 @@ ignore = [
     # RSA private-key operations. `rsa` comes in through `openidconnect`, which
     # uses it only to verify an identity provider's signature with the
     # provider's public key; this server holds no RSA private key, so there is
-    # nothing for the timing to recover. No fixed release of `rsa` exists.
-    { id = "RUSTSEC-2023-0071", reason = "rsa only verifies a provider's signature with its public key here; the server holds no RSA private key for the timing to recover, and no fixed release exists" },
+    # nothing for the timing to recover. `rsa` 0.10.0 mends it, since November
+    # 2026; `openidconnect` 4.1.0, the latest, still asks for 0.9. Remove this
+    # once a release of `openidconnect` takes 0.10.
+    { id = "RUSTSEC-2023-0071", reason = "rsa only verifies a provider's signature with its public key here; the server holds no RSA private key for the timing to recover, and openidconnect 4.1.0, the latest, still asks for rsa 0.9, which 0.10.0 mends" },
     # RUSTSEC-2024-0436, `paste` unmaintained: a proc-macro that rav1e — the
     # AVIF encoder of the night's copies — runs at build time to paste
     # identifiers together. Nothing of it is in the binary, and it is
