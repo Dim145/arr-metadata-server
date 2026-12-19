@@ -7,6 +7,29 @@ may change what the API or the configuration means, and says so here.
 
 ## [Unreleased]
 
+### Changed
+
+- A backup given a passphrase is encrypted by `age` 0.13, into the same
+  file as before: the reference `age` 1.3 opens an archive made here, and
+  this server restores one encrypted there.
+- The doors are served through `axum-server` 0.9, and the MCP endpoint by
+  `rmcp` 3.13, whose Streamable HTTP transport keeps a session while a
+  request of its is in flight and replays, on a stream taken up again, only
+  what followed the event named. Some hundred and seventy other crates move
+  to their releases of a week or more.
+
+### Security
+
+- `serde_json` 1.0.157, past RUSTSEC-2026-0649, -0650 and -0659, and `ecdsa`
+  0.17.1, past RUSTSEC-2026-0675 — a P-521 signature's nonce used twice,
+  where the server only checks an identity provider's signatures and signs
+  nothing with it. The weekly reading of the advisories failed on these
+  four.
+- With `age` 0.13, `crypto-bigint` 0.5 and `curve25519-dalek` 4 are out of
+  the tree, and RUSTSEC-2026-0387 and -0620 are no longer set aside.
+  `serde` 1.0.229, `pin-project-lite` 0.2.17 and `ecdsa` 0.17.0, withdrawn
+  by their authors since they were taken, are replaced.
+
 ## [0.15.3] — 2026-12-05
 
 ### Fixed
