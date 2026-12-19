@@ -33,6 +33,14 @@ may change what the API or the configuration means, and says so here.
   server — and Plex Media Server 1.43.6: the 149 checks of
   `scripts/e2e-stack.sh` pass against them as they stood.
 
+### Fixed
+
+- `scripts/e2e-multi.sh` waits for its PostgreSQL over TCP: the image's
+  setting-up server answered on its socket, and an instance started on that
+  answer found the port closed under it. `scripts/e2e-relays.sh` sends its
+  path that climbs as written, which a recent curl resolved itself before
+  asking.
+
 ### Security
 
 - The interface is built by `vite` 8.4.2, past GHSA-p4f5-76q4-ffq7, which

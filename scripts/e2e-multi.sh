@@ -74,11 +74,14 @@ if [ -z "${AMS_E2E_PG_URL:-}" ]; then
   docker run -d --name "$PG_NAME" -e POSTGRES_USER=ams -e POSTGRES_PASSWORD=ams -e POSTGRES_DB=ams \
     -p "127.0.0.1:${PG_PORT}:5432" "$PG_IMAGE" >/dev/null
   MADE_PG=1
+  # Asked over TCP, not the socket: the image first runs a server for its own
+  # setting up, which answers on the socket alone and is stopped again — an
+  # instance started on that answer finds the port closed under it.
   for _ in $(seq 1 60); do
-    docker exec "$PG_NAME" pg_isready -U ams -d ams >/dev/null 2>&1 && break
+    docker exec "$PG_NAME" pg_isready -h 127.0.0.1 -U ams -d ams >/dev/null 2>&1 && break
     sleep 1
   done
-  docker exec "$PG_NAME" pg_isready -U ams -d ams >/dev/null 2>&1 || fail "PostgreSQL did not come up"
+  docker exec "$PG_NAME" pg_isready -h 127.0.0.1 -U ams -d ams >/dev/null 2>&1 || fail "PostgreSQL did not come up"
   AMS_E2E_PG_URL="postgres://ams:ams@127.0.0.1:${PG_PORT}/ams"
   ok
 fi

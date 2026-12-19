@@ -246,7 +246,9 @@ code=$(tvdb -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer ${T
 ok
 
 step "a path that climbs is refused; a request that came round a loop is a 508"
-code=$(tvdb -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${TOKEN}" "$TVDB_DOOR/v4/series/%2e%2e/login")
+# --path-as-is: a recent curl takes %2e%2e for the dots it spells and asks for
+# /v4/login itself, so the path that climbs would never reach the server.
+code=$(tvdb --path-as-is -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${TOKEN}" "$TVDB_DOOR/v4/series/%2e%2e/login")
 [ "$code" = "400" ] || fail "expected 400, got $code"
 code=$(tvdb -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${TOKEN}" -H 'x-ams-instance: elsewhere' "$TVDB_DOOR/v4/series/${TVDB_ID}")
 [ "$code" = "508" ] || fail "expected 508, got $code"
