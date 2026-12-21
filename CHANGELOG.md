@@ -7,6 +7,11 @@ may change what the API or the configuration means, and says so here.
 
 ## [Unreleased]
 
+### Security
+
+- `object_store` 0.14.3, which speaks S3 without `humantime`: that crate is
+  out of the tree, and RUSTSEC-2026-0542 no longer set aside.
+
 ## [0.15.4] — 2026-12-20
 
 ### Changed

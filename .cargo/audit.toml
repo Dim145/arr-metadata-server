@@ -32,10 +32,4 @@ ignore = [
     # releases, or at once if a flaw is found in `chrono`. Kept in step with
     # deny.toml.
     "RUSTSEC-2026-0543",
-    # RUSTSEC-2026-0542, `humantime` unmaintained because it wraps `chrono`:
-    # `object_store` 0.14 parses its configured durations with it. Its 0.14.3
-    # swaps it for a copy of its own (apache/arrow-rs-object-store#938); drop
-    # this once that release is taken, after the week every release waits
-    # here (from 20 December 2026). Kept in step with deny.toml.
-    "RUSTSEC-2026-0542",
 ]

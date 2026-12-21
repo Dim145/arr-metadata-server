@@ -47,11 +47,6 @@ ignore = [
     # moves its own dates to `jiff` along with those releases, or at once if
     # a flaw is found in `chrono`.
     { id = "RUSTSEC-2026-0543", reason = "chrono has no known flaw and is in the public API of object_store 0.14 and oauth2 5 (openidconnect 4); the server's own move to jiff waits for their major releases, or it would leave chrono in the tree all the same" },
-    # RUSTSEC-2026-0542, `humantime` unmaintained because it wraps `chrono`,
-    # through `object_store` 0.14, whose 0.14.3 replaces it with a copy of its
-    # own (apache/arrow-rs-object-store#938). Drop it once that release is
-    # taken, from 20 December 2026.
-    { id = "RUSTSEC-2026-0542", reason = "humantime comes in through object_store 0.14 alone, to parse configured durations; object_store 0.14.3 replaces it with its own copy (PR 938), and is taken here once it has waited its week, from 20 December 2026" },
 ]
 
 [licenses]

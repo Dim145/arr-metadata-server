@@ -131,7 +131,7 @@ unicode-normalization = "0.1.26"
 # `\w` does; again the version sqlx's PostgreSQL driver brings.
 unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category"] }
 # The media store: one interface over a directory and an S3-compatible bucket.
-object_store = { version = "0.14.2", features = ["aws", "fs"] }
+object_store = { version = "0.14.3", features = ["aws", "fs"] }
 # What a downloaded or uploaded file is, from its first bytes, and how big a
 # picture is, from its header alone.
 infer = "0.22.0"
@@ -215,7 +215,7 @@ serde_urlencoded = "0.7"
 # Reads back the XML the feeds and the `.nfo` documents are written as, so a
 # test says they are well-formed rather than that they look it; the version
 # the object store already brings.
-quick-xml = "0.41"
+quick-xml = "0.42"
 # Reads the source for what the assembled spec no longer shows: two types
 # filed under one schema name, a field always written yet documented as
 # optional, a handler's operation id (src/api/mod.rs). The version utoipa's

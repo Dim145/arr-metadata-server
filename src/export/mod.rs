@@ -44,7 +44,7 @@ pub(crate) mod xml {
                       open: &[usize],
                       elements: &mut Vec<Element>|
          -> usize {
-            let name = String::from_utf8(start.name().as_ref().to_vec()).expect("a name");
+            let name = start.name().as_ref().to_string();
             let path = match open.last() {
                 Some(&parent) => format!("{}/{name}", elements[parent].path),
                 None => name,
@@ -54,7 +54,7 @@ pub(crate) mod xml {
                 .map(|attribute| {
                     let attribute = attribute.expect("an attribute, quoted and given once");
                     (
-                        String::from_utf8(attribute.key.as_ref().to_vec()).expect("a name"),
+                        attribute.key.as_ref().to_string(),
                         attribute
                             .normalized_value(quick_xml::XmlVersion::Explicit1_0)
                             .expect("a value with the entities XML has")
@@ -93,24 +93,19 @@ pub(crate) mod xml {
                 }
                 Event::Text(text) => {
                     if let Some(&at) = open.last() {
-                        elements[at]
-                            .text
-                            .push_str(&text.decode().expect("text in UTF-8"));
+                        elements[at].text.push_str(&text);
                     }
                 }
                 Event::CData(data) => {
                     if let Some(&at) = open.last() {
-                        elements[at]
-                            .text
-                            .push_str(&data.decode().expect("text in UTF-8"));
+                        elements[at].text.push_str(&data);
                     }
                 }
                 Event::GeneralRef(entity) => {
-                    let name = entity.decode().expect("a name");
                     let resolved = match entity.resolve_char_ref().expect("a character") {
                         Some(c) => c.to_string(),
-                        None => resolve_predefined_entity(&name)
-                            .unwrap_or_else(|| panic!("&{name}; is not an entity XML has"))
+                        None => resolve_predefined_entity(&entity)
+                            .unwrap_or_else(|| panic!("&{}; is not an entity XML has", &*entity))
                             .to_string(),
                     };
                     if let Some(&at) = open.last() {
