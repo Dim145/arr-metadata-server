@@ -25,7 +25,7 @@ The interface calls the API with its session. Anything else presents an API key,
   Sonarr's and Radarr's logs mask.
 
 A key acts with no more than its owner's role grants, and no more than its own scopes: `read`,
-`write`, `admin` — and `metrics` for a scraper, `mcp` for an agent
+`write`, `admin` — and `metrics` for a scraper, `mcp` or `mcp:write` for an agent
 ([below](#connecting-claude-code-or-open-webui)), each of which, given alone, opens its own door
 and no other. What each surface asks for, and how a key is made and limited, is in
 [Accounts and access](access.md).
@@ -281,7 +281,8 @@ the account, and with a database carried to another engine or restored from an a
 
 An agent reads the catalogue through the server's MCP server, at `/mcp`: the
 [Model Context Protocol](https://modelcontextprotocol.io) over Streamable HTTP, which Claude Code,
-Open WebUI and most agents speak. Its eight tools only read — none of them changes anything:
+Open WebUI and most agents speak. Eight tools read, and none of them changes anything; those that
+write are apart, and [off until they are asked for](#letting-an-agent-write):
 
 | Tool | What it answers |
 | --- | --- |
@@ -343,10 +344,46 @@ with that, and revoke it on **Keys & network** to shut the agent out.
 - **Several instances.** No session is kept: each request is answered on its own, so any
   instance answers any of them, and a restart loses nothing. A stop ends what is being answered.
 - **Switched off**, `/mcp` answers `503` with the code `mcp_disabled`. A key without the `mcp`
-  scope is refused with `403` and `mcp_scope_missing`.
+  scope, or `mcp:write`, is refused with `403` and `mcp_scope_missing`.
 - **No OAuth.** The server signs agents in with keys: `/.well-known/oauth-protected-resource`,
   `/.well-known/oauth-authorization-server` and `/.well-known/openid-configuration` answer
   `404`, so a client looking for OAuth moves on to the key it was given.
+
+### Letting an agent write
+
+An agent changes the catalogue when two things say it may: the setting `mcp.write` — **Let agents
+write**, in the same panel, off until an administrator turns it on — and a key with the `mcp:write`
+scope, which only an administrator issues and which reads as an `mcp` key does. A key with `write` or
+`admin` beside `mcp` is not enough: what it does on the API says nothing of what an agent was meant to
+be handed. Without both, the tools below are not listed, and refuse when they are called by name:
+
+| Tool | What it does |
+| --- | --- |
+| `discover` | Finds a work at the sources, by a title or an identifier, with the ids `import` takes and whether it is held. Changes nothing. |
+| `import` | Fetches a work by one identifier and keeps it. |
+| `refresh` | Asks a work's sources for it again; with `dryRun`, says what would change. |
+| `lock` | Gives a field of a work, a season or an episode a value and locks it, in every language or one. |
+| `unlock` | Lifts a lock this same key set. |
+| `enable` | Serves a work, or keeps it and serves it to nobody. |
+| `edit_list` | Puts works in a list chosen by hand, or takes them out; the others stay where they are. |
+| `run_task` | Runs a background task now. |
+
+Each goes through the native API as the key it was called with, which checks what is asked, writes it to
+the work's journal, where a person undoes it, and to the audit trail — the change and the call, both
+under the key's name. Beside what the API checks:
+
+- **What a person set stays.** A field somebody else locked — a person, or another key — is neither
+  locked over, in any language, nor unlocked; a work, a season or an episode entered by hand is not
+  corrected.
+- **Texts, dates, numbers, genres and keywords** are what `lock` takes. Not what a work is — its
+  identifiers, its address here, whether it is for adults — nor an address it leads to: a picture, a
+  theme, a home page, a trailer.
+- **Nothing is deleted or merged**, and no setting, account or key is within reach.
+
+The texts an agent reads were written by others, and one of them may try to give it orders. The tools
+say so in every answer, and tell a client which calls replace something (`destructiveHint`), for it to
+ask you first: leave that question on. Remember what a list feeds, too: Sonarr and Radarr download what
+is added to a list they import from.
 
 ## What stays, and how something goes
 

@@ -477,6 +477,7 @@ impl AppState {
                 ("api.plex", "true".to_string()),
                 // Off: an agent is let in when an administrator says so.
                 (crate::mcp::SETTING, "false".to_string()),
+                (crate::mcp::WRITE_SETTING, "false".to_string()),
                 // Off: the relays spend the operator's quotas, and with
                 // sign-ups open a member is anybody.
                 ("api.tmdbMembers", "false".to_string()),

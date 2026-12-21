@@ -1,5 +1,5 @@
-//! The tools: what each one takes, what it asks the API, and what an agent
-//! is given back.
+//! The tools that read: what each one takes, what it asks the API, and what an
+//! agent is given back. Those that write are [`super::writes`].
 //!
 //! An answer is the API's, cut down to what an agent reads a work by: no
 //! pictures' addresses, no internal ids it cannot use, a long overview cut,
@@ -585,7 +585,7 @@ pub(super) async fn todo(api: &Facade, reader: &Identity, args: TodoArgs) -> Ans
 // ─── shaping ─────────────────────────────────────────────────────────────────
 
 /// A work, read whole, or why it is not there.
-async fn work(
+pub(super) async fn work(
     api: &Facade,
     reader: &Identity,
     id: &str,
@@ -605,7 +605,7 @@ async fn work(
 }
 
 /// An id as a work is known by, or a refusal that says how to find one.
-fn known_id(id: &str) -> Result<&str, Refusal> {
+pub(super) fn known_id(id: &str) -> Result<&str, Refusal> {
     let id = id.trim();
     if id.is_empty() || id.len() > 100 {
         return Err(Refusal::Asked(
@@ -674,7 +674,7 @@ fn seasons(work: &Value) -> Value {
 
 /// The fields of an object worth an agent's reading, in the order named:
 /// those it has, and has a value for.
-fn pick(from: &Value, fields: &[&str]) -> Value {
+pub(super) fn pick(from: &Value, fields: &[&str]) -> Value {
     let mut shown = Map::new();
     for field in fields {
         if let Some(value) = from.get(*field).filter(|v| !v.is_null()) {
@@ -693,12 +693,12 @@ fn each(list: &Value, fields: &[&str]) -> Value {
 }
 
 /// [`pick`], over each object of a list.
-fn each_of(list: &[Value], fields: &[&str]) -> Value {
+pub(super) fn each_of(list: &[Value], fields: &[&str]) -> Value {
     Value::Array(list.iter().map(|value| pick(value, fields)).collect())
 }
 
 /// The first `n` of a list.
-fn first(list: &[Value], n: usize) -> Vec<Value> {
+pub(super) fn first(list: &[Value], n: usize) -> Vec<Value> {
     list.iter().take(n).cloned().collect()
 }
 

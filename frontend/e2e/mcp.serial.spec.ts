@@ -3,9 +3,10 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 /**
  * The MCP server switched on from its panel, a key made there for an agent,
  * and an agent answered with it — the week's schedule, a search — refused
- * everywhere else, and answered 503 once switched off again. Serial: the
- * switch changes how the whole server answers. It is put back off, and the
- * key revoked, whatever happens.
+ * everywhere else, and answered 503 once switched off again. Then agents let
+ * write, and one with a key made for that correcting a title and putting it
+ * back. Serial: the switches change how the whole server answers. They are
+ * put back off, and the keys revoked, whatever happens.
  */
 
 const USERNAME = process.env.AMS_E2E_USER
@@ -40,7 +41,9 @@ test.describe('the MCP server', () => {
   let prefix: string | null = null
 
   test.afterEach(async ({ page }) => {
-    await page.request.put('/api/v1/settings/server/-', { data: { key: 'mcp.enabled', value: 'false' } })
+    for (const key of ['mcp.enabled', 'mcp.write']) {
+      await page.request.put('/api/v1/settings/server/-', { data: { key, value: 'false' } })
+    }
     if (!prefix) return
     const clients = (await (await page.request.get('/api/v1/clients')).json()) as { id: string; keyPrefix: string }[]
     for (const client of clients.filter((c) => c.keyPrefix === prefix)) {
@@ -113,5 +116,52 @@ test.describe('the MCP server', () => {
     const refused = await ask(request, key, 'tools/list', {}, 5)
     expect(refused.status()).toBe(503)
     expect((await refused.json()).error).toBe('mcp_disabled')
+  })
+
+  test('an agent writes with a key made for it, once agents may', async ({ page, request }) => {
+    await signIn(page)
+    await page.goto('/admin/clients')
+    const panel = page.getByRole('region', { name: /^mcp/i })
+    const writing = panel.getByRole('switch', { name: /let agents write|laisser les agents écrire/i })
+    // Nobody writes through a door that is shut.
+    await expect(writing).toHaveAttribute('aria-checked', 'false')
+    await expect(writing).toBeDisabled()
+    await panel.getByRole('switch', { name: /answer agents|répondre aux agents/i }).click()
+    await expect(writing).toBeEnabled()
+    const makeOne = panel.getByRole('button', { name: /make one that may write|en créer une qui écrit/i })
+    await expect(makeOne).toBeHidden()
+    await writing.click()
+    await expect(writing).toHaveAttribute('aria-checked', 'true')
+
+    await makeOne.click()
+    const line = panel.getByLabel(/connects claude code|connecte claude code/i)
+    await expect(line).toHaveValue(/Bearer ams_/)
+    const key = /Bearer (ams_[^"]+)"/.exec(await line.inputValue())?.[1] ?? ''
+    prefix = key.slice(0, 12)
+    await expect(page.getByRole('cell', { name: 'mcp:write' }).first()).toBeVisible()
+
+    const call = async (name: string, args: object, id: number) =>
+      (await (await ask(request, key, 'tools/call', { name, arguments: args }, id)).json()).result
+    const works = (await (await page.request.get('/api/v1/items?limit=50')).json()).items as {
+      id: string
+      title: string
+      isManual?: boolean
+      lockedFields?: string[]
+    }[]
+    const work = works.find((one) => !one.isManual && !one.lockedFields?.length)
+    expect(work, 'a work nobody corrected').toBeTruthy()
+
+    const locked = await call('lock', { id: work!.id, field: 'tagline', value: 'Said by an agent' }, 1)
+    expect(locked.isError, JSON.stringify(locked)).toBe(false)
+    const held = await (await page.request.get(`/api/v1/items/${work!.id}`)).json()
+    expect(held.tagline).toBe('Said by an agent')
+    const lifted = await call('unlock', { id: work!.id, field: 'tagline' }, 2)
+    expect(lifted.isError, JSON.stringify(lifted)).toBe(false)
+
+    // Off again, the same key only reads.
+    await writing.click()
+    await expect(writing).toHaveAttribute('aria-checked', 'false')
+    const refused = await call('lock', { id: work!.id, field: 'tagline', value: 'Again' }, 3)
+    expect(refused.isError).toBe(true)
   })
 })

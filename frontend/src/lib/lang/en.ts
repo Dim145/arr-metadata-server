@@ -3519,7 +3519,10 @@ export const en = {
         'Scrape alone reads the figures at /api/v1/admin/metrics and nothing else: the key Prometheus keeps in its configuration file.',
       mcp: 'MCP',
       mcpHint:
-        'MCP opens the MCP server, /mcp, which an agent such as Claude Code reads the catalogue through. Alone, it opens nothing else: the key an agent keeps in its configuration. Its tools only read.',
+        'MCP opens the MCP server, /mcp, which an agent such as Claude Code reads the catalogue through. Alone, it opens nothing else: the key an agent keeps in its configuration. With it, an agent only reads.',
+      mcpWrite: 'MCP, writing',
+      mcpWriteHint:
+        'MCP, writing opens the same door, and lets the agent change the catalogue as well while “Let agents write” is on below: bring works in, refresh them, correct a field, change a list, run a task.',
       issued: 'Issued keys',
       keyFor: (name: string) => `The key for ${name}`,
       onlyOnce:
@@ -3584,6 +3587,10 @@ export const en = {
       off: 'Switched off',
       onHint: 'An agent with a key of the MCP scope is answered.',
       offHint: 'Switched off, /mcp answers 503 to every agent.',
+      writeToggle: 'Let agents write',
+      writeOnHint:
+        'An agent with a key of the MCP, writing scope brings works in, refreshes them, corrects a field, changes a list, runs a task. What a person locked or entered by hand is refused it, and it deletes nothing.',
+      writeOffHint: 'Every agent only reads, whatever its key.',
       terms:
         'Switched on, it hands agents — large language models — the catalogue, TMDB’s titles, overviews and credits included: a use TMDB’s API terms speak to, as they forbid using its content in connection with an AI application (§1.C) and count an LLM chatbot as commercial use (§2.A).',
       termsLink: 'TMDB’s terms of use',
@@ -3594,6 +3601,7 @@ export const en = {
       copied: 'Copied',
       copyManual: 'The clipboard is out of reach on this page: the text is selected, copy it yourself.',
       makeKey: 'Make a key for an agent',
+      makeWriteKey: 'Make one that may write',
       keyName: 'Agent',
       keyHint:
         'Run it with a key of the MCP scope in place of <key>: make one here, or issue one above with the MCP scope.',
@@ -3601,6 +3609,8 @@ export const en = {
         'Run this line now: the key in it is shown this once, and only a hash of it is kept. Revoke the key in the list above to shut the agent out.',
       openWebUi:
         'In Open WebUI, add the address under External Tools as an MCP server over Streamable HTTP, with the key as its bearer token.',
+      readsAndWrites:
+        'What an agent changes is in the work’s journal, where it is undone, and in the audit trail, under its key’s name. The texts it reads were written by others, and one of them may try to give it orders: let your agent ask you before each change, and give a key that writes to no one else.',
       reads:
         'Its tools only read: none changes the catalogue. An agent reads what an administrator would, so give its key to an agent you trust with that, and to no one else.',
       names:
@@ -4042,7 +4052,7 @@ export const en = {
         'order.deleted': 'Order deleted',
         'order.frozen': 'Order frozen as the aired numbering',
         'order.thawed': 'Order thawed',
-        'mcp.called': 'Read through MCP',
+        'mcp.called': 'Called through MCP',
       } as Record<string, string>,
       season: (n: number) => (n === 0 ? 'Specials' : `Season ${n}`),
     },
@@ -4209,6 +4219,7 @@ export const en = {
       'api.plex': 'Plex provider',
       'api.native': 'Native API, with a key',
       'mcp.enabled': 'MCP server, for agents',
+      'mcp.write': 'Let agents write through MCP',
       'relays.staleIfError': 'The relays’ last answer, when a service fails',
       'tmdb.images': 'Where TMDB’s clients fetch the pictures',
       'tmdb.relayMode': 'What the TMDB relay answers itself',
@@ -4271,7 +4282,9 @@ export const en = {
       'fankai.wiki': 'Each Fan-Kai’s page on the Fankai community’s wiki, fan-kai.fandom.com: the AniList and MyAnimeList entries it was cut from, and the Fan-Kai that follows it. A Fan-Kai’s page then leads to its anime, and the anime’s page — once Sonarr holds it — to its Fan-Kai. One call per Fan-Kai fetch, and only while Fankai is on; with AniList on, the anime’s title, year and poster come from there. No key; its content is CC BY-SA and credited on every page.',
       'keys.maxPerUser': 'How many API keys a member or an editor may make for themselves. At 1, each has their own key and regenerates it; at 0, only administrators make keys. Administrators, and the server’s own keys, are not counted.',
       'mcp.enabled':
-        'Agents such as Claude Code read the catalogue at /mcp, with a key of the MCP scope. Its tools only read. Off, /mcp answers 503. On, agents — large language models — are handed TMDB’s data with the rest, which TMDB’s API terms speak to (§1.C, §2.A). The address and a key are on Keys & network.',
+        'Agents such as Claude Code read the catalogue at /mcp, with a key of the MCP scope. Off, /mcp answers 503. On, agents — large language models — are handed TMDB’s data with the rest, which TMDB’s API terms speak to (§1.C, §2.A). The address and a key are on Keys & network.',
+      'mcp.write':
+        'An agent with a key of the MCP, writing scope may change the catalogue: bring a work in, refresh one, correct a field and lock it, change a list, run a task. What a person locked or entered by hand is refused it, and it deletes nothing. Off, every agent only reads, whatever its key.',
       'relays.staleIfError':
         'When TMDB, TheTVDB or AniList cannot be reached, takes too long, or answers 429, 500, 502, 503 or 504, the relays answer with the last answer they kept for the same request — seven days old at most for TMDB and TheTVDB, a day for AniList — with an Age header that says how old it is; TMDB’s and TheTVDB’s reference lists from the copy the database keeps, 180 days old at most. Only what was asked with this server’s key is kept for it. Also on Opening & APIs.',
       'tmdb.images':

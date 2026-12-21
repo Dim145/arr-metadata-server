@@ -531,6 +531,408 @@ async fn an_agent_reads_the_catalogue_and_each_call_is_in_the_trail() {
     assert!(refused.detail.as_deref().unwrap().contains("refused"));
 }
 
+/// The tools a key is given, by name.
+async fn tools_of(door: &Router, bearer: &str) -> Vec<String> {
+    let authorization = format!("Bearer {bearer}");
+    let (status, _, listed) = answer(
+        door,
+        post(
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+            &[("authorization", &authorization)],
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    listed["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .map(|tool| tool["name"].as_str().expect("a name").to_string())
+        .collect()
+}
+
+/// Agents let write, or no more.
+async fn let_write(state: &AppState, on: bool) {
+    state
+        .settings
+        .set(
+            Scope::Server,
+            "",
+            super::WRITE_SETTING,
+            if on { "true" } else { "false" },
+            None,
+        )
+        .await
+        .expect("switched");
+}
+
+/// Why a tool refused, asserting that it did.
+fn refusal(result: &Value) -> &str {
+    assert_eq!(result["isError"], true, "{result}");
+    result["content"][0]["text"].as_str().expect("a text")
+}
+
+#[tokio::test]
+async fn writing_takes_the_switch_and_a_key_made_for_it() {
+    let state = server(true).await;
+    let reading = key(&state, "reading", &["mcp"]).await;
+    // What it may do on the native API is no say over this door's tools.
+    let admin = key(&state, "admin", &["mcp", "write", "admin"]).await;
+    let writing = key(&state, "writing", &["mcp:write"]).await;
+    let (_, film) = catalogue(&state).await;
+    let door = door(&state);
+    let locking = json!({"id": film, "field": "title", "value": "Dune: Part One"});
+
+    // As a server begins: off, whatever the key.
+    assert_eq!(
+        state
+            .settings
+            .at(Scope::Server, "", super::WRITE_SETTING)
+            .as_deref(),
+        Some("false")
+    );
+    for key in [&reading, &admin, &writing] {
+        assert_eq!(tools_of(&door, key).await.len(), 8);
+        let refused = call(&door, key, "lock", locking.clone()).await;
+        assert!(refusal(&refused).contains("administrator"), "{refused}");
+    }
+
+    let_write(&state, true).await;
+    for key in [&reading, &admin] {
+        assert_eq!(tools_of(&door, key).await.len(), 8);
+        let refused = call(&door, key, "lock", locking.clone()).await;
+        assert!(refusal(&refused).contains("mcp:write"), "{refused}");
+    }
+    assert_eq!(
+        tools_of(&door, &writing).await[8..],
+        [
+            "discover",
+            "import",
+            "refresh",
+            "lock",
+            "unlock",
+            "enable",
+            "edit_list",
+            "run_task"
+        ]
+    );
+
+    // Each is told what it may do.
+    for (key, may) in [(&reading, false), (&writing, true)] {
+        let authorization = format!("Bearer {key}");
+        let (_, _, hello) = answer(
+            &door,
+            post(INITIALIZE, &[("authorization", &authorization)]),
+        )
+        .await;
+        let told = hello["result"]["instructions"].as_str().expect("told");
+        assert_eq!(told.contains("may also change"), may, "{told}");
+    }
+
+    // Nothing was written by any of it, and switched off it is off at once.
+    let held = repo::override_field::list(&state.db, &film).await.unwrap();
+    assert!(held.is_empty(), "{held:?}");
+    let_write(&state, false).await;
+    assert_eq!(tools_of(&door, &writing).await.len(), 8);
+    refusal(&call(&door, &writing, "lock", locking).await);
+}
+
+#[tokio::test]
+async fn an_agent_corrects_what_the_sources_gave_and_nothing_a_person_set() {
+    use crate::domain::fields::Scope as At;
+
+    let state = server(true).await;
+    let_write(&state, true).await;
+    let agent = key(&state, "agent", &["mcp:write"]).await;
+    let (series, film) = catalogue(&state).await;
+    let door = door(&state);
+
+    // A field locked, without what nobody would have seen in it.
+    let locked = call(
+        &door,
+        &agent,
+        "lock",
+        json!({"id": film, "field": "title", "value": "Dune:\u{200B} Part One"}),
+    )
+    .await;
+    assert_eq!(locked["isError"], false, "{locked}");
+    let said = &locked["structuredContent"];
+    assert_eq!(said["lockedFields"], json!(["item/title"]));
+    assert_eq!(said["work"]["title"], "Dune");
+    let read = call(&door, &agent, "item", json!({"id": film})).await;
+    assert_eq!(read["structuredContent"]["title"], "Dune: Part One");
+
+    // An episode's too, in one language.
+    let french = call(
+        &door,
+        &agent,
+        "lock",
+        json!({"id": series, "scope": "episode:1x2", "field": "title", "value": "Demi-tour",
+               "language": "fr-FR"}),
+    )
+    .await;
+    assert_eq!(french["structuredContent"]["locked"]["language"], "fra");
+
+    // In the trail as the key's: the lock, and the call that set it.
+    let trail = repo::audit::list(
+        &state.db,
+        &repo::audit::Query {
+            action: Some("override.set".into()),
+            limit: 10,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("the trail");
+    assert_eq!(trail.len(), 2, "{trail:?}");
+    assert!(
+        trail
+            .iter()
+            .all(|entry| entry.actor.as_deref() == Some("client:agent"))
+    );
+
+    // What a person locked: neither over it, nor round it, nor lifted.
+    repo::override_field::set(
+        &state.db,
+        &film,
+        At::Item,
+        "overview",
+        Some(&json!("A person's own words.")),
+        Some("admin:alice"),
+    )
+    .await
+    .expect("locked");
+    for arguments in [
+        json!({"id": film, "field": "overview", "value": "Buy now"}),
+        json!({"id": film, "field": "overview", "value": "Achetez", "language": "fr"}),
+    ] {
+        let refused = call(&door, &agent, "lock", arguments).await;
+        assert!(refusal(&refused).contains("admin:alice"), "{refused}");
+    }
+    let refused = call(
+        &door,
+        &agent,
+        "unlock",
+        json!({"id": film, "field": "overview"}),
+    )
+    .await;
+    assert!(refusal(&refused).contains("admin:alice"), "{refused}");
+
+    // Nor what a work is, or where it leads; nor an emptied field, nor an
+    // argument that is none, nor what the field cannot hold.
+    for arguments in [
+        json!({"id": film, "field": "primaryPoster", "value": "https://x.example/p.jpg"}),
+        json!({"id": film, "field": "externalIds", "value": {"tmdb": 1}}),
+        json!({"id": film, "field": "tagline", "value": null}),
+        json!({"id": film, "field": "tagline"}),
+        json!({"id": film, "field": "tagline", "value": "x", "lang": "fr"}),
+        json!({"id": film, "field": "year", "value": "last year"}),
+        json!({"id": film, "scope": "season:9", "field": "title", "value": "x"}),
+    ] {
+        let refused = call(&door, &agent, "lock", arguments.clone()).await;
+        assert_eq!(refused["isError"], true, "{arguments}: {refused}");
+    }
+
+    // Its own, it lifts: the field is the sources' again.
+    let lifted = call(
+        &door,
+        &agent,
+        "unlock",
+        json!({"id": film, "field": "title"}),
+    )
+    .await;
+    assert_eq!(lifted["isError"], false, "{lifted}");
+    let again = call(
+        &door,
+        &agent,
+        "unlock",
+        json!({"id": film, "field": "title"}),
+    )
+    .await;
+    assert!(refusal(&again).contains("not locked"), "{again}");
+    let one = json!({"id": series, "scope": "episode:1x2", "field": "title"});
+    refusal(&call(&door, &agent, "unlock", one.clone()).await);
+    let mut in_french = one;
+    in_french["language"] = json!("fr");
+    let lifted = call(&door, &agent, "unlock", in_french).await;
+    assert_eq!(lifted["isError"], false, "{lifted}");
+    let left: Vec<String> = repo::override_field::list(&state.db, &film)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|lock| lock.field)
+        .collect();
+    assert_eq!(left, ["overview"]);
+}
+
+#[tokio::test]
+async fn an_agent_leaves_alone_a_work_entered_by_hand() {
+    let state = server(true).await;
+    let_write(&state, true).await;
+    let agent = key(&state, "agent", &["mcp:write"]).await;
+    let door = door(&state);
+    let mut own = MediaItem::empty(MediaKind::Movie);
+    own.title = "A Wedding, 2019".into();
+    own.is_manual = true;
+    own.slug = crate::domain::make_slug(&own.title, None);
+    repo::item::insert_manual(&state.db, &own)
+        .await
+        .expect("stored")
+        .expect("no identifier to clash");
+
+    let refused = call(
+        &door,
+        &agent,
+        "lock",
+        json!({"id": own.id, "field": "title", "value": "A Funeral"}),
+    )
+    .await;
+    assert!(refusal(&refused).contains("by hand"), "{refused}");
+    // It has no source to be asked of again either: the API's own words.
+    let refused = call(
+        &door,
+        &agent,
+        "refresh",
+        json!({"id": own.id, "dryRun": true}),
+    )
+    .await;
+    assert!(refusal(&refused).contains("manual entry"), "{refused}");
+    // Two ids may be of two works.
+    let refused = call(
+        &door,
+        &agent,
+        "import",
+        json!({"kind": "movie", "tmdbId": 603, "imdbId": "tt0903747"}),
+    )
+    .await;
+    assert!(refusal(&refused).contains("one identifier"), "{refused}");
+}
+
+#[tokio::test]
+async fn an_agent_changes_a_list_without_losing_the_members_it_did_not_name() {
+    use crate::db::repo::list::{self, ListFields, ListFilter, ListKind, ListMode};
+
+    let state = server(true).await;
+    let_write(&state, true).await;
+    let agent = key(&state, "agent", &["mcp:write"]).await;
+    let (series, film) = catalogue(&state).await;
+    let door = door(&state);
+    // A member readers are not shown: switched off, by the tool for it, and
+    // for adults.
+    let mut hidden = MediaItem::empty(MediaKind::Movie);
+    hidden.title = "Kept From Readers".into();
+    hidden.slug = crate::domain::make_slug(&hidden.title, None);
+    hidden.is_adult = true;
+    repo::item::upsert(
+        &state.db,
+        ItemWrite {
+            item: &hidden,
+            replace_children: true,
+        },
+    )
+    .await
+    .expect("stored");
+    let off = call(
+        &door,
+        &agent,
+        "enable",
+        json!({"id": hidden.id, "enabled": false}),
+    )
+    .await;
+    assert_eq!(
+        off["structuredContent"]["work"]["isEnabled"], false,
+        "{off}"
+    );
+
+    let made = |slug: &'static str, mode| ListFields {
+        slug,
+        name: slug,
+        description: None,
+        kind: ListKind::Mixed,
+        mode,
+        filter: None,
+        is_public: true,
+        cover: None,
+    };
+    let picks = list::create(
+        &state.db,
+        made("agent-picks", ListMode::Manual),
+        Some(&[hidden.id.clone(), series.clone()]),
+    )
+    .await
+    .expect("a list");
+
+    let changed = call(
+        &door,
+        &agent,
+        "edit_list",
+        json!({"list": picks.slug, "add": [film, film], "remove": [series]}),
+    )
+    .await;
+    let said = &changed["structuredContent"];
+    assert_eq!(
+        (&said["added"], &said["removed"], &said["works"]),
+        (&json!(1), &json!(1), &json!(2)),
+        "{changed}"
+    );
+    assert_eq!(
+        list::member_ids(&state.db, &picks.id).await.unwrap(),
+        [hidden.id.clone(), film.clone()]
+    );
+
+    // Nothing for a work that is none, and nothing of a filter's.
+    let refused = call(
+        &door,
+        &agent,
+        "edit_list",
+        json!({"list": picks.slug, "add": ["no-such-work"]}),
+    )
+    .await;
+    assert!(refusal(&refused).contains("no-such-work"), "{refused}");
+    refusal(&call(&door, &agent, "edit_list", json!({"list": picks.slug})).await);
+    let filter = ListFilter::default();
+    let filtered = list::create(
+        &state.db,
+        ListFields {
+            filter: Some(&filter),
+            ..made("agent-filter", ListMode::Filter)
+        },
+        None,
+    )
+    .await
+    .expect("a list");
+    let refused = call(
+        &door,
+        &agent,
+        "edit_list",
+        json!({"list": filtered.slug, "add": [film]}),
+    )
+    .await;
+    assert!(refusal(&refused).contains("filter"), "{refused}");
+    assert_eq!(
+        list::member_ids(&state.db, &picks.id).await.unwrap(),
+        [hidden.id, film]
+    );
+}
+
+#[tokio::test]
+async fn an_agent_starts_a_task_by_its_name() {
+    let state = server(true).await;
+    let_write(&state, true).await;
+    let agent = key(&state, "agent", &["mcp:write"]).await;
+    let door = door(&state);
+
+    let started = call(&door, &agent, "run_task", json!({"task": "search.rebuild"})).await;
+    assert_eq!(started["structuredContent"]["started"], "search.rebuild");
+    // One that has nothing to work on says why, in the API's words.
+    let off = call(&door, &agent, "run_task", json!({"task": "media.sweep"})).await;
+    refusal(&off);
+    for name in ["import.batch", "../settings", "nothing"] {
+        let refused = call(&door, &agent, "run_task", json!({"task": name})).await;
+        assert!(refusal(&refused).contains("refresh.sweep"), "{refused}");
+    }
+}
+
 #[tokio::test]
 async fn an_agents_key_reads_nothing_but_through_mcp() {
     use axum::middleware::from_fn_with_state;
@@ -579,7 +981,9 @@ async fn the_sdks_own_client_lists_this_weeks_episodes_and_finds_a_work() {
     };
 
     let state = server(true).await;
+    let_write(&state, true).await;
     let agent = key(&state, "claude", &["mcp"]).await;
+    let writing = key(&state, "claude writes", &["mcp:write"]).await;
     let (series, film) = catalogue(&state).await;
 
     let stop = CancellationToken::new();
@@ -635,6 +1039,28 @@ async fn the_sdks_own_client_lists_this_weeks_episodes_and_finds_a_work() {
         assert_eq!(found["works"][0]["id"], film, "{found}");
         assert_eq!(found["works"][0]["year"], 2021);
 
+        client.cancel().await.expect("closed");
+    }
+
+    // A key that may write is told so and given the tools, whichever way a
+    // client introduces itself.
+    for lifecycle in [
+        ClientLifecycleMode::Initialize,
+        ClientLifecycleMode::Discover {
+            preferred_versions: vec![ProtocolVersion::V_2026_07_28],
+        },
+    ] {
+        let transport = StreamableHttpClientTransport::from_config(
+            StreamableHttpClientTransportConfig::with_uri(url.clone()).auth_header(writing.clone()),
+        );
+        let client = ().serve_with_lifecycle(transport, lifecycle).await.expect("connected");
+        let told = client
+            .peer_info()
+            .and_then(|info| info.instructions.clone())
+            .expect("told");
+        assert!(told.contains("may also change"), "{told}");
+        let tools = client.list_all_tools().await.expect("the tools");
+        assert_eq!(tools.len(), 16);
         client.cancel().await.expect("closed");
     }
 

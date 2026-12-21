@@ -3524,7 +3524,10 @@ export const fr: Dict = {
         'Relevé seul lit les chiffres de /api/v1/admin/metrics et rien d’autre : la clé que Prometheus garde dans son fichier de configuration.',
       mcp: 'MCP',
       mcpHint:
-        'MCP ouvre le serveur MCP, /mcp, par lequel un agent comme Claude Code lit le catalogue. Seul, il n’ouvre rien d’autre : la clé qu’un agent garde dans sa configuration. Ses outils ne font que lire.',
+        'MCP ouvre le serveur MCP, /mcp, par lequel un agent comme Claude Code lit le catalogue. Seul, il n’ouvre rien d’autre : la clé qu’un agent garde dans sa configuration. Avec elle, un agent ne fait que lire.',
+      mcpWrite: 'MCP, écriture',
+      mcpWriteHint:
+        'MCP, écriture ouvre la même porte, et laisse aussi l’agent modifier le catalogue tant que « Laisser les agents écrire » est allumé plus bas : importer des œuvres, les actualiser, corriger un champ, modifier une liste, lancer une tâche.',
       issued: 'Clés émises',
       keyFor: (name: string) => `La clé ${de(name)}`,
       onlyOnce:
@@ -3589,6 +3592,10 @@ export const fr: Dict = {
       off: 'Éteint',
       onHint: 'Un agent muni d’une clé de portée MCP reçoit une réponse.',
       offHint: 'Éteint, /mcp répond 503 à tout agent.',
+      writeToggle: 'Laisser les agents écrire',
+      writeOnHint:
+        'Un agent muni d’une clé de portée MCP, écriture importe des œuvres, les actualise, corrige un champ, modifie une liste, lance une tâche. Ce qu’une personne a verrouillé ou saisi à la main lui est refusé, et il ne supprime rien.',
+      writeOffHint: 'Tout agent ne fait que lire, quelle que soit sa clé.',
       terms:
         'Allumé, il remet aux agents — des grands modèles de langage — le catalogue, titres, synopsis et génériques de TMDB compris : un usage que visent les conditions de l’API TMDB, qui interdisent d’utiliser son contenu en lien avec une application d’IA (§1.C) et rangent un chatbot à LLM parmi les usages commerciaux (§2.A).',
       termsLink: 'Les conditions d’utilisation de TMDB',
@@ -3599,6 +3606,7 @@ export const fr: Dict = {
       copied: 'Copiée',
       copyManual: 'Le presse-papiers est hors de portée sur cette page : le texte est sélectionné, copiez-le vous-même.',
       makeKey: 'Créer une clé pour un agent',
+      makeWriteKey: 'En créer une qui écrit',
       keyName: 'Agent',
       keyHint:
         'Lancez-la avec une clé de portée MCP à la place de <key> : créez-en une ici, ou émettez-en une plus haut avec la portée MCP.',
@@ -3606,6 +3614,8 @@ export const fr: Dict = {
         'Lancez cette ligne dès maintenant : la clé qu’elle porte n’est montrée que cette fois, seule son empreinte est gardée. Révoquez la clé dans la liste ci-dessus pour couper l’accès à l’agent.',
       openWebUi:
         'Dans Open WebUI, ajoutez l’adresse dans les outils externes comme serveur MCP en Streamable HTTP, avec la clé pour jeton Bearer.',
+      readsAndWrites:
+        'Ce qu’un agent modifie est au journal de l’œuvre, où cela s’annule, et au journal d’audit, sous le nom de sa clé. Les textes qu’il lit ont été écrits par d’autres, et l’un d’eux peut chercher à lui donner des ordres : laissez votre agent vous demander avant chaque modification, et ne donnez une clé qui écrit à personne d’autre.',
       reads:
         'Ses outils ne font que lire : aucun ne change le catalogue. Un agent lit ce qu’un administrateur lirait : ne donnez sa clé qu’à un agent à qui vous le confieriez, et à personne d’autre.',
       names:
@@ -4042,7 +4052,7 @@ export const fr: Dict = {
         'order.deleted': 'Ordre supprimé',
         'order.frozen': 'Ordre figé comme numérotation de diffusion',
         'order.thawed': 'Ordre dégelé',
-        'mcp.called': 'Lu par MCP',
+        'mcp.called': 'Appelé par MCP',
       },
       season: (n: number) => (n === 0 ? 'Hors-série' : `Saison ${n}`),
     },
@@ -4202,6 +4212,7 @@ export const fr: Dict = {
       'api.plex': 'Fournisseur Plex',
       'api.native': 'API native, avec une clé',
       'mcp.enabled': 'Serveur MCP, pour les agents',
+      'mcp.write': 'Laisser les agents écrire par MCP',
       'relays.staleIfError': 'La dernière réponse des relais, quand un service est en panne',
       'tmdb.images': 'Où les clients de TMDB prennent les images',
       'tmdb.relayMode': 'Ce que le relais TMDB répond lui-même',
@@ -4264,7 +4275,9 @@ export const fr: Dict = {
       'fankai.wiki': 'La page de chaque Fan-Kai sur le wiki de la communauté Fankai, fan-kai.fandom.com : les entrées AniList et MyAnimeList dont il est tiré, et le Fan-Kai qui lui fait suite. La fiche d’un Fan-Kai mène alors à son anime, et celle de l’anime — une fois que Sonarr la détient — à ses Fan-Kai. Un appel par récupération d’un Fan-Kai, et seulement tant que Fankai est actif ; avec AniList actif, le titre, l’année et l’affiche de l’anime viennent de là. Sans clé ; son contenu est sous CC BY-SA et crédité sur chaque page.',
       'keys.maxPerUser': 'Combien de clés API un membre ou un éditeur peut créer pour lui-même. À 1, chacun a sa clé et la régénère ; à 0, seuls les administrateurs en créent. Les administrateurs, et les clés du serveur, ne comptent pas.',
       'mcp.enabled':
-        'Des agents comme Claude Code lisent le catalogue à /mcp, avec une clé de portée MCP. Ses outils ne font que lire. Éteint, /mcp répond 503. Allumé, il remet aux agents — des grands modèles de langage — les données de TMDB avec le reste, ce que visent les conditions de l’API TMDB (§1.C, §2.A). L’adresse et une clé sont sur Clés & réseau.',
+        'Des agents comme Claude Code lisent le catalogue à /mcp, avec une clé de portée MCP. Éteint, /mcp répond 503. Allumé, il remet aux agents — des grands modèles de langage — les données de TMDB avec le reste, ce que visent les conditions de l’API TMDB (§1.C, §2.A). L’adresse et une clé sont sur Clés & réseau.',
+      'mcp.write':
+        'Un agent muni d’une clé de portée MCP, écriture peut modifier le catalogue : importer une œuvre, en actualiser une, corriger un champ et le verrouiller, modifier une liste, lancer une tâche. Ce qu’une personne a verrouillé ou saisi à la main lui est refusé, et il ne supprime rien. Éteint, tout agent ne fait que lire, quelle que soit sa clé.',
       'relays.staleIfError':
         'Quand TMDB, TheTVDB ou AniList est injoignable, tarde trop, ou répond 429, 500, 502, 503 ou 504, les relais répondent avec la dernière réponse gardée pour la même requête — de sept jours au plus pour TMDB et TheTVDB, d’un jour pour AniList —, avec un en-tête Age qui dit son âge ; les listes de référence de TMDB et de TheTVDB avec la copie que garde la base, de 180 jours au plus. Seul ce qui a été demandé avec la clé de ce serveur est gardé pour cela. Aussi sur Ouverture & API.',
       'tmdb.images':

@@ -4,20 +4,26 @@
 //! `GET /items/{id}`, `GET /calendar` — of its handlers, in this process, and
 //! shapes their answer for an agent. What a reader may see, how a lock is laid
 //! over, which works are kept from whom: decided once, by the handlers, for
-//! the interface and the agents alike. Only `GET` is ever asked, of paths the
-//! tools write themselves, so nothing an agent sends can reach a handler that
-//! writes.
+//! the interface and the agents alike. The paths are the tools' own, never an
+//! agent's, and a tool that reads only ever asks `GET`: anything else takes a
+//! [`Writer`], which only a key made for writing has, while the setting lets
+//! it.
 
 use axum::{
     Router,
     body::Body,
-    http::{Request, StatusCode},
+    http::{Method, Request, StatusCode, header},
 };
 use serde_json::Value;
 use tower::ServiceExt as _;
 use utoipa_axum::router::OpenApiRouter;
 
-use crate::{auth::Identity, state::AppState};
+use crate::{
+    api::extract::ClientIp,
+    auth::{Identity, middleware::ClientAddr},
+    domain::fields::Override,
+    state::AppState,
+};
 
 /// The most of an answer read: a long-running series with every episode is
 /// a megabyte or two of it, and nothing the API answers is ten times that.
@@ -41,6 +47,31 @@ impl Refusal {
         match self {
             Self::NotFound(text) | Self::Asked(text) | Self::Failed(text) => text,
         }
+    }
+}
+
+/// A key that may write, as the API is asked with it, and the address it
+/// called from, which the API's own trail names. Asked for by
+/// [`Facade::send`], and made where the key and the setting are looked at
+/// ([`super::server`]).
+pub(super) struct Writer<'a> {
+    key: Identity,
+    ip: &'a ClientIp,
+}
+
+impl<'a> Writer<'a> {
+    pub(super) fn new(key: Identity, ip: &'a ClientIp) -> Self {
+        Self { key, ip }
+    }
+
+    /// The key, for what a tool reads before it writes.
+    pub(super) fn key(&self) -> &Identity {
+        &self.key
+    }
+
+    /// Whether this key set that lock.
+    pub(super) fn set(&self, lock: &Override) -> bool {
+        lock.updated_by.as_deref() == Some(self.key.label().as_str())
     }
 }
 
@@ -77,10 +108,39 @@ impl Facade {
             uri.push_str(&pairs);
         }
 
-        let mut request = Request::get(&uri)
+        let request = Request::get(&uri)
             .body(Body::empty())
             .map_err(|e| Refusal::Failed(format!("the request could not be made: {e}")))?;
-        request.extensions_mut().insert(reader.clone());
+        self.answer(request, reader).await
+    }
+
+    /// The answer to a request that writes, asked as `writer`: its JSON, or
+    /// `null` where there is nothing to say but that it was done.
+    pub(super) async fn send(
+        &self,
+        writer: &Writer<'_>,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, Refusal> {
+        let request = Request::builder().method(method).uri(path);
+        let request = match body {
+            Some(body) => request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string())),
+            None => request.body(Body::empty()),
+        };
+        let mut request =
+            request.map_err(|e| Refusal::Failed(format!("the request could not be made: {e}")))?;
+        if let Some(address) = writer.ip.0 {
+            request.extensions_mut().insert(ClientAddr(address));
+        }
+        self.answer(request, &writer.key).await
+    }
+
+    /// What the API answers a request, asked as `who`.
+    async fn answer(&self, mut request: Request<Body>, who: &Identity) -> Result<Value, Refusal> {
+        request.extensions_mut().insert(who.clone());
 
         let response = match self.router.clone().oneshot(request).await {
             Ok(response) => response,
@@ -92,6 +152,9 @@ impl Facade {
             .map_err(|_| Refusal::Failed("the answer was too long to read".into()))?;
 
         if status.is_success() {
+            if body.is_empty() {
+                return Ok(Value::Null);
+            }
             return serde_json::from_slice(&body)
                 .map_err(|_| Refusal::Failed("the answer was not JSON".into()));
         }

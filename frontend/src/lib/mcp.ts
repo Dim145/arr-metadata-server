@@ -1,11 +1,19 @@
 /**
  * The MCP server, as the Keys & network page offers it to an agent: the
- * setting that lets agents in, the address one is given, the name a key made
- * for one is issued under, and the line that connects Claude Code.
+ * settings that let agents in and let them write, the address one is given,
+ * the name a key made for one is issued under, and the line that connects
+ * Claude Code.
  */
 
 /** The setting that lets agents in. */
 export const MCP_SETTING = 'mcp.enabled'
+
+/** The setting that lets those with a key made for it write. */
+export const MCP_WRITE_SETTING = 'mcp.write'
+
+/** The scope of a key an agent reads with, and of one it writes with too. */
+export const MCP_SCOPE = 'mcp'
+export const MCP_WRITE_SCOPE = 'mcp:write'
 
 /** Where the MCP server answers, under a base address with or without its slash. */
 export function mcpAddress(base: string): string {

@@ -43,7 +43,15 @@ import { ScopeSettingsDialog, useServerValues } from '../../components/ScopeSett
 import { api } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import * as fmt from '../../lib/format'
-import { MCP_SETTING, claudeCommand, freeAgentName, mcpAddress } from '../../lib/mcp'
+import {
+  MCP_SCOPE,
+  MCP_SETTING,
+  MCP_WRITE_SCOPE,
+  MCP_WRITE_SETTING,
+  claudeCommand,
+  freeAgentName,
+  mcpAddress,
+} from '../../lib/mcp'
 import { useI18n } from '../../lib/i18n'
 import type { AccessReport, ApiClient, Settings } from '../../lib/types'
 
@@ -97,7 +105,8 @@ export function Clients() {
     ['write', t.admin.keys.write],
     ['admin', t.admin.keys.administer],
     ['metrics', t.admin.keys.metrics],
-    ['mcp', t.admin.keys.mcp],
+    [MCP_SCOPE, t.admin.keys.mcp],
+    [MCP_WRITE_SCOPE, t.admin.keys.mcpWrite],
   ] as const
 
   // A key is known by its name. Its prefix only tells two keys of one name
@@ -191,8 +200,11 @@ export function Clients() {
             {scopes.includes('metrics') ? (
               <p className="mt-1.5 text-xs text-bone-dim">{t.admin.keys.metricsHint}</p>
             ) : null}
-            {scopes.includes('mcp') ? (
+            {scopes.includes(MCP_SCOPE) ? (
               <p className="mt-1.5 text-xs text-bone-dim">{t.admin.keys.mcpHint}</p>
+            ) : null}
+            {scopes.includes(MCP_WRITE_SCOPE) ? (
+              <p className="mt-1.5 text-xs text-bone-dim">{t.admin.keys.mcpWriteHint}</p>
             ) : null}
           </fieldset>
 
@@ -574,7 +586,8 @@ const TMDB_TERMS = 'https://www.themoviedb.org/api-terms-of-use'
  * The address is the public one when the deployment names it, else the one
  * this page was opened at: an agent is refused under a name the server was
  * not told it has, and this one it was. A key made here carries the `mcp`
- * scope alone, and is shown once, in the command it goes in. Beside the
+ * scope alone — or, while agents may write, `mcp:write` alone for one that is
+ * to — and is shown once, in the command it goes in. Beside the
  * switch, what switching it on hands over: the catalogue, TMDB's data with
  * it, which TMDB's terms speak to — the server's log says it again at each
  * start while it is on.
@@ -600,18 +613,19 @@ function McpPanel() {
   const clients = useQuery({ queryKey: ['clients'], queryFn: () => api.get<ApiClient[]>('/clients') })
 
   const write = useMutation({
-    mutationFn: (on: boolean) => api.put('/settings/server/-', { key: MCP_SETTING, value: String(on) }),
+    mutationFn: ({ key, on }: { key: string; on: boolean }) =>
+      api.put('/settings/server/-', { key, value: String(on) }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['settings'] }),
   })
 
   const makeKey = useMutation({
-    mutationFn: () =>
+    mutationFn: (scope: string) =>
       api.post<ApiClient & { key: string }>('/clients', {
         name: freeAgentName(
           m.keyName,
           (clients.data ?? []).filter((client) => !client.ownerId).map((client) => client.name),
         ),
-        scopes: ['mcp'],
+        scopes: [scope],
       }),
     onSuccess: (result) => {
       setMade(result.key)
@@ -628,6 +642,8 @@ function McpPanel() {
 
   const state = values.data?.find((value) => value.key === MCP_SETTING)
   const on = state?.value === 'true'
+  const writeState = values.data?.find((value) => value.key === MCP_WRITE_SETTING)
+  const writes = writeState?.value === 'true'
   const address = mcpAddress(settings.data?.publicUrl ?? window.location.origin)
   const command = claudeCommand(address, made)
 
@@ -662,7 +678,7 @@ function McpPanel() {
             id="mcp-switch"
             checked={on}
             label={m.toggle}
-            onChange={(next) => write.mutate(next)}
+            onChange={(next) => write.mutate({ key: MCP_SETTING, on: next })}
             disabled={!state || write.isPending}
           />
         </div>
@@ -685,6 +701,24 @@ function McpPanel() {
             </a>
           </span>
         </p>
+
+        {/* Off with the other: nobody writes through a door that is shut. What
+            it was set to stays, and is said, for when the door opens again. */}
+        <div className="flex items-center justify-between gap-4 rounded-card border border-rule bg-ink px-4 py-1.5">
+          <div className="min-w-0">
+            <span className="block text-sm text-bone">{m.writeToggle}</span>
+            <span className="block text-xs leading-relaxed text-bone-faint">
+              {writes ? m.writeOnHint : m.writeOffHint}
+            </span>
+          </div>
+          <Toggle
+            id="mcp-write-switch"
+            checked={writes}
+            label={m.writeToggle}
+            onChange={(next) => write.mutate({ key: MCP_WRITE_SETTING, on: next })}
+            disabled={!writeState || write.isPending || (!on && !writes)}
+          />
+        </div>
         {write.isError ? (
           <p role="alert" className="flex items-center gap-2 text-xs text-status-error">
             <Glyph name="alert" className="size-3.5" />
@@ -728,11 +762,17 @@ function McpPanel() {
           />
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {made ? null : (
-              <Button variant="primary" onClick={() => makeKey.mutate()} disabled={makeKey.isPending}>
+              <Button variant="primary" onClick={() => makeKey.mutate(MCP_SCOPE)} disabled={makeKey.isPending}>
                 {makeKey.isPending ? <Spinner className="size-4" /> : <Glyph name="key" className="size-4" />}
                 {m.makeKey}
               </Button>
             )}
+            {!made && on && writes ? (
+              <Button onClick={() => makeKey.mutate(MCP_WRITE_SCOPE)} disabled={makeKey.isPending}>
+                <Glyph name="key" className="size-4" />
+                {m.makeWriteKey}
+              </Button>
+            ) : null}
             <Button onClick={() => void copy('command')}>
               <Glyph name={copied?.what === 'command' && copied.how === 'done' ? 'check' : 'copy'} className="size-4" />
               {copied?.what === 'command' && copied.how === 'done' ? m.copied : m.copyCommand}
@@ -758,7 +798,7 @@ function McpPanel() {
 
         <p className="flex items-start gap-2 text-sm leading-relaxed text-bone">
           <Glyph name="shield" className="mt-0.5 size-4 shrink-0 text-brass" />
-          <span>{m.reads}</span>
+          <span>{on && writes ? m.readsAndWrites : m.reads}</span>
         </p>
         <p className="max-w-prose text-xs leading-relaxed text-bone-faint">{m.names}</p>
       </div>

@@ -460,6 +460,7 @@ See [Accounts and access](access.md).
 | [`api.anilist`](#apianilist) | `true` or `false` | `true` | server |
 | [`api.native`](#apinative) | `true` or `false` | `true` | server |
 | [`mcp.enabled`](#mcpenabled) | `true` or `false` | `false` | server |
+| [`mcp.write`](#mcpwrite) | `true` or `false` | `false` | server |
 | [`api.tmdbMembers`](#apitmdbmembers) | `true` or `false` | `false` | server |
 | [`tmdb.relayCredential`](#tmdbrelaycredential) | `server` or `client` | `server` | server |
 | [`tvdb.relayCredential`](#tvdbrelaycredential) | `server` or `client` | `server` | server |
@@ -529,12 +530,20 @@ away, whatever this says: switching it off cannot lock out the person who did.
 ### `mcp.enabled`
 
 The MCP server, `/mcp`, which agents such as Claude Code and Open WebUI call: tools that
-read the catalogue and change nothing. Off, it answers `503` with the code `mcp_disabled`.
-It takes a key with the `mcp` scope, in a header; switched on **Keys & network**, and under
-**Settings › Everything else**. On, agents — large language models — read TMDB's data with
-the rest, which TMDB's API terms forbid in connection with an AI application (§1.C) and
-count as commercial use in an LLM chatbot (§2.A); the start says so in the log. See [The
+read the catalogue. Off, it answers `503` with the code `mcp_disabled`. It takes a key with
+the `mcp` scope, in a header; switched on **Keys & network**, and under **Settings ›
+Everything else**. On, agents — large language models — read TMDB's data with the rest,
+which TMDB's API terms forbid in connection with an AI application (§1.C) and count as
+commercial use in an LLM chatbot (§2.A); the start says so in the log. See [The
 API](api.md#connecting-claude-code-or-open-webui).
+
+### `mcp.write`
+
+The MCP server's tools that write, for a key with the `mcp:write` scope: bring a work in,
+refresh one, correct a field and lock it, switch a work on or off, change a hand-made list,
+run a background task. Off, every agent only reads, whatever its key. What a person locked
+or entered by hand is never an agent's to change. Switched on **Keys & network**; needs
+`mcp.enabled`. See [The API](api.md#letting-an-agent-write).
 
 ### `api.tmdbMembers`
 

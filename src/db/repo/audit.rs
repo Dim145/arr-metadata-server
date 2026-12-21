@@ -114,8 +114,9 @@ actions! {
     BackupDeleted => "backup.deleted",
     BackupRestored => "backup.restored",
     BackupDownloaded => "backup.downloaded",
-    // A read, unlike the rest: what an agent asked through `/mcp` is the
-    // operator's to see, each call, as nothing else an agent does is.
+    // A read, more often than not, unlike the rest: what an agent asked
+    // through `/mcp` is the operator's to see, each call. What one that may
+    // write changed has a line of its own besides, as anybody's change.
     McpCalled => "mcp.called",
 }
 

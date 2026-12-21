@@ -1,11 +1,12 @@
 //! The catalogue, for agents: a Model Context Protocol server at `/mcp`.
 //!
 //! An agent — Claude Code, Open WebUI, anything that speaks MCP — asks a
-//! server which tools it has and calls them. These read the catalogue and
-//! nothing else: search it, read a work and its episodes, the schedule of a
-//! week, the curated lists, where a work's values came from, how the server
-//! is doing and what there is to do. None changes anything: tools that write
-//! would come under a switch and a scope of their own.
+//! server which tools it has and calls them. Eight read the catalogue: search
+//! it, read a work and its episodes, the schedule of a week, the curated
+//! lists, where a work's values came from, how the server is doing and what
+//! there is to do. The others ([`writes`]) change it, and are there for nobody
+//! until they are asked for twice: a switch of their own, and a key of their
+//! own.
 //!
 //! - **Off** until `mcp.enabled` is on: switched off, `/mcp` answers `503`
 //!   with the code `mcp_disabled`, as a surface switched off does. On, the
@@ -18,6 +19,12 @@
 //!   log keeps. A key given that scope alone opens this door and no other
 //!   (`Identity::only_mcp`). What the tools read, they read as an
 //!   administrator would — and only read.
+//! - **Writing is apart**: `mcp.write`, off until an administrator turns it
+//!   on, and a key with the `mcp:write` scope, which only an administrator
+//!   issues. Without both, the tools that write are not listed, and called by
+//!   name they refuse. What they do goes through the native API as that key,
+//!   so it is checked, journaled and audited as anybody's; and what a person
+//!   set is not theirs to change.
 //! - **Under the names it is given**: the public address's host, this
 //!   machine's own, and those in `AMS_ALLOWED_HOSTS` — a page that rebinds a
 //!   name of its own to this server is refused for its `Host` — and from no
@@ -32,6 +39,7 @@
 mod facade;
 mod server;
 mod tools;
+mod writes;
 
 #[cfg(test)]
 mod tests;
@@ -65,6 +73,13 @@ pub const SETTING: &str = "mcp.enabled";
 /// The scope a key needs to call `/mcp`.
 pub const SCOPE: &str = "mcp";
 
+/// The setting that lets agents write, beside [`SETTING`].
+pub const WRITE_SETTING: &str = "mcp.write";
+
+/// The scope a key needs to write through `/mcp`. It opens the door as
+/// [`SCOPE`] does, and reads as it does.
+pub const WRITE_SCOPE: &str = "mcp:write";
+
 /// The largest request taken: a call is a tool's name and a few arguments,
 /// a kilobyte at the most.
 const LARGEST_REQUEST: usize = 64 * 1024;
@@ -94,6 +109,12 @@ fn warn_if_on(state: &AppState) {
              connection with an AI application (§1.C), and an LLM chatbot counts as commercial \
              use (§2.A). It is switched off on Keys & network"
         );
+        if state.flag(WRITE_SETTING, false) {
+            tracing::info!(
+                setting = WRITE_SETTING,
+                "agents with a key of the {WRITE_SCOPE} scope may change the catalogue"
+            );
+        }
     }
 }
 

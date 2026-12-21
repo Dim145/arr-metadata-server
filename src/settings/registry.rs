@@ -519,6 +519,12 @@ pub const REGISTRY: &[Definition] = &[
         kind: Kind::Bool,
         scopes: SERVER_ONLY,
     },
+    Definition {
+        // Its tools that write: off until an administrator turns them on too.
+        key: crate::mcp::WRITE_SETTING,
+        kind: Kind::Bool,
+        scopes: SERVER_ONLY,
+    },
     // ── Media ────────────────────────────────────────────────────────────────
     // Each cache space, switchable from the Cache page: off, it answers
     // nothing and keeps nothing, and what it held expires.

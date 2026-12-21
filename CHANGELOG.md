@@ -27,6 +27,13 @@ may change what the API or the configuration means, and says so here.
 - **An episode's guests, director and writers go to Plex** with the episode,
   and to TheTVDB's clients in the episode's extended record from the relay, as
   they already went to TMDB's.
+- **An agent may write through the MCP server**, when asked for twice: the
+  setting `mcp.write`, off by default, and a key of the new `mcp:write` scope,
+  which only an administrator issues. Eight more tools then bring a work in,
+  refresh one, correct a field and lock it, lift that lock, switch a work on
+  or off, change a hand-made list and run a task, through the native API's own
+  checks, journal and audit trail. What a person locked or entered by hand is
+  refused them, and none deletes anything.
 - An episode keeps its production code, `1ACX01`, as TMDB gives it: on its
   page, in the native API, and in both relays' records of it. A work held
   already gains them at its next refresh.

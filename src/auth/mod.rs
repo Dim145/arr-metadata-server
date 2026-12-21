@@ -125,20 +125,34 @@ impl Identity {
     }
 
     /// Whether this identity may call the MCP server, `/mcp`: a key with the
-    /// `mcp` scope, and nothing else — the door takes no session and no
-    /// address, only a key made for it (see `crate::mcp`).
+    /// `mcp` scope or the `mcp:write` one, and nothing else — the door takes
+    /// no session and no address, only a key made for it (see `crate::mcp`).
     pub fn can_use_mcp(&self) -> bool {
-        matches!(self, Self::Client(c) if c.scopes.iter().any(|s| s == crate::mcp::SCOPE))
+        matches!(
+            self,
+            Self::Client(c)
+                if c.scopes
+                    .iter()
+                    .any(|s| s == crate::mcp::SCOPE || s == crate::mcp::WRITE_SCOPE)
+        )
     }
 
-    /// Whether this is an agent's key: one given the `mcp` scope and no
-    /// other. It opens `/mcp` and nothing else, as a scraper's opens the
+    /// Whether this identity may call the MCP tools that write, while the
+    /// server lets agents: a key with the `mcp:write` scope. Not one with
+    /// `write` or `admin` beside `mcp`: what a key may do on the native API
+    /// says nothing of what an agent was meant to be handed.
+    pub fn can_write_through_mcp(&self) -> bool {
+        matches!(self, Self::Client(c) if c.scopes.iter().any(|s| s == crate::mcp::WRITE_SCOPE))
+    }
+
+    /// Whether this is an agent's key: one given the MCP server's scopes and
+    /// no other. It opens `/mcp` and nothing else, as a scraper's opens the
     /// figures: it sits in an agent's configuration, and what the agent does
-    /// with it goes through tools that only read.
+    /// with it goes through that door's tools.
     pub fn only_mcp(&self) -> bool {
         match self {
             Self::Client(c) => {
-                c.scopes.iter().any(|s| s == crate::mcp::SCOPE)
+                self.can_use_mcp()
                     && !c
                         .scopes
                         .iter()
@@ -336,6 +350,14 @@ mod tests {
         assert!(!agent.is_admin());
         assert!(!agent.can_read_private());
         assert!(!agent.only_scrapes());
+
+        // One that writes there, and no more elsewhere.
+        assert!(!agent.can_write_through_mcp());
+        let writing = key(&["mcp:write"], None);
+        assert!(writing.can_use_mcp() && writing.can_write_through_mcp());
+        assert!(writing.only_mcp());
+        assert!(!writing.can_write() && !writing.is_admin());
+        assert!(!key(&["mcp", "admin", "write"], None).can_write_through_mcp());
 
         // Beside another scope, a key does what that scope says too.
         for both in [&["read", "mcp"][..], &["admin", "mcp"], &["metrics", "mcp"]] {
