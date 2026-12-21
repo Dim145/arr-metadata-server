@@ -2,8 +2,8 @@
  * The command palette: ⌘K or Ctrl+K anywhere, then a title, a name, an
  * episode, or a place to go. One field and one list — what was opened lately
  * while the field is empty, the places, then what the catalogue finds: its
- * works, the people credited on them, its episodes, each group headed by its
- * kind — moved through with the arrows and opened with Enter, as a combobox
+ * works, the people credited on them, its episodes, their characters, each
+ * group headed by its kind — moved through with the arrows and opened with Enter, as a combobox
  * is. A term that starts with `@` looks for people alone.
  *
  * In the administration it is also where things are done. The page open
@@ -28,6 +28,7 @@ import {
 } from 'react'
 import { useNavigate } from 'react-router'
 
+import { characterPath } from '../lib/characters'
 import { cn } from '../lib/cn'
 import { useSettled } from '../lib/debounce'
 import { drawWork } from '../lib/draw'
@@ -311,7 +312,7 @@ interface Option {
   aside?: string
   note?: string
   to?: string
-  kind: 'recent' | 'place' | 'work' | 'person' | 'episode' | 'command'
+  kind: 'recent' | 'place' | 'work' | 'person' | 'episode' | 'character' | 'command'
   /** A command's group, which heads its kind. */
   heading?: string
   command?: Command
@@ -465,7 +466,7 @@ export function CommandPalette({
 
   const asked = settled.trimStart().startsWith(PEOPLE) ? settled.trimStart().slice(PEOPLE.length) : settled
   const search = useSearch(asked, {
-    kinds: people ? ['person'] : ['work', 'person', 'episode'],
+    kinds: people ? ['person'] : ['work', 'person', 'episode', 'character'],
     limit: people ? 8 : 5,
     enabled: open && !page,
   })
@@ -545,6 +546,14 @@ export function CommandPalette({
           to: `/work/${episode.workId}/season/${episode.seasonNumber}/episode/${episode.episodeNumber}`,
           kind: 'episode' as const,
         })),
+        ...(hits?.characters ?? []).map((character) => ({
+          id: `character:${character.id}`,
+          label: character.name,
+          // The best-known work it is in, and how many when there are others.
+          note: [character.workTitle, character.works > 1 ? t.palette.credited(character.works) : ''].filter(Boolean).join(' · '),
+          to: characterPath(character.id),
+          kind: 'character' as const,
+        })),
       ]
   const count = options.length
   useEffect(() => {
@@ -601,6 +610,7 @@ export function CommandPalette({
     work: t.palette.works,
     person: t.palette.people,
     episode: t.palette.episodes,
+    character: t.palette.characters,
   }
   const headingOf = (option: Option) => (option.kind === 'command' ? (option.heading ?? '') : headings[option.kind])
 

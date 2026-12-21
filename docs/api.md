@@ -100,14 +100,17 @@ survivor, under its own id. A write is sent under that id. See [Duplicates](edit
 
 ## Searching the catalogue
 
-`GET /api/v1/search?term=…` is the search box's: the works, the people credited on them and the
-episodes a term finds, each kind ranked on its own — `kinds=work,person,episode` to ask for fewer,
-`limit` (six by default, twenty at most) for more of each, `language` for the titles. A work comes
+`GET /api/v1/search?term=…` is the search box's: the works, the people credited on them, the
+episodes and the characters a term finds, each kind ranked on its own —
+`kinds=work,person,episode,character` to ask for fewer, `limit` (six by default, twenty at most)
+for more of each, `language` for the titles. A work comes
 under the title it is shown by, with `matched` naming the other title it was found by when that is
 not the one; a person with their record's id — their page is `/people/{id}` — the TMDB id they
 are known by, when they are, their portrait, what they did (`jobs`, as the index of people counts
 it), the other name they were found by, and how many works credit them; an episode with its series,
-its season and its number.
+its season and its number; a character with its record's id — its page is `/characters/{id}` — its
+picture, the best-known work it is in and how many works it is in. A part that names nobody —
+`Self`, `Narrator`, `Host` — is not indexed.
 
 `GET /api/v1/items?term=…` searches the same index for a page of works, in the order of how well
 each answers — the term itself, then a name that starts with it, then a word that does, then one

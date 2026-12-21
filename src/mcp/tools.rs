@@ -25,7 +25,8 @@ pub(super) struct SearchArgs {
     /// name, an episode's title. A year after a title, `dune 2021`, puts that
     /// year's work first.
     pub query: String,
-    /// Which kinds of thing to find: `work`, `person`, `episode`. All three
+    /// Which kinds of thing to find: `work`, `person`, `episode`,
+    /// `character`. All four
     /// when left out.
     #[serde(default)]
     pub kinds: Option<Vec<HitKind>>,
@@ -46,6 +47,7 @@ pub(super) enum HitKind {
     Work,
     Person,
     Episode,
+    Character,
 }
 
 impl HitKind {
@@ -54,6 +56,7 @@ impl HitKind {
             Self::Work => "work",
             Self::Person => "person",
             Self::Episode => "episode",
+            Self::Character => "character",
         }
     }
 }
@@ -219,6 +222,10 @@ pub(super) async fn search(api: &Facade, reader: &Identity, args: SearchArgs) ->
         "episodes": each(
             &found["episodes"],
             &["workId", "workTitle", "seasonNumber", "episodeNumber", "title", "airDate"],
+        ),
+        "characters": each(
+            &found["characters"],
+            &["id", "name", "matched", "workId", "workTitle", "works"],
         ),
     }))
 }

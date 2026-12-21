@@ -78,11 +78,12 @@ export const fr: Dict = {
   },
   palette: {
     open: 'Palette de commandes',
-    placeholder: 'Un titre, un nom, un épisode, ou une page où aller…',
+    placeholder: 'Un titre, un nom, un épisode, un personnage, ou une page où aller…',
     goTo: 'Aller à',
     works: 'Œuvres',
     people: 'Personnes',
     episodes: 'Épisodes',
+    characters: 'Personnages',
     recent: 'Récents',
     random: 'Une œuvre au hasard',
     none: 'Rien ne correspond.',

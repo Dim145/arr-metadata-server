@@ -1,6 +1,6 @@
 //! Searching the catalogue across its kinds: the works, the people credited
-//! on them and the episodes, each ranked, for a field that lists what it
-//! finds as it is typed — the command palette's.
+//! on them, the episodes and the characters, each ranked, for a field that
+//! lists what it finds as it is typed — the command palette's.
 //!
 //! The list of works (`GET /items?term=`) searches the same index; this is the
 //! shape for a search box rather than a page of cards.
@@ -50,12 +50,12 @@ pub fn router() -> OpenApiRouter<AppState> {
 #[into_params(parameter_in = Query)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchQuery {
-    /// What to look for: a title, a name, an episode's title — as typed,
+    /// What to look for: a title, a name, an episode's title, a character — as typed,
     /// accents, case and punctuation aside. A year at the end of a title,
     /// `dune 2021`, puts that year's work first.
     pub term: String,
-    /// Which kinds of hit, comma-separated: `work`, `person`, `episode`.
-    /// All three when left out.
+    /// Which kinds of hit, comma-separated: `work`, `person`, `episode`,
+    /// `character`. All four when left out.
     pub kinds: Option<String>,
     /// The most hits of each kind, from 1 to 20; 6 when left out.
     #[serde(default, deserialize_with = "crate::api::extract::empty_as_none")]
@@ -80,6 +80,7 @@ pub struct Hits {
     pub works: Vec<WorkHit>,
     pub people: Vec<PersonHit>,
     pub episodes: Vec<EpisodeHit>,
+    pub characters: Vec<CharacterHit>,
 }
 
 /// A work found.
@@ -135,7 +136,29 @@ pub struct EpisodeHit {
     pub air_date: Option<String>,
 }
 
-/// Search the works, the people and the episodes at once.
+/// A character found by its name.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterHit {
+    /// Its record's id, which its page is filed under: `/characters/{id}`.
+    pub id: String,
+    pub name: String,
+    /// The other name it was found by — its name in the script of the work's
+    /// own language — where that is not the one it is shown under.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matched: Option<String>,
+    /// Its picture: drawn, or the actor in the part.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    /// The best-known work it is in, among those the caller may see.
+    pub work_id: String,
+    /// That work's title, in the language asked for where one is held.
+    pub work_title: String,
+    /// How many works of the catalogue it is in.
+    pub works: i64,
+}
+
+/// Search the works, the people, the episodes and the characters at once.
 ///
 /// Each kind ranked on its own — a name that is the term, then one that
 /// starts with it, then one with a word that does, then one that holds it,
@@ -143,15 +166,15 @@ pub struct EpisodeHit {
 /// first among those that answer alike. A work is found by any of its titles
 /// — original, alternative, translated, locked by hand — and named by the one
 /// it is shown under, with the one it was found by beside it. Only what the
-/// caller may see: works switched on, adult ones as their policy allows, and
-/// people credited on such a work.
+/// caller may see: works switched on, adult ones as their policy allows,
+/// people credited on such a work, and characters in one.
 #[utoipa::path(
     get, path = "/search", tag = TAG,
     operation_id = "search_find",
     params(SearchQuery),
     responses(
         (status = 200, body = Hits),
-        (status = 400, description = "The term is too long, a kind is not one of work, person and episode, or the language is not a language tag"),
+        (status = 400, description = "The term is too long, a kind is not one of work, person, episode and character, or the language is not a language tag"),
         (status = 503, description = "As many such reads as the server answers at once are under way; `Retry-After` says when to ask again"),
     ),
 )]
@@ -207,7 +230,7 @@ async fn find(
         return Ok(kept(cached));
     }
 
-    // A term nobody has searched for lately is looked for in the index, three
+    // A term nobody has searched for lately is looked for in the index, four
     // times over: a few at a time, so that typing new ones faster than they
     // are answered is no way to take the database from everybody else.
     let Some(_place) = state.caches.cold.take().await else {
@@ -239,6 +262,17 @@ async fn find(
         let found = search::find(&state.db, &term, &scope(Kind::Episode)).await?;
         hits.episodes = episodes(&state, &term, &found, limit, language.as_deref()).await?;
     }
+    if kinds.contains(&Kind::Character) {
+        // A character's page names its works switched on, whoever asks: one
+        // in no other has no page to be the way to.
+        let scope = Scope {
+            include_disabled: false,
+            ..scope(Kind::Character)
+        };
+        let found = search::find(&state.db, &term, &scope).await?;
+        hits.characters =
+            characters(&state, &term, &found, limit, adult, language.as_deref()).await?;
+    }
 
     if let Ok(encoded) = serde_json::to_string(&hits) {
         state.caches.searches.insert(key, encoded).await;
@@ -246,7 +280,7 @@ async fn find(
     Ok(Json(hits).into_response())
 }
 
-/// The kinds asked for, each once; all three for none.
+/// The kinds asked for, each once; all four for none.
 fn kinds(asked: Option<&str>) -> AppResult<Vec<Kind>> {
     let mut kinds: Vec<Kind> = Vec::new();
     for name in asked
@@ -257,7 +291,7 @@ fn kinds(asked: Option<&str>) -> AppResult<Vec<Kind>> {
     {
         let kind = name.parse::<Kind>().map_err(|_| {
             AppError::BadRequest(format!(
-                "unknown kind {name:?}: expected work, person or episode"
+                "unknown kind {name:?}: expected work, person, episode or character"
             ))
         })?;
         if !kinds.contains(&kind) {
@@ -265,7 +299,7 @@ fn kinds(asked: Option<&str>) -> AppResult<Vec<Kind>> {
         }
     }
     if kinds.is_empty() {
-        kinds = vec![Kind::Work, Kind::Person, Kind::Episode];
+        kinds = vec![Kind::Work, Kind::Person, Kind::Episode, Kind::Character];
     }
     Ok(kinds)
 }
@@ -442,21 +476,7 @@ async fn episodes(
 
     let ids: Vec<String> = chosen.iter().map(|row| row.ref_id.clone()).collect();
     let held = repo::search::episodes(&state.db, &ids).await?;
-    let mut work_ids: Vec<String> = held.iter().map(|e| e.work_id.clone()).collect();
-    work_ids.sort();
-    work_ids.dedup();
-    let mut works = repo::item::by_ids(&state.db, &work_ids).await?;
-    service::apply_overrides(state, &mut works).await?;
-    if let Some(language) = language {
-        repo::item::load_artwork(&state.db, &mut works).await?;
-        for work in &mut works {
-            service::language::apply_shallow(state, work, language);
-        }
-    }
-    let titles: HashMap<&str, &str> = works
-        .iter()
-        .map(|w| (w.id.as_str(), w.title.as_str()))
-        .collect();
+    let titles = titles(state, held.iter().map(|e| e.work_id.clone()), language).await?;
     let by_id: HashMap<&str, &repo::search::Episode> =
         held.iter().map(|e| (e.id.as_str(), e)).collect();
 
@@ -466,13 +486,82 @@ async fn episodes(
             let episode = by_id.get(row.ref_id.as_str())?;
             Some(EpisodeHit {
                 work_id: episode.work_id.clone(),
-                work_title: titles.get(episode.work_id.as_str())?.to_string(),
+                work_title: titles.get(&episode.work_id)?.clone(),
                 season_number: episode.season_number,
                 episode_number: episode.episode_number,
                 // The title it was found by: the one locked by hand where
                 // that is what matched.
                 title: row.text.clone(),
                 air_date: episode.air_date.clone(),
+            })
+        })
+        .collect())
+}
+
+/// The titles these works are shown under, by their ids: locks laid over, in
+/// the reader's language.
+async fn titles(
+    state: &AppState,
+    ids: impl Iterator<Item = String>,
+    language: Option<&str>,
+) -> AppResult<HashMap<String, String>> {
+    let mut ids: Vec<String> = ids.collect();
+    ids.sort();
+    ids.dedup();
+    let mut works = repo::item::by_ids(&state.db, &ids).await?;
+    service::apply_overrides(state, &mut works).await?;
+    if let Some(language) = language {
+        repo::item::load_artwork(&state.db, &mut works).await?;
+        for work in &mut works {
+            service::language::apply_shallow(state, work, language);
+        }
+    }
+    Ok(works.into_iter().map(|w| (w.id, w.title)).collect())
+}
+
+/// The characters found, each once whatever works and names of its the term
+/// found it by, with the best known of those works.
+async fn characters(
+    state: &AppState,
+    term: &Term,
+    found: &search::Finds,
+    limit: i64,
+    adult: bool,
+    language: Option<&str>,
+) -> AppResult<Vec<CharacterHit>> {
+    let ranked = best(term, found.all(), |row| Some((None, row.popularity, true)));
+    let chosen: Vec<&Found> = ranked
+        .into_iter()
+        .take(limit as usize)
+        .map(|(_, row)| row)
+        .collect();
+    if chosen.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<String> = chosen.iter().map(|row| row.ref_id.clone()).collect();
+    let held = repo::character::many(&state.db, &ids, adult).await?;
+    let titles = titles(
+        state,
+        chosen.iter().filter_map(|row| row.work_id.clone()),
+        language,
+    )
+    .await?;
+    Ok(chosen
+        .into_iter()
+        .filter_map(|row| {
+            let (character, works) = held.get(&row.ref_id)?;
+            let work_id = row.work_id.clone()?;
+            Some(CharacterHit {
+                id: character.id.clone(),
+                name: character.name.clone(),
+                matched: (search::norm(&character.name) != row.norm).then(|| row.text.clone()),
+                image: character
+                    .image
+                    .as_deref()
+                    .map(|url| state.media.localized(url)),
+                work_title: titles.get(&work_id)?.clone(),
+                work_id,
+                works: *works,
             })
         })
         .collect())
@@ -652,6 +741,67 @@ mod tests {
             Value::Array(Vec::new()),
             "punctuation alone finds nothing"
         );
+    }
+
+    /// A character is found with the best-known work it is in that its
+    /// reader may see, and how many of those there are; in a work for adults
+    /// alone, it is nobody to a visitor.
+    #[tokio::test]
+    async fn a_character_is_found_with_the_best_known_work_a_reader_may_see_it_in() {
+        let state = crate::api::native::testing::server().await;
+        let part = |name: &str, tvdb_id: i64| crate::domain::person::CharacterCredit {
+            character: crate::domain::person::Character {
+                id: String::new(),
+                name: name.into(),
+                native_name: None,
+                image: None,
+                tvdb_id: Some(tvdb_id),
+                anilist_id: None,
+                mal_id: None,
+            },
+            role: None,
+            sort_order: 0,
+            credit_id: None,
+            voices: Vec::new(),
+            source: Some("tvdb".into()),
+        };
+        let known = stored(&state, MediaKind::Series, "The Lamplighter", |i| {
+            i.popularity = Some(50.0);
+            i.characters = vec![part("Orsolya Vantongeren", 8101)];
+        })
+        .await;
+        stored(&state, MediaKind::Movie, "The Lamplighter Returns", |i| {
+            i.popularity = Some(5.0);
+            i.characters = vec![part("Orsolya Vantongeren", 8101)];
+        })
+        .await;
+        stored(
+            &state,
+            MediaKind::Movie,
+            "The Lamplighter After Dark",
+            |i| {
+                i.popularity = Some(900.0);
+                i.is_adult = true;
+                i.characters = vec![
+                    part("Orsolya Vantongeren", 8101),
+                    part("Casimir Vantongeren", 8102),
+                ];
+            },
+        )
+        .await;
+
+        let hits = asked(&state, "term=vantongeren").await.expect("answered");
+        let found = hits["characters"].as_array().expect("characters");
+        assert_eq!(found.len(), 1, "{hits}");
+        assert_eq!(found[0]["name"], "Orsolya Vantongeren");
+        assert_eq!(found[0]["workId"], known.as_str());
+        assert_eq!(found[0]["workTitle"], "The Lamplighter");
+        assert_eq!(found[0]["works"], 2);
+
+        let hits = asked(&state, "term=vantongeren&kinds=work,person")
+            .await
+            .expect("answered");
+        assert_eq!(hits["characters"], Value::Array(Vec::new()));
     }
 
     /// The search of a visitor, whatever it is answered with.

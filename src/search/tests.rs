@@ -10,7 +10,10 @@ use crate::{
         },
         testing::db,
     },
-    domain::{AlternativeTitle, Credit, CreditType, Episode, MediaItem, MediaKind},
+    domain::{
+        AlternativeTitle, Credit, CreditType, Episode, MediaItem, MediaKind,
+        person::{Character, CharacterCredit},
+    },
 };
 
 /// A work, stored with its children.
@@ -397,6 +400,86 @@ async fn the_index_follows_a_work_renamed_deleted_and_its_credits_changed() {
         (standing.works, standing.people, standing.episodes),
         (0, 0, 0),
         "nothing of it is left in the index"
+    );
+}
+
+/// A character of a work, by the name it goes by and its own in the work's
+/// script.
+fn character(name: &str, native: Option<&str>, tvdb_id: i64) -> CharacterCredit {
+    CharacterCredit {
+        character: Character {
+            id: String::new(),
+            name: name.into(),
+            native_name: native.map(str::to_string),
+            image: None,
+            tvdb_id: Some(tvdb_id),
+            anilist_id: None,
+            mal_id: None,
+        },
+        role: None,
+        sort_order: 0,
+        credit_id: None,
+        voices: Vec::new(),
+        source: Some("tvdb".into()),
+    }
+}
+
+/// A character is found by either of its names, in each work it is in, and
+/// goes from the index when its work lists it no more; a part that names
+/// nobody is not in it at all.
+#[tokio::test]
+async fn a_character_is_found_by_its_names_in_the_works_it_is_in() {
+    let db = db().await;
+    let frieren = store(&db, MediaKind::Series, "Sousou no Frieren", |i| {
+        i.popularity = Some(90.0);
+        i.characters = vec![
+            character("Frieren", Some("フリーレン"), 7001),
+            character("Narrator", None, 7002),
+        ];
+    })
+    .await;
+    store(&db, MediaKind::Movie, "Frieren: The Movie", |i| {
+        i.popularity = Some(20.0);
+        i.characters = vec![character("Frieren", Some("フリーレン"), 7001)];
+    })
+    .await;
+    let characters = async |term: &str| {
+        find(&db, &Term::parse(term), &scope(Kind::Character))
+            .await
+            .expect("found")
+            .all()
+            .map(|row| (row.ref_id.clone(), row.work_id.clone().expect("a work")))
+            .collect::<Vec<_>>()
+    };
+
+    for term in ["frieren", "フリーレン", "freiren"] {
+        let found = characters(term).await;
+        assert_eq!(found.len(), 2, "{term}: a row in each work, {found:?}");
+        assert_eq!(found[0].0, found[1].0, "{term}: one character");
+        assert_eq!(found[0].1, frieren.id, "{term}: the better known first");
+    }
+    assert!(characters("narrator").await.is_empty());
+
+    // The series' next refresh lists somebody else: the film's row stays.
+    let mut without = frieren.clone();
+    without.characters = vec![character("Fern", None, 7003)];
+    upsert(
+        &db,
+        ItemWrite {
+            item: &without,
+            replace_children: true,
+        },
+    )
+    .await
+    .expect("stored");
+    let left = characters("frieren").await;
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_ne!(left[0].1, frieren.id);
+    assert_eq!(characters("fern").await.len(), 1);
+    assert_eq!(
+        repo::search::standings(&db).await.expect("read").characters,
+        // Fern; Frieren under both her names, in the film.
+        3
     );
 }
 

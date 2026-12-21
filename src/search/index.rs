@@ -1,5 +1,6 @@
-//! What the index holds of a work, of an episode and of a person: the rows
-//! written for each, worked out from what the catalogue holds of them.
+//! What the index holds of a work, of an episode, of a character and of a
+//! person: the rows written for each, worked out from what the catalogue
+//! holds of them.
 
 use std::collections::HashSet;
 
@@ -67,6 +68,16 @@ pub struct WorkNames {
     /// — each with the language it was locked in, empty for every language.
     pub locked: Vec<(String, String)>,
     pub episodes: Vec<EpisodeName>,
+    pub characters: Vec<CharacterName>,
+}
+
+/// A character a work lists, as the index names it.
+#[derive(Clone, Debug, Default)]
+pub struct CharacterName {
+    pub id: String,
+    pub name: String,
+    /// Its name in the script of the work's own language.
+    pub native_name: Option<String>,
 }
 
 /// An episode, as the index names it.
@@ -80,8 +91,9 @@ pub struct EpisodeName {
     pub air_date: Option<String>,
 }
 
-/// The rows of a work: one for each distinct name it goes by, and one for each
-/// of its episodes' titles that names something.
+/// The rows of a work: one for each distinct name it goes by, one for each
+/// of its episodes' titles that names something, and one for each name of
+/// each of its characters.
 pub fn work_entries(work: &WorkNames) -> Vec<Entry> {
     let mut entries: Vec<Entry> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -152,7 +164,52 @@ pub fn work_entries(work: &WorkNames) -> Vec<Entry> {
         }
     }
 
+    for character in &work.characters {
+        // Numbered by the work too: a character in several works has a row
+        // in each, shown to whoever may see that work.
+        let here = format!("{}\u{1f}{}", work.id, character.id);
+        let mut named: HashSet<String> = HashSet::new();
+        for name in [&character.name].into_iter().chain(&character.native_name) {
+            let folded = norm(name);
+            if folded.is_empty() || is_nobody(&folded) || !named.insert(folded.clone()) {
+                continue;
+            }
+            entries.push(Entry {
+                id: entry_id(Kind::Character, &here, &folded),
+                kind: Kind::Character,
+                ref_id: character.id.clone(),
+                work_id: Some(work.id.clone()),
+                lang: None,
+                norm: folded,
+                text: name.trim().to_string(),
+                popularity: work.popularity,
+                year: None,
+            });
+        }
+    }
+
     entries
+}
+
+/// Whether a character's name says it is none: what a source writes of
+/// somebody who appears as themselves, or of a voice over the picture. A
+/// talk show's hundred guests would each answer to it.
+fn is_nobody(folded: &str) -> bool {
+    const NOBODY: [&str; 12] = [
+        "self",
+        "himself",
+        "herself",
+        "themselves",
+        "self host",
+        "self guest",
+        "host",
+        "presenter",
+        "narrator",
+        "various",
+        "additional voices",
+        "uncredited",
+    ];
+    NOBODY.contains(&folded)
 }
 
 /// Whether an episode's title says nothing of it: `Episode 12`, `Folge 3`,
@@ -237,7 +294,7 @@ mod tests {
         let id = entry_id(Kind::Work, "w1", "breaking bad");
         assert_eq!(id, entry_id(Kind::Work, "w1", "breaking bad"));
         assert_ne!(id, entry_id(Kind::Work, "w2", "breaking bad"));
-        for kind in [Kind::Work, Kind::Person, Kind::Episode] {
+        for kind in [Kind::Work, Kind::Person, Kind::Episode, Kind::Character] {
             let (from, to) = kind.ids();
             let id = entry_id(kind, "x", "y");
             assert!(from <= id && id < to, "{kind:?}: {id}");

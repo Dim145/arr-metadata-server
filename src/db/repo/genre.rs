@@ -10,8 +10,9 @@
 //! So a genre is listed under its slug — `drama`, `science-fiction` — which
 //! every name it goes by leads to: the genres the server knows (TMDB's, in
 //! the two languages the interface speaks, TheTVDB's, AniList's,
-//! MyAnimeList's and Fankai's) by the table below, any other by its name made
-//! into a slug. The works' `listed_genres` hold the slugs (`Listed::of`); the
+//! MyAnimeList's and Fankai's) by the table below, TMDB's in the thirty other
+//! languages it translates them into by [`genre_names`], any other by its
+//! name made into a slug. The works' `listed_genres` hold the slugs (`Listed::of`); the
 //! `genre` rows, filled as works are listed ([`learn`]), keep what each slug
 //! is called, so a page and a count can name it in the reader's language.
 //!
@@ -26,7 +27,10 @@ use serde::Serialize;
 use sqlx::{Arguments, any::AnyArguments};
 use utoipa::ToSchema;
 
-use crate::db::{Db, RowExt, new_id, now};
+use crate::{
+    db::{Db, RowExt, new_id, now},
+    domain::genre_names,
+};
 
 /// A genre the server knows: its slug, what it is called in English and in
 /// French, and the other names a source gives it.
@@ -138,11 +142,18 @@ pub const KNOWN: &[Known] = &[
     known("erotica", "Erotica", "Érotique", &[]),
 ];
 
-/// Every name of [`KNOWN`], as a slug, and the genre it is a name of.
+/// Every name of [`KNOWN`], as a slug, and the genre it is a name of; then
+/// every name TMDB gives one in another language, where no name before it
+/// reads the same.
 static BY_NAME: LazyLock<HashMap<String, &'static Known>> = LazyLock::new(|| {
     let mut by_name = HashMap::new();
     for genre in KNOWN {
         for name in [genre.slug, genre.en, genre.fr].iter().chain(genre.aliases) {
+            by_name.entry(slug::slugify(name)).or_insert(genre);
+        }
+    }
+    for (slug, _, name) in genre_names::each() {
+        if let Some(genre) = KNOWN.iter().find(|genre| genre.slug == slug) {
             by_name.entry(slug::slugify(name)).or_insert(genre);
         }
     }
@@ -151,9 +162,10 @@ static BY_NAME: LazyLock<HashMap<String, &'static Known>> = LazyLock::new(|| {
 
 /// The slug a genre is listed under, from any name it goes by or from its
 /// slug: `Drama`, `Drame` and `drama` are all `drama`, and so is ` DRAMA `.
+/// So are `Drama` in German and `Драма` in Ukrainian, as TMDB names it there.
 /// A genre the server does not know is its name made into a slug —
-/// `Sword & Sorcery` is `sword-sorcery`, `Komödie` is `komodie` — which
-/// leads back to itself. Nothing for a name that says nothing.
+/// `Sword & Sorcery` is `sword-sorcery`, `Rollenspiel` is `rollenspiel` —
+/// which leads back to itself. Nothing for a name that says nothing.
 ///
 /// A name with no letter an address can carry, which the slug's
 /// transliteration does not cover, is its own slug in lower case, so that
@@ -226,9 +238,14 @@ pub struct Genre {
 }
 
 impl Genre {
-    /// What a genre the server knows is called, from the table alone.
+    /// What a genre the server knows is called, from the tables alone: in
+    /// English and in French, and in each language TMDB calls it otherwise
+    /// than in English.
     fn of_known(genre: &Known) -> Self {
-        let mut names = BTreeMap::new();
+        let mut names: BTreeMap<String, String> = genre_names::each()
+            .filter(|(slug, _, _)| *slug == genre.slug)
+            .map(|(_, language, name)| (language.to_string(), name.to_string()))
+            .collect();
         names.insert("en".to_string(), genre.en.to_string());
         names.insert("fr".to_string(), genre.fr.to_string());
         Self {
@@ -459,9 +476,71 @@ mod tests {
     #[test]
     fn a_genre_the_server_does_not_know_is_its_name_as_a_slug() {
         assert_eq!(slug_of("Sword & Sorcery").as_deref(), Some("sword-sorcery"));
-        assert_eq!(slug_of("Komödie").as_deref(), Some("komodie"));
+        assert_eq!(slug_of("Rollenspiel").as_deref(), Some("rollenspiel"));
         assert_eq!(slug_of("   "), None);
         assert_eq!(slug_of(""), None);
+    }
+
+    /// TMDB names a genre in the server's language, where TheTVDB and AniList
+    /// name it in English: one genre, whichever language that is.
+    #[test]
+    fn a_genre_named_in_another_language_is_the_same_genre() {
+        for name in [
+            "Komödie",
+            "Comedia",
+            "Komedia",
+            "コメディ",
+            "комедия",
+            "코미디",
+        ] {
+            assert_eq!(slug_of(name).as_deref(), Some("comedy"), "{name}");
+        }
+        assert_eq!(slug_of("Rodinný").as_deref(), Some("family"));
+        assert_eq!(slug_of("剧情").as_deref(), Some("drama"));
+        assert_eq!(
+            of_names(&["Akcja i Przygoda", "Akcja", "Dramat"]),
+            [
+                ("action".to_string(), "action".to_string()),
+                ("adventure".to_string(), "adventure".to_string()),
+                ("drama".to_string(), "Dramat".to_string()),
+            ]
+        );
+
+        // Every one of TMDB's names leads to its genre, but for those two
+        // genres share, whichever language or alphabet each is in: the
+        // first of the two has it.
+        let elsewhere: Vec<(&str, &str, String)> = genre_names::each()
+            .filter_map(|(slug, language, name)| {
+                let read = slug_of(name)?;
+                (read != slug).then_some((slug, language, read))
+            })
+            .collect();
+        assert_eq!(
+            elsewhere,
+            [
+                ("fantasy", "sl", "science-fiction".to_string()),
+                ("fantasy", "sr", "science-fiction".to_string()),
+                ("thriller", "es", "suspense".to_string()),
+                ("war", "id", "crime".to_string()),
+            ]
+        );
+        // And a genre of the file is one of the table's.
+        assert!(genre_names::each().all(|(slug, _, _)| known_slug(slug).is_some()));
+    }
+
+    #[test]
+    fn a_known_genre_is_named_in_the_language_it_is_read_in() {
+        let comedy = Genre::of_known(known_slug("comedy").expect("known"));
+        assert_eq!(comedy.name(Some("de-DE")), "Komödie");
+        assert_eq!(comedy.name(Some("fr")), "Comédie");
+        assert_eq!(comedy.name(Some("pt-BR")), "Comédia");
+        // The one nobody translated, and one TMDB leaves in English.
+        assert_eq!(comedy.name(Some("eu")), "Comedy");
+        assert_eq!(
+            Genre::of_known(known_slug("drama").expect("known")).name(Some("de")),
+            "Drama"
+        );
+        assert_eq!(comedy.listed_name(), "Comedy");
     }
 
     #[test]
@@ -470,7 +549,7 @@ mod tests {
             assert_eq!(slug_of(genre.slug).as_deref(), Some(genre.slug));
             assert_eq!(slug::slugify(genre.slug), genre.slug, "{}", genre.slug);
         }
-        for name in ["Sword & Sorcery", "Komödie", "Isekai", "Iyashikei"] {
+        for name in ["Sword & Sorcery", "Rollenspiel", "Isekai", "Iyashikei"] {
             let slug = slug_of(name).unwrap();
             assert_eq!(slug_of(&slug), Some(slug.clone()), "{name}");
         }
@@ -511,8 +590,8 @@ mod tests {
     #[test]
     fn a_nul_a_lock_holds_is_no_part_of_a_genre_s_name() {
         assert_eq!(
-            of_names(&["Kom\0ödie"]),
-            [("komodie".to_string(), "Komödie".to_string())]
+            of_names(&["Rollen\0spiel"]),
+            [("rollenspiel".to_string(), "Rollenspiel".to_string())]
         );
     }
 
@@ -526,13 +605,13 @@ mod tests {
         assert_eq!(drama.listed_name(), "Drama");
 
         let mut names = BTreeMap::new();
-        names.insert("und".to_string(), "Komödie".to_string());
+        names.insert("und".to_string(), "Rollenspiel".to_string());
         let learned = Genre {
-            slug: "komodie".into(),
+            slug: "rollenspiel".into(),
             names,
         };
-        assert_eq!(learned.name(Some("fr")), "Komödie");
-        assert_eq!(learned.listed_name(), "Komödie");
+        assert_eq!(learned.name(Some("fr")), "Rollenspiel");
+        assert_eq!(learned.listed_name(), "Rollenspiel");
         let bare = Genre {
             slug: "nameless".into(),
             names: BTreeMap::new(),
@@ -543,7 +622,7 @@ mod tests {
     #[tokio::test]
     async fn the_genres_of_a_listing_are_filed_once_with_their_names() {
         let db = crate::db::testing::db().await;
-        let seen = of_names(&["Drame", "Komödie", "Sword & Sorcery"]);
+        let seen = of_names(&["Drame", "Rollenspiel", "Sword & Sorcery"]);
         assert_eq!(learn(&db, &seen).await.unwrap(), 3);
         // Listed again, nothing new.
         assert_eq!(learn(&db, &seen).await.unwrap(), 0);
@@ -554,12 +633,12 @@ mod tests {
         assert_eq!(drama.names["fr"], "Drame");
         assert_eq!(drama.names["en"], "Drama");
 
-        let learned = find(&db, "komodie").await.unwrap().expect("filed");
+        let learned = find(&db, "rollenspiel").await.unwrap().expect("filed");
         assert_eq!(
             learned.names.get("und").map(String::as_str),
-            Some("Komödie")
+            Some("Rollenspiel")
         );
-        assert_eq!(learned.name(Some("fr")), "Komödie");
+        assert_eq!(learned.name(Some("fr")), "Rollenspiel");
 
         // A genre the server knows is found before anything is filed; one
         // it does not, only once it has been.
@@ -570,7 +649,7 @@ mod tests {
             &db,
             &[
                 "drama".into(),
-                "komodie".into(),
+                "rollenspiel".into(),
                 "isekai".into(),
                 "drama".into(),
             ],
@@ -579,6 +658,6 @@ mod tests {
         .unwrap();
         let mut slugs: Vec<&str> = found.keys().map(String::as_str).collect();
         slugs.sort_unstable();
-        assert_eq!(slugs, ["drama", "komodie"]);
+        assert_eq!(slugs, ["drama", "rollenspiel"]);
     }
 }

@@ -59,11 +59,12 @@ export const en = {
   },
   palette: {
     open: 'Command palette',
-    placeholder: 'A title, a name, an episode, or a place to go…',
+    placeholder: 'A title, a name, an episode, a character, or a place to go…',
     goTo: 'Go to',
     works: 'Works',
     people: 'People',
     episodes: 'Episodes',
+    characters: 'Characters',
     recent: 'Recent',
     random: 'A work at random',
     none: 'Nothing matches.',

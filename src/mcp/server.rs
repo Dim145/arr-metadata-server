@@ -393,8 +393,8 @@ fn listed() -> Vec<Tool> {
         tool::<tools::SearchArgs>(
             "search",
             "Search the catalogue",
-            "Find works, people and episodes by name, as a search box would: each kind ranked, \
-             a title that is the query first, a misspelling forgiven. Gives the ids `item`, \
+            "Find works, people, episodes and characters by name, as a search box would: each kind \
+             ranked, a title that is the query first, a misspelling forgiven. Gives the ids `item`, \
              `episodes` and `provenance` take.",
         ),
         tool::<tools::ItemArgs>(

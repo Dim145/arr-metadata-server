@@ -3349,15 +3349,15 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Search the works, the people and the episodes at once.
+         * Search the works, the people, the episodes and the characters at once.
          * @description Each kind ranked on its own — a name that is the term, then one that
          *     starts with it, then one with a word that does, then one that holds it,
          *     then, when those are few, one a misspelt term resembles; the better known
          *     first among those that answer alike. A work is found by any of its titles
          *     — original, alternative, translated, locked by hand — and named by the one
          *     it is shown under, with the one it was found by beside it. Only what the
-         *     caller may see: works switched on, adult ones as their policy allows, and
-         *     people credited on such a work.
+         *     caller may see: works switched on, adult ones as their policy allows,
+         *     people credited on such a work, and characters in one.
          */
         get: operations["search_find"];
         put?: never;
@@ -5333,6 +5333,28 @@ export interface components {
             voices?: components["schemas"]["CharacterVoice"][];
             /** @description The source whose list it is: `tvdb`, `anilist`. */
             source?: string | null;
+        };
+        /** @description A character found by its name. */
+        CharacterHit: {
+            /** @description Its record's id, which its page is filed under: `/characters/{id}`. */
+            id: string;
+            name: string;
+            /**
+             * @description The other name it was found by — its name in the script of the work's
+             *     own language — where that is not the one it is shown under.
+             */
+            matched?: string | null;
+            /** @description Its picture: drawn, or the actor in the part. */
+            image?: string | null;
+            /** @description The best-known work it is in, among those the caller may see. */
+            workId: string;
+            /** @description That work's title, in the language asked for where one is held. */
+            workTitle: string;
+            /**
+             * Format: int64
+             * @description How many works of the catalogue it is in.
+             */
+            works: number;
         };
         /** @description A character, and the works of the catalogue it is in. */
         CharacterPage: {
@@ -9001,6 +9023,7 @@ export interface components {
             works: components["schemas"]["WorkHit"][];
             people: components["schemas"]["PersonHit"][];
             episodes: components["schemas"]["EpisodeHit"][];
+            characters: components["schemas"]["CharacterHit"][];
         };
         Season: {
             id: string;
@@ -17991,14 +18014,14 @@ export interface operations {
         parameters: {
             query: {
                 /**
-                 * @description What to look for: a title, a name, an episode's title — as typed,
+                 * @description What to look for: a title, a name, an episode's title, a character — as typed,
                  *     accents, case and punctuation aside. A year at the end of a title,
                  *     `dune 2021`, puts that year's work first.
                  */
                 term: string;
                 /**
-                 * @description Which kinds of hit, comma-separated: `work`, `person`, `episode`.
-                 *     All three when left out.
+                 * @description Which kinds of hit, comma-separated: `work`, `person`, `episode`,
+                 *     `character`. All four when left out.
                  */
                 kinds?: string;
                 /** @description The most hits of each kind, from 1 to 20; 6 when left out. */
@@ -18030,7 +18053,7 @@ export interface operations {
                     "application/json": components["schemas"]["SearchHits"];
                 };
             };
-            /** @description The term is too long, a kind is not one of work, person and episode, or the language is not a language tag */
+            /** @description The term is too long, a kind is not one of work, person, episode and character, or the language is not a language tag */
             400: {
                 headers: {
                     [name: string]: unknown;

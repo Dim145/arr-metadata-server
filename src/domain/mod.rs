@@ -5,6 +5,7 @@
 //! provider-shaped struct.
 
 pub mod fields;
+pub mod genre_names;
 pub mod ids;
 pub mod orders;
 pub mod person;
@@ -1345,9 +1346,11 @@ pub fn midnight_utc(date: &str) -> Option<String> {
 /// is "Action & Adventure", a film "Action" and "Adventure"; a series "Sci-Fi
 /// & Fantasy", a film "Science Fiction" and "Fantasy". In a catalogue of both,
 /// "Action" found no series at all, and the genres on offer named everything
-/// twice. TMDB's three combined genres are listed as their parts, in the two
-/// languages this interface speaks; anything else is left as it is, a genre
-/// somebody typed — "Sword & Sorcery" — included.
+/// twice. TMDB's three combined genres are listed as their parts: under
+/// their names in the two languages this interface speaks, and by the parts'
+/// slugs in any other TMDB translates them into ([`genre_names`]). Anything
+/// else is left as it is, a genre somebody typed — "Sword & Sorcery" —
+/// included.
 pub fn genre_parts(genre: &str) -> Vec<String> {
     let genre = genre.trim();
     let parts: &[&str] = match genre {
@@ -1358,7 +1361,10 @@ pub fn genre_parts(genre: &str) -> Vec<String> {
         "Action & Aventure" => &["Action", "Aventure"],
         "Science-Fiction & Fantastique" => &["Science-Fiction", "Fantastique"],
         "Guerre & Politique" => &["Guerre", "Politique"],
-        other => return vec![other.to_string()],
+        other => match genre_names::parts_of(other) {
+            Some(slugs) => slugs,
+            None => return vec![other.to_string()],
+        },
     };
     parts.iter().map(|p| p.to_string()).collect()
 }
@@ -1442,6 +1448,7 @@ mod tests {
         );
         assert_eq!(genre_parts(" Drama "), ["Drama"]);
         assert!(genre_parts("  ").is_empty());
+        assert_eq!(genre_parts("Akcja i Przygoda"), ["action", "adventure"]);
         // Only TMDB's own combinations: one typed by hand stays whole.
         assert_eq!(genre_parts("Sword & Sorcery"), ["Sword & Sorcery"]);
     }

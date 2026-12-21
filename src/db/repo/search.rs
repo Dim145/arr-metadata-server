@@ -18,7 +18,7 @@ use crate::{
     domain::fields::Child,
     search::{
         Kind,
-        index::{self, Entry, EpisodeName, PersonNames, WorkNames},
+        index::{self, CharacterName, Entry, EpisodeName, PersonNames, WorkNames},
     },
 };
 
@@ -275,6 +275,24 @@ async fn read_names(
             && let Some(at) = places.get(&(work_id, season, episode))
         {
             work.episodes[*at].locked = Some(text);
+        }
+    }
+
+    let sql = format!(
+        "SELECT l.media_id, c.id, c.name, c.native_name
+           FROM media_character l JOIN character c ON c.id = l.character_id
+          WHERE l.media_id IN ({marks}) ORDER BY l.media_id, l.sort_order, c.id"
+    );
+    for row in sqlx::query_with(db.sql(&sql), args()?)
+        .fetch_all(&mut **tx)
+        .await?
+    {
+        if let Some(work) = works.get_mut(&row.text("media_id")?) {
+            work.characters.push(CharacterName {
+                id: row.text("id")?,
+                name: row.text("name")?,
+                native_name: row.opt_text("native_name")?,
+            });
         }
     }
 
@@ -629,6 +647,7 @@ pub struct Standings {
     pub works: i64,
     pub people: i64,
     pub episodes: i64,
+    pub characters: i64,
     pub behind: i64,
     /// The works the catalogue holds.
     pub held: i64,
@@ -645,6 +664,7 @@ pub async fn standings(db: &Db) -> Result<Standings> {
             Ok(Kind::Work) => found.works = n,
             Ok(Kind::Person) => found.people = n,
             Ok(Kind::Episode) => found.episodes = n,
+            Ok(Kind::Character) => found.characters = n,
             Err(_) => {}
         }
     }

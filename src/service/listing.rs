@@ -28,7 +28,9 @@ use crate::{
 /// again, a work locked so before its row followed is kept from the lists.
 /// 4: genres are listed by their slugs, the same in every language, and
 /// filed as genres of their own (`repo::genre`) as they are.
-pub const VERSION: i64 = 4;
+/// 5: a genre TMDB names in a third language — "Komödie" — is listed under
+/// the slug of the genre it is.
+pub const VERSION: i64 = 5;
 
 /// How many works are read and written at a time.
 const BATCH: usize = 200;

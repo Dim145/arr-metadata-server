@@ -110,7 +110,7 @@ pub async fn run(state: AppState) {
 /// an archive restored without it: every work is marked, and written again.
 async fn heal(db: &Db) -> Result<()> {
     let standing = repo::search::standings(db).await?;
-    let rows = standing.works + standing.people + standing.episodes;
+    let rows = standing.works + standing.people + standing.episodes + standing.characters;
     if rows == 0 && standing.held > 0 && standing.behind == 0 {
         let marked = repo::search::mark_all_stale(db).await?;
         tracing::info!(

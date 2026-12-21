@@ -8170,14 +8170,14 @@
         "tags": [
           "Catalogue"
         ],
-        "summary": "Search the works, the people and the episodes at once.",
-        "description": "Each kind ranked on its own — a name that is the term, then one that\nstarts with it, then one with a word that does, then one that holds it,\nthen, when those are few, one a misspelt term resembles; the better known\nfirst among those that answer alike. A work is found by any of its titles\n— original, alternative, translated, locked by hand — and named by the one\nit is shown under, with the one it was found by beside it. Only what the\ncaller may see: works switched on, adult ones as their policy allows, and\npeople credited on such a work.",
+        "summary": "Search the works, the people, the episodes and the characters at once.",
+        "description": "Each kind ranked on its own — a name that is the term, then one that\nstarts with it, then one with a word that does, then one that holds it,\nthen, when those are few, one a misspelt term resembles; the better known\nfirst among those that answer alike. A work is found by any of its titles\n— original, alternative, translated, locked by hand — and named by the one\nit is shown under, with the one it was found by beside it. Only what the\ncaller may see: works switched on, adult ones as their policy allows,\npeople credited on such a work, and characters in one.",
         "operationId": "search_find",
         "parameters": [
           {
             "name": "term",
             "in": "query",
-            "description": "What to look for: a title, a name, an episode's title — as typed,\naccents, case and punctuation aside. A year at the end of a title,\n`dune 2021`, puts that year's work first.",
+            "description": "What to look for: a title, a name, an episode's title, a character — as typed,\naccents, case and punctuation aside. A year at the end of a title,\n`dune 2021`, puts that year's work first.",
             "required": true,
             "schema": {
               "type": "string"
@@ -8186,7 +8186,7 @@
           {
             "name": "kinds",
             "in": "query",
-            "description": "Which kinds of hit, comma-separated: `work`, `person`, `episode`.\nAll three when left out.",
+            "description": "Which kinds of hit, comma-separated: `work`, `person`, `episode`,\n`character`. All four when left out.",
             "required": false,
             "schema": {
               "type": "string"
@@ -8241,7 +8241,7 @@
             }
           },
           "400": {
-            "description": "The term is too long, a kind is not one of work, person and episode, or the language is not a language tag"
+            "description": "The term is too long, a kind is not one of work, person, episode and character, or the language is not a language tag"
           },
           "503": {
             "description": "As many such reads as the server answers at once are under way; `Retry-After` says when to ask again"
@@ -12969,6 +12969,53 @@
               "null"
             ],
             "description": "The source whose list it is: `tvdb`, `anilist`."
+          }
+        }
+      },
+      "CharacterHit": {
+        "type": "object",
+        "description": "A character found by its name.",
+        "required": [
+          "id",
+          "name",
+          "workId",
+          "workTitle",
+          "works"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its record's id, which its page is filed under: `/characters/{id}`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "matched": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The other name it was found by — its name in the script of the work's\nown language — where that is not the one it is shown under."
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its picture: drawn, or the actor in the part."
+          },
+          "workId": {
+            "type": "string",
+            "description": "The best-known work it is in, among those the caller may see."
+          },
+          "workTitle": {
+            "type": "string",
+            "description": "That work's title, in the language asked for where one is held."
+          },
+          "works": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many works of the catalogue it is in."
           }
         }
       },
@@ -22421,7 +22468,8 @@
         "required": [
           "works",
           "people",
-          "episodes"
+          "episodes",
+          "characters"
         ],
         "properties": {
           "works": {
@@ -22440,6 +22488,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EpisodeHit"
+            }
+          },
+          "characters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CharacterHit"
             }
           }
         }

@@ -1,7 +1,8 @@
 //! Search: what a term finds in the catalogue, and in what order.
 //!
 //! One table, `search_doc`, holds a row for every name something is found by
-//! — each title a work goes by, each person its credits name, each episode —
+//! — each title a work goes by, each person its credits name, each episode,
+//! each character it lists —
 //! with its text folded by [`norm`] the same way on both engines. A term is
 //! folded the same way and looked for in it ([`candidates`]): by the start of
 //! a name, inside a name, and — when that finds too little — by the trigrams
@@ -37,6 +38,9 @@ pub enum Kind {
     Work,
     Person,
     Episode,
+    /// Somebody a work tells of, in that work: a character in three works
+    /// has its rows in each.
+    Character,
 }
 
 impl Kind {
@@ -48,6 +52,7 @@ impl Kind {
             Self::Work => "work",
             Self::Person => "person",
             Self::Episode => "episode",
+            Self::Character => "character",
         }
     }
 
@@ -56,6 +61,7 @@ impl Kind {
             Self::Work => 1,
             Self::Person => 2,
             Self::Episode => 3,
+            Self::Character => 4,
         }
     }
 
@@ -75,6 +81,7 @@ impl std::str::FromStr for Kind {
             "work" => Ok(Self::Work),
             "person" => Ok(Self::Person),
             "episode" => Ok(Self::Episode),
+            "character" => Ok(Self::Character),
             other => anyhow::bail!("{other:?} is not a kind of search row"),
         }
     }
@@ -113,7 +120,7 @@ impl Finds {
 }
 
 /// What a row names: its work for a work's row, else the row's own subject —
-/// an episode, a person.
+/// an episode, a person, a character.
 pub fn subject(found: &Found) -> &str {
     match found.kind {
         Kind::Work => found.work_id.as_deref().unwrap_or(&found.ref_id),

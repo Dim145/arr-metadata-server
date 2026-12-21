@@ -85,6 +85,12 @@ const INTENDED: &[Intended] = &[
         needs: Some("pg_trgm"),
         why: TRIGRAM,
     },
+    Intended {
+        only_on: Dialect::Postgres,
+        starting: "search_doc: index ix_search_doc_character_trgm ",
+        needs: Some("pg_trgm"),
+        why: TRIGRAM,
+    },
 ];
 
 #[tokio::test]

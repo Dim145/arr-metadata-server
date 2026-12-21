@@ -137,12 +137,12 @@ export function useAuthOptions() {
 }
 
 /** The kinds of hit a search across the catalogue answers with. */
-export type SearchKind = 'work' | 'person' | 'episode'
+export type SearchKind = 'work' | 'person' | 'episode' | 'character'
 
 /**
  * What a term finds across the catalogue — its works, the people credited on
- * them, its episodes — each kind ranked by the server, misspellings forgiven
- * where the letters find little: for a field that lists what it finds as it
+ * them, its episodes, their characters — each kind ranked by the server,
+ * misspellings forgiven where the letters find little: for a field that lists what it finds as it
  * is typed. Nothing is asked for a term under two characters, nor while
  * `enabled` is false; the last answer stays up while the next is asked,
  * rather than the list emptying at every keystroke.

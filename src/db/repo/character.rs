@@ -65,6 +65,46 @@ pub async fn get(db: &Db, id: &str) -> Result<Option<Character>> {
     row.as_ref().map(map).transpose()
 }
 
+/// These characters, by this server's id, each with how many works it is in
+/// that are switched on — those for adults only when asked for.
+pub async fn many(
+    db: &Db,
+    ids: &[String],
+    include_adult: bool,
+) -> Result<HashMap<String, (Character, i64)>> {
+    let mut found = HashMap::new();
+    for chunk in ids.chunks(200) {
+        let marks = vec!["?"; chunk.len()].join(", ");
+        let columns = COLUMNS
+            .split(", ")
+            .map(|column| format!("h.{column}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!(
+            "SELECT {columns}, COUNT(DISTINCT m.id) AS works
+               FROM character h
+               JOIN media_character l ON l.character_id = h.id
+               JOIN media_item m ON m.id = l.media_id
+              WHERE h.id IN ({marks}) AND m.is_enabled = 1 AND m.merged_into IS NULL{}
+              GROUP BY {columns}",
+            if include_adult {
+                ""
+            } else {
+                " AND m.is_adult = 0"
+            }
+        );
+        let mut query = sqlx::query(db.sql(&sql));
+        for id in chunk {
+            query = query.bind(id.clone());
+        }
+        for row in query.fetch_all(db.pool()).await? {
+            let character = map(&row)?;
+            found.insert(character.id.clone(), (character, row.big("works")?));
+        }
+    }
+    Ok(found)
+}
+
 /// One character, by TheTVDB's id for its record of the part: what
 /// TheTVDB's `characters/{id}` is asked by.
 pub async fn by_tvdb(db: &Db, tvdb_id: i64) -> Result<Option<Character>> {

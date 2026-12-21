@@ -39,8 +39,8 @@ pub struct Found {
 #[derive(Clone, Copy, Debug)]
 pub struct Scope {
     pub kind: Kind,
-    /// Works of this kind only: series, or films. An episode's work is a
-    /// series whatever this says.
+    /// Works of this kind only: series, or films; for a character, those it
+    /// is in. An episode's work is a series whatever this says.
     pub media_kind: Option<MediaKind>,
     pub include_disabled: bool,
     pub include_adult: bool,

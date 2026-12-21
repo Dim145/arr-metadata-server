@@ -7,6 +7,24 @@ may change what the API or the configuration means, and says so here.
 
 ## [Unreleased]
 
+### Added
+
+- The search and the command palette find the characters of the works, by any
+  of their names: a character opens its page, or the best-known work it is in.
+  The native API's `/search` answers with `characters`, the MCP server's
+  `search` tool too.
+
+### Fixed
+
+- A genre TMDB names in a language other than English or French — "Komödie",
+  "コメディ" — is the genre it is, where it was filed as one of its own beside
+  it. The names of TMDB's genres in thirty languages come with the server, and
+  a genre's page is named in the server's language. Every work is listed again
+  in the background at the first start.
+- Among several instances, a picture one of them keeps or makes AVIF copies of
+  is known to the others at once with its size, its colour and its placeholder:
+  they learnt those at the next reading of the index, up to ten minutes later.
+
 ### Security
 
 - `object_store` 0.14.3, which speaks S3 without `humantime`: that crate is

@@ -189,8 +189,9 @@ Sonarr's metadata service — and does what both did, from one catalogue.
   a year at the end of a term (`dune 2021`) puts that year's work first. When
   the letters find nothing a term was typed to find, the names sharing most of
   its trigrams are offered — `breking bad` finds Breaking Bad. The command
-  palette groups the works, the people (`@` alone looks for them) and the
-  episodes (`S05E14 — Ozymandias`), each leading to its page; Sonarr's and
+  palette groups the works, the people (`@` alone looks for them), the
+  episodes (`S05E14 — Ozymandias`) and the characters, each leading to its
+  page; Sonarr's and
   Radarr's searches find the work held here by that very name before
   TMDB's. One index serves both engines, kept by the server as works are
   written ([The API](api.md#searching-the-catalogue)).

@@ -293,10 +293,11 @@ language they are asked in, and some in their own words whatever they are asked:
 in English and "Drame" in French, AniList "Sci-Fi" where TMDB says "Science Fiction", TheTVDB
 "Children" where TMDB says "Kids". Each of these leads to one genre: the server knows TMDB's,
 TheTVDB's, AniList's, MyAnimeList's and Fankai's genres by every name they go by in English and in
-French, and a genre it does not know is its name made into a slug — `Sword & Sorcery` is
-`sword-sorcery` — named as a source gave it. A catalogue fetched in English and then in French,
-after the server's language changed, lists one genre where it listed two, and counts each work once
-under it.
+French, and TMDB's by the names it gives them in thirty other languages — "Komödie" and "コメディ"
+are `comedy` — so a genre's page is named in the server's language too. A genre it does not know is
+its name made into a slug — `Sword & Sorcery` is `sword-sorcery` — named as a source gave it. A
+catalogue fetched in English and then in French, after the server's language changed, lists one
+genre where it listed two, and counts each work once under it.
 
 A work keeps its genres as its sources gave them — what Sonarr, Radarr, Plex and the NFO files are
 given — and is listed under their slugs, a lock on its genres applied, as its other values are; TMDB's

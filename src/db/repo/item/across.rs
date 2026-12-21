@@ -606,7 +606,7 @@ mod tests {
             ("English", vec!["Drama", "Science Fiction"]),
             ("French", vec!["Drame", "Science-Fiction"]),
             ("Both", vec!["Drama", "Drame", "Sci-Fi"]),
-            ("Learned", vec!["Komödie"]),
+            ("Learned", vec!["Rollenspiel"]),
         ] {
             stored(&db, |i| {
                 i.title = title.into();
@@ -629,7 +629,7 @@ mod tests {
             [
                 ("Drama", 3, Some("drama")),
                 ("Science Fiction", 3, Some("science-fiction")),
-                ("Komödie", 1, Some("komodie")),
+                ("Rollenspiel", 1, Some("rollenspiel")),
             ]
         );
         // Asked for by any of its names, or its slug: the same three works.
@@ -637,8 +637,8 @@ mod tests {
             let narrowed = facets_of(&db, asked).await;
             assert_eq!(narrowed, 3, "{asked}");
         }
-        assert_eq!(facets_of(&db, "Komödie").await, 1);
-        assert_eq!(facets_of(&db, "komodie").await, 1);
+        assert_eq!(facets_of(&db, "Rollenspiel").await, 1);
+        assert_eq!(facets_of(&db, "rollenspiel").await, 1);
     }
 
     /// How many works a genre asked for by `name` lists.
