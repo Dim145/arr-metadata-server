@@ -39,6 +39,8 @@ may change what the API or the configuration means, and says so here.
 
 ### Fixed
 
+- On PostgreSQL, a search forgives two letters swapped in a short name —
+  "freiren" for "Frieren" — as it does on SQLite.
 - A genre TMDB names in a language other than English or French — "Komödie",
   "コメディ" — is the genre it is, where it was filed as one of its own beside
   it. The names of TMDB's genres in thirty languages come with the server, and

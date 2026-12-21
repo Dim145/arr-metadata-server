@@ -180,6 +180,9 @@ async fn a_misspelt_title_finds_the_work_it_misspells_first() {
     );
     assert!(!found.contains(&"Bad Sisters".to_string()), "{found:?}");
 
+    // Two letters swapped in a word of its own, on either engine.
+    assert_eq!(listed(&db, "braeking bad").await, ["Breaking Bad"]);
+
     // Spelt right, it is first by its letters, before the better-known
     // work it shares a word with.
     let found = listed(&db, "breaking").await;

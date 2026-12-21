@@ -253,7 +253,7 @@ jobs:
           cargo test --locked --
           db::repo:: db::parity:: db::testing::
           api::native:: api::plex:: api::relay::
-          arr::history:: jobs::update_check::
+          arr::history:: jobs::update_check:: search::
           service:: settings::reference:: tls::ca::
 
   # How much of the crate its tests reach, for whoever wonders: informative,

@@ -72,11 +72,14 @@ const RESEMBLES_FROM: usize = 4;
 /// read by its first twelve.
 const MOST_TRIGRAMS: usize = 12;
 
-/// The share of a term's trigrams PostgreSQL asks a name to hold before it is
-/// read, a little under what the ranking takes for a misspelling
-/// ([`super::rank::RESEMBLES`]): the ranking decides, the index only has to
-/// bring it.
-const POSTGRES_THRESHOLD: &str = "0.4";
+/// The `word_similarity` PostgreSQL asks of a name before it is read: what the
+/// ranking takes for a misspelling ([`super::rank::RESEMBLES`]), as PostgreSQL
+/// counts it. The ranking divides what two words share by the term's
+/// trigrams, `word_similarity` by those of either: two words of a length that
+/// share half — `freiren` and `frieren`, two letters swapped — are a half to
+/// the one and a third to the other. The ranking decides, the index only has
+/// to bring it.
+const POSTGRES_THRESHOLD: &str = "0.33";
 
 const COLUMNS: &str = "d.id AS id, d.kind AS kind, d.ref_id AS ref_id, d.work_id AS work_id, \
                        d.lang AS lang, d.norm AS norm, d.text AS text, \
