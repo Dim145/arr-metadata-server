@@ -474,12 +474,23 @@ pub enum Message {
     Settings,
     /// The network rules changed: read them again.
     Allowlist,
-    /// A medium was kept: point at it from now on.
+    /// A medium was kept: point at it from now on. With what a picture
+    /// looks like once that is worked out, a moment after it is kept: the
+    /// two are told one after the other and may come the other way round, so
+    /// the second says all the first did.
     MediaKept {
         origin: String,
         key: String,
         thumb: i64,
         content_type: String,
+        look: Option<Aspect>,
+    },
+    /// An AVIF copy of a picture was made, or its file is gone: offer it, or
+    /// no longer.
+    MediaAvif {
+        stem: String,
+        width: u32,
+        made: bool,
     },
     /// A medium was forgotten: its address is the provider's again.
     MediaForgotten(String),
@@ -489,6 +500,20 @@ pub enum Message {
     TlsReload,
     /// A run is to stop, whichever instance runs it.
     Stop(String),
+}
+
+/// What a picture kept looks like, as one instance tells it another: its size
+/// and its placeholder, as its row holds them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Aspect {
+    #[serde(rename = "w", default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<i32>,
+    #[serde(rename = "h", default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<i32>,
+    #[serde(rename = "c", default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(rename = "t", default, skip_serializing_if = "Option::is_none")]
+    pub thumbhash: Option<String>,
 }
 
 impl Message {
@@ -503,10 +528,18 @@ impl Message {
                 key,
                 thumb,
                 content_type,
-            } => (
-                "media+",
-                serde_json::json!({"o": origin, "k": key, "t": thumb, "c": content_type})
-                    .to_string(),
+                look,
+            } => {
+                let mut said =
+                    serde_json::json!({"o": origin, "k": key, "t": thumb, "c": content_type});
+                if let Some(look) = look {
+                    said["l"] = serde_json::json!(look);
+                }
+                ("media+", said.to_string())
+            }
+            Self::MediaAvif { stem, width, made } => (
+                if *made { "avif+" } else { "avif-" },
+                format!("{stem}:{width}"),
             ),
             Self::MediaForgotten(origin) => ("media-", origin.clone()),
             Self::MediaWake => ("wake", String::new()),
@@ -538,6 +571,19 @@ impl Message {
                     key: value.get("k")?.as_str()?.to_string(),
                     thumb: value.get("t")?.as_i64()?,
                     content_type: value.get("c")?.as_str()?.to_string(),
+                    // A look that does not read is none: the picture is
+                    // kept all the same.
+                    look: value
+                        .get("l")
+                        .and_then(|look| serde_json::from_value(look.clone()).ok()),
+                }
+            }
+            "avif+" | "avif-" => {
+                let (stem, width) = payload.split_once(':')?;
+                Self::MediaAvif {
+                    stem: stem.to_string(),
+                    width: width.parse().ok()?,
+                    made: kind == "avif+",
                 }
             }
             "media-" => Self::MediaForgotten(payload.to_string()),
@@ -731,13 +777,18 @@ pub async fn apply_message(state: &AppState, text: &str) {
             key,
             thumb,
             content_type,
+            look,
         } => {
             state.media.remember_quietly(
                 &origin,
                 &key,
                 crate::db::repo::asset::Thumb::from_i64(thumb),
                 &content_type,
+                look.as_ref().map(crate::media::Look::told),
             );
+        }
+        Message::MediaAvif { stem, width, made } => {
+            state.media.avif_told(&stem, width, made);
         }
         Message::MediaForgotten(origin) => state.media.forget_quietly(&origin),
         Message::MediaWake => state.media.notify.notify_one(),
@@ -769,6 +820,29 @@ mod tests {
                 key: "ab.jpg".into(),
                 thumb: 1,
                 content_type: "image/jpeg".into(),
+                look: None,
+            },
+            Message::MediaKept {
+                origin: "https://p/b.jpg".into(),
+                key: "cd.jpg".into(),
+                thumb: 0,
+                content_type: "image/jpeg".into(),
+                look: Some(Aspect {
+                    width: Some(1000),
+                    height: Some(1500),
+                    color: Some("#1a2b3c".into()),
+                    thumbhash: None,
+                }),
+            },
+            Message::MediaAvif {
+                stem: "ab".into(),
+                width: 480,
+                made: true,
+            },
+            Message::MediaAvif {
+                stem: "ab".into(),
+                width: 960,
+                made: false,
             },
             Message::MediaForgotten("https://p/a:b@c.jpg".into()),
             Message::MediaWake,
@@ -782,6 +856,24 @@ mod tests {
         assert_eq!(Message::decode("drop:items:item:a@b"), None);
         assert_eq!(Message::decode("gen:4"), None);
         assert_eq!(Message::decode("nonsense@x:y"), None);
+        assert_eq!(Message::decode("avif+@i-1:ab"), None);
+        assert_eq!(Message::decode("avif+@i-1:ab:wide"), None);
+        // A look written otherwise is none, and the picture is kept.
+        assert_eq!(
+            Message::decode(
+                r#"media+@i-1:{"o":"https://p/a.jpg","k":"ab.jpg","t":0,"c":"image/jpeg","l":7}"#
+            ),
+            Some((
+                Message::MediaKept {
+                    origin: "https://p/a.jpg".into(),
+                    key: "ab.jpg".into(),
+                    thumb: 0,
+                    content_type: "image/jpeg".into(),
+                    look: None,
+                },
+                "i-1".to_string()
+            ))
+        );
     }
 
     #[test]

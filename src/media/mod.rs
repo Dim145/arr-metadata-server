@@ -128,6 +128,32 @@ impl Look {
         }
     }
 
+    /// From another instance's word of it: read as a row is, each part only
+    /// when it reads.
+    pub fn told(aspect: &crate::coord::Aspect) -> Self {
+        Self::of_row(&Indexed {
+            origin: String::new(),
+            key: String::new(),
+            thumb: Thumb::None,
+            width: aspect.width,
+            height: aspect.height,
+            color: aspect.color.clone(),
+            thumbhash: aspect.thumbhash.clone(),
+        })
+    }
+
+    /// As another instance is told of it.
+    fn as_aspect(&self) -> crate::coord::Aspect {
+        let said = self.as_picture();
+        let size = |n: Option<u32>| n.and_then(|n| i32::try_from(n).ok());
+        crate::coord::Aspect {
+            width: size(self.width),
+            height: size(self.height),
+            color: said.color,
+            thumbhash: said.thumbhash,
+        }
+    }
+
     /// As the native API sends it.
     pub fn as_picture(&self) -> Picture {
         Picture {
@@ -214,47 +240,91 @@ impl Media {
     }
 
     /// Say what a picture kept looks like — its size and its placeholder —
-    /// once it is worked out. Here alone: another instance learns it when
-    /// it next loads its index.
+    /// once it is worked out, here and on every other instance: a page any of
+    /// them draws holds the picture's place before it comes.
     pub fn describe(&self, key: &str, mut look: Look) {
-        let mut index = self.index.write().unwrap_or_else(|e| e.into_inner());
-        if let Some(keyed) = index.by_key.get_mut(key) {
-            look.avif.clone_from(&keyed.look.avif);
-            keyed.look = Arc::new(look);
+        let known = {
+            let mut index = self.index.write().unwrap_or_else(|e| e.into_inner());
+            index.by_key.get_mut(key).map(|keyed| {
+                look.avif.clone_from(&keyed.look.avif);
+                keyed.look = Arc::new(look);
+                keyed.clone()
+            })
+        };
+        if let Some(known) = known
+            && let Some(content_type) = file::content_type_of(key)
+        {
+            self.tell(crate::coord::Message::MediaKept {
+                origin: known.origin.to_string(),
+                key: key.to_string(),
+                thumb: known.thumb.as_i64(),
+                content_type: content_type.to_string(),
+                look: Some(known.look.as_aspect()),
+            });
         }
     }
 
-    /// Note an AVIF copy made of the picture of `stem`, so that a page is
-    /// offered it.
+    /// Note an AVIF copy made of the picture of `stem`, here and on every
+    /// other instance, so that a page is offered it.
     pub fn add_avif(&self, stem: &str, width: u32) {
         self.index
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .add_avif(stem, width);
+        self.tell_avif(stem, width, true);
     }
 
-    /// Forget an AVIF copy whose file is gone, so that no page asks for it
-    /// again.
+    /// Forget an AVIF copy whose file is gone, here and on every other
+    /// instance, so that no page asks for it again.
     pub fn drop_avif(&self, stem: &str, width: u32) {
-        let mut index = self.index.write().unwrap_or_else(|e| e.into_inner());
-        let Some(key) = index.by_sha.get(stem).cloned() else {
+        let dropped = self
+            .index
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .drop_avif(stem, width);
+        if dropped {
+            self.tell_avif(stem, width, false);
+        }
+    }
+
+    fn tell_avif(&self, stem: &str, width: u32, made: bool) {
+        self.tell(crate::coord::Message::MediaAvif {
+            stem: stem.to_string(),
+            width,
+            made,
+        });
+    }
+
+    /// What another instance says of an AVIF copy, noted here alone: of a
+    /// picture this one knows, and as wide as a copy may be — anything else
+    /// is nothing a page could be offered.
+    pub fn avif_told(&self, stem: &str, width: u32, made: bool) {
+        let widest = variants::AVIF_BACKDROP_WIDTHS
+            .iter()
+            .chain(&variants::AVIF_POSTER_WIDTHS)
+            .max()
+            .copied()
+            .unwrap_or_default();
+        if width == 0 || width > widest {
             return;
-        };
-        if let Some(keyed) = index.by_key.get_mut(&key) {
-            let mut look = (*keyed.look).clone();
-            look.avif.retain(|w| *w != width);
-            keyed.look = Arc::new(look);
+        }
+        let mut index = self.index.write().unwrap_or_else(|e| e.into_inner());
+        if made {
+            index.add_avif(stem, width);
+        } else {
+            index.drop_avif(stem, width);
         }
     }
 
     /// Note an asset as stored, here and on every other instance.
     pub fn remember(&self, origin: &str, key: &str, thumb: Thumb, content_type: &str) {
-        self.remember_quietly(origin, key, thumb, content_type);
+        self.remember_quietly(origin, key, thumb, content_type, None);
         self.tell(crate::coord::Message::MediaKept {
             origin: origin.to_string(),
             key: key.to_string(),
             thumb: thumb.as_i64(),
             content_type: content_type.to_string(),
+            look: None,
         });
     }
 
@@ -263,7 +333,15 @@ impl Media {
     /// be able to write to, so it is checked as any other request is: a key
     /// of this server's grammar, a content type its extension stands for, an
     /// origin that is an address or an upload. Anything else is not noted.
-    pub fn remember_quietly(&self, origin: &str, key: &str, thumb: Thumb, content_type: &str) {
+    /// `look`, where that word says what the picture looks like.
+    pub fn remember_quietly(
+        &self,
+        origin: &str,
+        key: &str,
+        thumb: Thumb,
+        content_type: &str,
+        look: Option<Look>,
+    ) {
         if !fits_the_index(origin, key, content_type) {
             tracing::warn!(
                 key = ?key.chars().take(80).collect::<String>(),
@@ -274,7 +352,7 @@ impl Media {
         self.index
             .write()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(origin, key, thumb, None);
+            .insert(origin, key, thumb, look);
     }
 
     /// Forget an asset, here and on every other instance: its address is a
@@ -744,6 +822,23 @@ impl Index {
             keyed.look = Arc::new(look);
         }
     }
+
+    /// Forget an AVIF copy: whether there was one.
+    fn drop_avif(&mut self, stem: &str, width: u32) -> bool {
+        let Some(key) = self.by_sha.get(stem).cloned() else {
+            return false;
+        };
+        let Some(keyed) = self.by_key.get_mut(&key) else {
+            return false;
+        };
+        if !keyed.look.avif.contains(&width) {
+            return false;
+        }
+        let mut look = (*keyed.look).clone();
+        look.avif.retain(|w| *w != width);
+        keyed.look = Arc::new(look);
+        true
+    }
 }
 
 #[cfg(test)]
@@ -1041,18 +1136,61 @@ mod tests {
             // Not an address or an upload.
             ("javascript:alert(1)", KEY, "image/jpeg"),
         ] {
-            media.remember_quietly(origin, key, Thumb::None, content_type);
+            media.remember_quietly(origin, key, Thumb::None, content_type, None);
             assert!(
                 media.lookup(origin).is_none() && media.keyed(key).is_none(),
                 "{origin} {key} {content_type}"
             );
         }
 
-        media.remember_quietly("https://p/a.jpg", KEY, Thumb::Jpeg, "image/jpeg");
+        media.remember_quietly("https://p/a.jpg", KEY, Thumb::Jpeg, "image/jpeg", None);
         assert_eq!(media.lookup("https://p/a.jpg").unwrap().key.as_ref(), KEY);
         const SOUND: &str = "cb7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad.m4a";
-        media.remember_quietly("upload:1", SOUND, Thumb::None, "audio/mp4");
+        media.remember_quietly("upload:1", SOUND, Thumb::None, "audio/mp4", None);
         assert!(media.keyed(SOUND).is_some());
+    }
+
+    /// What another instance worked out of a picture is known here from its
+    /// word, whichever of its two words comes first; the AVIF copies it
+    /// makes and loses are offered and withdrawn with it. A look that does
+    /// not read, or a copy no picture here has or wider than any made, is
+    /// nothing.
+    #[test]
+    fn what_a_picture_looks_like_is_known_from_another_instances_word() {
+        use crate::coord::Aspect;
+
+        let media = media(None);
+        let sha = KEY.split('.').next().unwrap();
+        let aspect = Aspect {
+            width: Some(1000),
+            height: Some(1500),
+            color: Some("#14285a".into()),
+            thumbhash: Some("AQIDBAU=".into()),
+        };
+        let told = Look::told(&aspect);
+        assert_eq!(told.as_aspect(), aspect, "said again as it was heard");
+
+        const FROM: &str = "https://p/a.jpg";
+        media.remember_quietly(FROM, KEY, Thumb::None, "image/jpeg", Some(told.clone()));
+        media.remember_quietly(FROM, KEY, Thumb::None, "image/jpeg", None);
+        assert_eq!(*media.keyed(KEY).unwrap().look, told);
+
+        media.avif_told(sha, 960, true);
+        media.avif_told(sha, 480, true);
+        media.avif_told(sha, 4000, true);
+        media.avif_told(sha, 0, true);
+        media.avif_told("0123", 480, true);
+        assert_eq!(media.keyed(KEY).unwrap().look.avif, [480, 960]);
+        media.avif_told(sha, 480, false);
+        assert_eq!(media.keyed(KEY).unwrap().look.avif, [960]);
+
+        let nonsense = Look::told(&Aspect {
+            width: Some(-3),
+            height: None,
+            color: Some("red".into()),
+            thumbhash: Some("!".into()),
+        });
+        assert_eq!(nonsense, Look::default());
     }
 
     /// A page is told what the pictures a card or a plate leads with look
