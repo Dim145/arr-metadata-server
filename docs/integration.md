@@ -638,9 +638,9 @@ recorded responses:
 | Client | Version | What was checked |
 |---|---|---|
 | Sonarr | 4.x (linuxserver) | lookup, add, 71 episodes imported, refresh picking up a locked title, network and episode title |
-| Sonarr | 5.0.0.3041 (linuxserver `develop-version-5.0.0.3041`) | lookup by text, `tvdb:`, `tmdb:`, `imdb:`; add with French as the metadata language (title, overview and the episode titles in French), in the DVD order, with the seasons' own titles; refresh picking up a locked title; a release named by a title added here taken for its series |
-| Radarr | 7.0.3 (linuxserver) | lookup by text and by `tmdb:`, add, the title, year, runtime, studio and certification as served, the collection, the recommendations, refresh picking up a locked title; on 6.4: 26 credits stored |
-| Plex Media Server | 1.43.6 (`plexinc/pms-docker`) | the provider added over Plex's own API, an agent made of it, libraries of films and series, the scan: the film, the series, its season and its episodes with the catalogue's titles, summaries and pictures |
+| Sonarr | 5.0.0.3190 (linuxserver `develop-version-5.0.0.3190`) | lookup by text, `tvdb:`, `tmdb:`, `imdb:`; add with French as the metadata language (title, overview and the episode titles in French), in the DVD order, with the seasons' own titles; refresh picking up a locked title; a release named by a title added here taken for its series |
+| Radarr | 7.0.3 and 7.1.1.11035 (linuxserver `latest` and `develop`) | lookup by text and by `tmdb:`, add, the title, year, runtime, studio and certification as served, the collection, the recommendations, refresh picking up a locked title; on 6.4: 26 credits stored |
+| Plex Media Server | 1.43.6 (`plexinc/pms-docker`) | the provider added over Plex's own API, an agent made of it, libraries of films and series, the scan: the film, the series, its season and its episodes with the catalogue's titles, summaries and pictures, and an episode's guests, director and writers |
 | Jellyseerr | latest | `/3/movie`, `/3/tv`, `/3/search/movie` and `/3/configuration` relayed, with local overrides applied |
 | Yamtrack | latest | signed in to TheTVDB with a key issued here through its own provider, read a series and an episode with the titles locked here written in, placed the series by its TMDB id, queried AniList through its request helper with the locked title written in — all by the services' names, in TLS, trusting the authority |
 

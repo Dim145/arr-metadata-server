@@ -36,6 +36,8 @@ may change what the API or the configuration means, and says so here.
 - Somebody credited on no work any more is forgotten within the day, as a
   character nobody plays was. A record made or put right by hand is kept, and
   one a merge or a change still to be undone speaks of.
+- The real clients the server is checked against are now Sonarr 5.0.0.3190
+  beside 4.0.20, and Radarr 7.1.1 beside 7.0.3; Yamtrack 0.26.3 too.
 
 ### Fixed
 

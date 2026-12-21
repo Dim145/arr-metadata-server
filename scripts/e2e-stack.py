@@ -1719,6 +1719,19 @@ def phase_plex(R, stack):
             expect(episode.get("thumb"), f"episode {number}: no picture")
         picture(episodes[0].get("thumb"))
         R.note(f"plex: {show.get('title')}: {[e.get('title') for e in episodes]}")
+    with R.check("plex: an episode lists its own guests, its director and its writers, as the catalogue credits them"):
+        ours = provider_json("/library/metadata/episode-tvdb-81189-s1e1")
+        served = {kind: [p["tag"] for p in ours.get(kind, [])] for kind in ("Role", "Director", "Writer")}
+        expect(served["Director"] and served["Writer"], f"the catalogue credits nobody on the pilot: {served}")
+        pilot = next(e for e in episodes if e.get("index") == "1")
+        # Asked by itself: a list of episodes is given without their people.
+        def kept():
+            one = plex_get(base, f"/library/metadata/{pilot.get('ratingKey')}").find("Video")
+            return {kind: [p.get("tag") for p in one.findall(kind)] for kind in served}
+        held = eventually(kept, lambda held: held["Director"] and held["Writer"])
+        for kind, names in served.items():
+            expect(set(held[kind]) == set(names), f"{kind}: Plex holds {held[kind]}, served {names}")
+        R.note(f"plex: the pilot: {held}")
     with R.check("plex: a title locked in the catalogue appears in Plex after the item's refresh, and goes when the lock does"):
         item = native.item("series", "tvdb", 81189)
         expect(item is not None, "tvdb:81189 is not in the catalogue")
