@@ -32,6 +32,7 @@ use crate::{
     db::repo::job,
     error::{AppError, AppResult},
     state::AppState,
+    telemetry::trace::of_run,
 };
 
 /// The names the clients have compiled in, and so the names every clients'
@@ -183,6 +184,9 @@ pub fn rfc3339(at: OffsetDateTime) -> String {
 
 // ── Renewal ─────────────────────────────────────────────────────────────
 
+/// When this server started looking after the certificate, as near as matters.
+static STARTED: LazyLock<chrono::DateTime<chrono::Utc>> = LazyLock::new(chrono::Utc::now);
+
 static RENEWING: LazyLock<Arc<tokio::sync::Mutex<()>>> =
     LazyLock::new(|| Arc::new(tokio::sync::Mutex::new(())));
 
@@ -289,31 +293,95 @@ pub async fn renew_now(state: &AppState, by: &str) -> AppResult<Option<String>> 
 
     let state = state.clone();
     let id = record.clone();
-    tokio::spawn(async move {
-        let _held = held;
-        let _shared = shared;
-        let outcome = renew(&state, true).await;
-        close(&state, &record, outcome).await;
-    });
+    tokio::spawn(of_run(
+        job::kinds::TLS_RENEW,
+        Some(id.as_str()),
+        async move {
+            let _held = held;
+            let _shared = shared;
+            let outcome = renew(&state, true).await;
+            close(&state, &record, outcome).await;
+        },
+    ));
     Ok(Some(id))
 }
 
-/// The certificate looked at daily: renewed when it is time by the instance
-/// that leads, and on every other, brought up to what the leader issued —
-/// in case the word of it was missed.
+/// How often the schedule asks whether the certificate is to be looked at.
+const RENEWAL_TICK: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// How near its end the certificate is renewed at whatever the schedule says:
+/// one that never comes round in time must not shut the clients out.
+const LAST_CALL: chrono::Duration = chrono::Duration::days(3);
+
+/// What the look at the certificate's own cadence says: a day after the last
+/// one — or after the server started, which looks at it itself.
+pub async fn renewal_clock(state: &AppState) -> Result<crate::jobs::schedule::Clock> {
+    let (last, _) = job::latest(&state.db, job::kinds::TLS_RENEW).await?;
+    let began = last
+        .and_then(|run| run.started_at)
+        .as_deref()
+        .and_then(crate::db::parse_rfc3339);
+    let looked = began.map_or(*STARTED, |at| at.max(*STARTED));
+    let day = chrono::Duration::from_std(RENEW_EVERY).unwrap_or(chrono::Duration::days(1));
+    Ok(crate::jobs::schedule::Clock {
+        natural: looked + day,
+        last_done: began,
+        not_before: None,
+    })
+}
+
+/// When the certificate is renewed at the latest, whatever its schedule says:
+/// nothing for one that is the operator's own.
+pub fn last_call(state: &AppState) -> Option<chrono::DateTime<chrono::Utc>> {
+    let clients = state.tls.clients.as_ref()?;
+    clients.authority.as_ref()?;
+    let ends = clients.issued()?.not_after.unix_timestamp();
+    Some(chrono::DateTime::from_timestamp(ends, 0)? - LAST_CALL)
+}
+
+async fn renewal_due(state: &AppState) -> bool {
+    match renewal_clock(state).await {
+        Ok(clock) if crate::jobs::schedule::due(state, job::kinds::TLS_RENEW, clock).await => true,
+        // Tried again an hour after it was last tried, no sooner.
+        Ok(clock) => {
+            let now = chrono::Utc::now();
+            last_call(state).is_some_and(|at| at <= now)
+                && clock
+                    .last_done
+                    .is_none_or(|at| at + chrono::Duration::hours(1) <= now)
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "could not tell whether the certificate is to be looked at");
+            false
+        }
+    }
+}
+
+/// The certificate looked at daily, or when its schedule says: renewed when
+/// it is time by the instance that leads, and on every other, brought up each
+/// day to what the leader issued — in case the word of it was missed.
 pub async fn run_renewals(state: AppState) {
     if !renews(&state) {
         return;
     }
+    LazyLock::force(&STARTED);
+    let mut reloaded = tokio::time::Instant::now();
     loop {
-        tokio::time::sleep(RENEW_EVERY).await;
+        tokio::time::sleep(RENEWAL_TICK).await;
         if !state.coord.leads() {
+            if reloaded.elapsed() < RENEW_EVERY {
+                continue;
+            }
+            reloaded = tokio::time::Instant::now();
             if let Err(e) = reload(&state).await {
                 tracing::warn!(
                     error = format_args!("{e:#}"),
                     "could not look at the certificate kept"
                 );
             }
+            continue;
+        }
+        if !renewal_due(&state).await {
             continue;
         }
         let Ok(held) = RENEWING.clone().try_lock_owned() else {
@@ -326,15 +394,18 @@ pub async fn run_renewals(state: AppState) {
             .await
             .inspect_err(|e| tracing::warn!(error = %e, "could not open the renewal's run"))
             .ok();
-        let outcome = renew(&state, false).await;
-        match record {
-            Some(record) => close(&state, &record, outcome).await,
-            None => {
-                if let Err(e) = outcome {
-                    tracing::warn!(error = format_args!("{e:#}"), "the renewal failed");
+        of_run(job::kinds::TLS_RENEW, record.as_deref(), async {
+            let outcome = renew(&state, false).await;
+            match &record {
+                Some(record) => close(&state, record, outcome).await,
+                None => {
+                    if let Err(e) = outcome {
+                        tracing::warn!(error = format_args!("{e:#}"), "the renewal failed");
+                    }
                 }
             }
-        }
+        })
+        .await;
         drop(shared);
         drop(held);
     }

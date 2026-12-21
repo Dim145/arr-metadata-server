@@ -206,7 +206,7 @@ export type Task = Schema<'TaskState'>
 /** Every task and the newest run, as the tasks' stream sends them. */
 export type TaskBoard = Schema<'TaskBoard'>
 
-/** When a periodic task runs, where somebody said: a window of the day, or a cron expression, in UTC. */
+/** When a periodic task runs, where somebody said: a window of the day, or a cron expression, by the clock of the schedules’ time zone. */
 export type TaskSchedule = Schema<'TaskSchedule'>
 
 /** The next moments a schedule being written names. */

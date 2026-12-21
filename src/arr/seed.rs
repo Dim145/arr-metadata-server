@@ -30,6 +30,7 @@ use crate::{
     jobs::cancel,
     service::{self, ids},
     state::AppState,
+    telemetry::trace::of_run,
 };
 
 /// The task's name, as the history files its runs.
@@ -85,7 +86,7 @@ pub async fn start(state: &AppState, by: &str) -> AppResult<Option<String>> {
 
     let state = state.clone();
     let id = record.clone();
-    tokio::spawn(async move {
+    tokio::spawn(of_run(KIND, Some(id.as_str()), async move {
         let _held = held;
         let _shared = shared;
         let flag = cancel::register(&record);
@@ -106,7 +107,7 @@ pub async fn start(state: &AppState, by: &str) -> AppResult<Option<String>> {
                 "the library could not be read"
             );
         }
-    });
+    }));
 
     Ok(Some(id))
 }

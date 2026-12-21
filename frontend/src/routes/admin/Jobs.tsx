@@ -211,13 +211,31 @@ function moment(iso: string | undefined, locale: string): string | undefined {
   }).format(date)
 }
 
-/** A time of day in UTC (`HH:MM`), as the reader's own clock says it today. */
-function localTime(hhmm: string, locale: string): string | undefined {
+/**
+ * A time of day (`HH:MM`) by the clock of `timeZone`, as the reader's own says
+ * it today. Nothing where the two say the same, or the browser does not know
+ * the zone.
+ */
+export function localTime(hhmm: string, timeZone: string, locale: string, today = new Date(), reader?: string): string | undefined {
   const match = /^(\d{2}):(\d{2})$/.exec(hhmm)
   if (!match) return undefined
-  const date = new Date()
-  date.setUTCHours(Number(match[1]), Number(match[2]), 0, 0)
-  return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(date)
+  const asked = Number(match[1]) * 60 + Number(match[2])
+  try {
+    const said = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    const at = new Date(today)
+    at.setUTCHours(0, asked, 0, 0)
+    // How far that zone's clock stands from the one asked for, at that moment:
+    // the moment moved by as much, and by a day less than half of one.
+    const [hours = 0, minutes = 0] = said.format(at).split(':').map(Number)
+    const ahead = ((hours * 60 + minutes - asked + 2160) % 1440) - 720
+    at.setTime(at.getTime() - ahead * 60_000)
+    if (new Intl.DateTimeFormat('en-GB', { timeZone: reader, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at) === hhmm) {
+      return undefined
+    }
+    return new Intl.DateTimeFormat(locale, { timeZone: reader, hour: '2-digit', minute: '2-digit' }).format(at)
+  } catch {
+    return undefined
+  }
 }
 
 export function Jobs() {
@@ -501,10 +519,11 @@ function TaskCard({ task, delay }: { task: Task; delay: number }) {
   )
 }
 
-/** A schedule in a few words: its window, or its expression, in UTC. */
+/** A schedule in a few words: its window, or its expression, and whose clock it goes by. */
 function scheduleWords(schedule: TaskSchedule, k: Dict['admin']['tasks']): string {
-  if (schedule.kind === 'window') return k.when.window(schedule.from ?? '', schedule.to ?? '')
-  return k.when.cron(schedule.cron ?? '')
+  const zone = schedule.timeZone ?? 'UTC'
+  if (schedule.kind === 'window') return k.when.window(schedule.from ?? '', schedule.to ?? '', zone)
+  return k.when.cron(schedule.cron ?? '', zone)
 }
 
 /**
@@ -595,8 +614,9 @@ function ScheduleDialog({ task, name, open, onClose }: { task: Task; name: strin
     },
   })
 
-  const localFrom = localTime(from, locale)
-  const localTo = localTime(to, locale)
+  const zone = preview.data?.timeZone ?? task.schedule?.timeZone
+  const localFrom = zone ? localTime(from, zone, locale) : undefined
+  const localTo = zone ? localTime(to, zone, locale) : undefined
 
   return (
     <Dialog
@@ -635,7 +655,7 @@ function ScheduleDialog({ task, name, open, onClose }: { task: Task; name: strin
 
         {kind === 'window' ? (
           <div className="grid gap-4 sm:grid-cols-2">
-            <FormField label={k.from} htmlFor={`${ids}-from`} hint={k.inUtc}>
+            <FormField label={k.from} htmlFor={`${ids}-from`} hint={zone ? k.clock(zone) : undefined}>
               <Input id={`${ids}-from`} type="time" required value={from} onChange={(event) => setFrom(event.target.value)} />
             </FormField>
             <FormField label={k.to} htmlFor={`${ids}-to`}>
@@ -647,7 +667,7 @@ function ScheduleDialog({ task, name, open, onClose }: { task: Task; name: strin
 
         {kind === 'cron' ? (
           <div className="space-y-3">
-            <FormField label={k.expression} htmlFor={`${ids}-cron`} hint={k.expressionHint}>
+            <FormField label={k.expression} htmlFor={`${ids}-cron`} hint={`${k.expressionHint} ${zone ? k.clock(zone) : ''}`.trim()}>
               <Input
                 id={`${ids}-cron`}
                 className="font-mono"

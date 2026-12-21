@@ -1053,3 +1053,93 @@ async fn a_biography_is_kept_in_every_language_tmdb_gives() {
         [translated("ita", "Un attore.")]
     );
 }
+
+/// Somebody no credit names any more is forgotten once their record has had
+/// its day; whoever a credit still names stays, and so does everything done
+/// by hand and whoever the record of a merge that can be undone names.
+#[tokio::test]
+async fn the_people_nobody_is_credited_as_are_forgotten() {
+    let db = testing::db().await;
+    let mut film = stored(&db, "Who was in it", |item| {
+        item.credits = vec![
+            credit(CreditType::Actor, "Stays Here", Some(910_001)),
+            credit(CreditType::Actor, "Goes Away", Some(910_002)),
+            credit(CreditType::Actor, "Merged From", Some(910_003)),
+            credit(CreditType::Actor, "Merged Into", Some(910_004)),
+            credit(CreditType::Actor, "In A Record", Some(910_005)),
+        ];
+    })
+    .await;
+    let by_tmdb = async |tmdb: i64| {
+        find(&db, &tmdb.to_string())
+            .await
+            .expect("looked for")
+            .map(|person| person.id)
+    };
+    let (from, into) = (
+        by_tmdb(910_003).await.unwrap(),
+        by_tmdb(910_004).await.unwrap(),
+    );
+    merge(&db, &from, &into).await.unwrap().expect("merged");
+    let entered = Entered {
+        name: "By Hand".into(),
+        ..Default::default()
+    };
+    let by_hand = create(&db, &entered).await.unwrap().expect("entered");
+    let recorded = by_tmdb(910_005).await.unwrap();
+    let gone = stored(&db, "Merged away", |_| {}).await;
+    sqlx::query(db.sql(
+        "UPDATE media_item SET merged_into = ?, merged_at = ?, merge_record = ? WHERE id = ?",
+    ))
+    .bind(&film.id)
+    .bind(now())
+    .bind(format!(r#"{{"credits":[["{recorded}"]]}}"#))
+    .bind(&gone.id)
+    .execute(db.pool())
+    .await
+    .unwrap();
+
+    // The film's next refresh credits one of them.
+    film.credits.truncate(1);
+    write(&db, &film).await;
+    let nobody = by_tmdb(910_002).await.unwrap();
+    sqlx::query(db.sql(
+        "INSERT INTO search_doc (id, kind, ref_id, norm, text) VALUES (910002, 'person', ?, 'a', 'a')",
+    ))
+    .bind(&nobody)
+    .execute(db.pool())
+    .await
+    .unwrap();
+    let soon = crate::db::to_rfc3339(chrono::Utc::now() + chrono::Duration::minutes(1));
+    let earlier = crate::db::to_rfc3339(chrono::Utc::now() - chrono::Duration::hours(1));
+
+    assert_eq!(
+        prune(&db, &earlier, Some(&earlier)).await.unwrap(),
+        0,
+        "written too lately to be judged"
+    );
+    assert_eq!(prune(&db, &soon, Some(&earlier)).await.unwrap(), 1);
+    assert!(by_tmdb(910_002).await.is_none());
+    let indexed: i64 =
+        sqlx::query_scalar(db.sql("SELECT COUNT(*) FROM search_doc WHERE ref_id = ?"))
+            .bind(&nobody)
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+    assert_eq!(indexed, 0, "the search finds them no more");
+    for tmdb in [910_001, 910_003, 910_004, 910_005] {
+        assert!(by_tmdb(tmdb).await.is_some(), "{tmdb}");
+    }
+    assert!(get(&db, &by_hand).await.unwrap().is_some());
+
+    // Past its undo, the merge's record holds nobody back.
+    assert_eq!(prune(&db, &soon, Some(&soon)).await.unwrap(), 1);
+    assert!(by_tmdb(910_005).await.is_none());
+    assert_eq!(prune(&db, &soon, None).await.unwrap(), 0);
+
+    // Credited again, they are filed again.
+    film.credits
+        .push(credit(CreditType::Actor, "Goes Away", Some(910_002)));
+    write(&db, &film).await;
+    assert!(by_tmdb(910_002).await.is_some());
+}

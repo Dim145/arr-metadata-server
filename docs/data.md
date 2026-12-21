@@ -283,6 +283,11 @@ record it was made to: `person.created`, `person.updated`, `person.merged`, `per
 A season's **title and synopsis** are kept in every language TMDB has them in, read with the season's
 document a refresh asks for anyway. A text locked on the season in a language comes before them.
 
+**Somebody credited nowhere any more** — their work deleted, their credit gone from TMDB's answer — is
+forgotten within the day that follows, as a character nobody plays is: the record goes, and its id is found
+no more. Not a record made or put right by hand, nor one merged into another or that another was merged into,
+nor one a change that can still be undone would bring a credit back to.
+
 Works already held gain what this section and the ones above describe at their next refresh.
 
 ## Genres

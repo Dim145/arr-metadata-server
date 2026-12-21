@@ -38,6 +38,7 @@ use crate::{
     jobs::cancel,
     service,
     state::AppState,
+    telemetry::trace::of_run,
 };
 
 /// The task's name, as the history files its runs, and what a run is held
@@ -942,7 +943,7 @@ pub async fn start(
 
     let state = state.clone();
     let id = record.clone();
-    tokio::spawn(async move {
+    tokio::spawn(of_run(KIND, Some(id.as_str()), async move {
         let _held = held;
         let _shared = shared;
         let flag = cancel::register(&record);
@@ -967,7 +968,7 @@ pub async fn start(
         if let Err(e) = closed {
             tracing::warn!(error = %e, "could not close the batch's run");
         }
-    });
+    }));
     Ok(id)
 }
 

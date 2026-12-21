@@ -120,7 +120,7 @@ purpose. The webhook's `backup.failed` says why a run failed, as it happens.
 
 ## Traces
 
-A trace follows one request: from the door — `GET /v1/tvdb/shows/{language}/{id}`, as Sonarr
+A trace follows one request, or one run of a background task: from the door — `GET /v1/tvdb/shows/{language}/{id}`, as Sonarr
 asked — to each call it made to a provider, `GET tvdb`, `GET tmdb`, with how long each took and
 how it ended. Off until the environment names a collector, in OpenTelemetry's own variables;
 then the server sends its spans over OTLP, HTTP and protobuf, to Tempo, Jaeger, Grafana Alloy or
@@ -152,8 +152,12 @@ The rest are OpenTelemetry's too: `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` for a who
   behind a proxy that traces — continues it.
 - **Only spans leave.** Each with the attributes the server gives it — method, route, status,
   the surface, the provider, the address with its keys masked — and nothing of the lines written
-  meanwhile: those stay in the log, which names the trace on each. A call made by a background
-  task, with no request to belong to, is no trace of its own.
+  meanwhile: those stay in the log, which names the trace on each.
+- **A run of a task is a trace too.** Named after the task, `refresh.sweep`, with the run's id in
+  the history (`ams.run`), how many calls it made (`ams.calls`) and, when it failed, why; the
+  calls to the providers are under it, and the lines written meanwhile name the trace. A refresh
+  of everything makes tens of thousands: the first thousand are spans, the rest are counted. The
+  listing, which looks every half minute and asks nobody, is not traced but when somebody runs it.
 
 The traces are separate from `AMS_LOG`: `AMS_LOG=warn` quietens the log and leaves the traces
 whole.

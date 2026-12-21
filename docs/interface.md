@@ -291,18 +291,30 @@ for the credential again; a session that ended is followed no longer than that.
 
 ### When it runs
 
-The sweep, the lists downloaded whole and the archive run on a cadence of their own. *When
+The tasks that run by themselves do so on a cadence of their own. *When
 it runs* on their card keeps that cadence to **a window of the day** — `01:00` to `06:00`: a run
 that comes due outside it waits for the window to open; an end before the start crosses
 midnight — or replaces it with **the moments a cron expression names** — `0 4 * * 0`, Sundays at
 four. An expression is five fields, minute, hour, day of the month, month and day of the week,
 each `*`, a number, a range, a list or a step (`*/15`), with the English names of months and
 days and `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly` for theirs; when both day fields
-are set, a day that matches either is one. Both are in UTC, the time the server keeps: the
-dialog says what a window is where you are, and lists the next three runs in your own time as
-you write. A moment missed while the server was down is made up once it is back, and after a
-failure the task's own wait before trying again comes first. The other tasks keep their own
-cadence.
+are set, a day that matches either is one. The dialog says what a window is where you are, and
+lists the next three runs in your own time as you write. A moment missed while the server was
+down is made up once it is back, and after a failure the task's own wait before trying again
+comes first.
+
+Both go by the clock of the time zone the setting `schedule.timeZone` names — `Europe/Paris`, on
+**Settings › Everything else** — and by UTC until it does; the import rules' expressions go by it
+too. On the nights the clocks change nothing runs twice and nothing is lost: a time they skip —
+half past two, in spring — runs as they change, one that comes twice in autumn runs the first
+time, and an expression that leaves the hour open, `*/15 * * * *`, goes on through both hours.
+Changing the zone moves every schedule at once.
+
+A few keep a rule of their own beside it. The clients' certificate is renewed three days before
+it ends whatever its schedule says. The check for a newer version is each instance's own, made
+once more as it starts. The AVIF copies left to their own cadence are made at three, and a night
+the server slept through is not made up for by day. The listing, at it every half minute, and
+the import rules, each on its own schedule, take none.
 
 Through the API: `PUT /api/v1/tasks/{id}/schedule` with `{"kind": "window", "from": "01:00",
 "to": "06:00"}` or `{"kind": "cron", "cron": "0 4 * * 0"}`, `DELETE` on the same path to give the

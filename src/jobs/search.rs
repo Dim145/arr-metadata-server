@@ -25,6 +25,7 @@ use crate::{
     },
     error::{AppError, AppResult},
     state::AppState,
+    telemetry::trace::of_run,
 };
 
 /// The task's name, as the history files its runs.
@@ -185,7 +186,7 @@ pub async fn rebuild_now(state: &AppState, by: &str) -> AppResult<Option<String>
 
     let state = state.clone();
     let id = record.clone();
-    tokio::spawn(async move {
+    tokio::spawn(of_run(KIND, Some(id.as_str()), async move {
         let _held = held;
         let _shared = shared;
         let db = &state.db;
@@ -202,7 +203,7 @@ pub async fn rebuild_now(state: &AppState, by: &str) -> AppResult<Option<String>
                 "could not close the search index's run"
             );
         }
-    });
+    }));
     Ok(Some(id))
 }
 

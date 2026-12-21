@@ -1904,7 +1904,7 @@ export const fr: Dict = {
         'Chaque image copiée aux largeurs où une page la dessine, à son stockage ou à la première demande d’une page\u202f: la copie d’une carte pèse le dixième de l’image. Désactivé, les pages reçoivent les images elles-mêmes, entières.',
       avif: 'Copies AVIF la nuit',
       avifHint:
-        'Une copie AVIF de chaque affiche et de chaque fond, faite chaque nuit à 3 h UTC et donnée aux pages partout où elle existe\u202f: un tiers plus légère qu’une copie WebP de même largeur, et une seconde ou deux de processeur à faire chacune.',
+        'Une copie AVIF de chaque affiche et de chaque fond, faite chaque nuit — à 3 h, sauf si sa tâche en a reçu une autre — et donnée aux pages partout où elle existe\u202f: un tiers plus légère qu’une copie WebP de même largeur, et une seconde ou deux de processeur à faire chacune.',
       turnOff: {
         title: (format: string) => `Désactiver les copies ${format}`,
         webp: (n: number, count: string, size: string) =>
@@ -2800,7 +2800,7 @@ export const fr: Dict = {
 
     rules: {
       title: 'Règles d’import',
-      lead: 'Ce qui entre dans le catalogue de lui-même : les œuvres les plus populaires de TMDB sur une période récente, ou une liste qu’un autre serveur publie, suivie — dans une sélection, à la place de ses œuvres ou à côté. Chacune tourne aux moments que son expression nomme, en UTC.',
+      lead: 'Ce qui entre dans le catalogue de lui-même : les œuvres les plus populaires de TMDB sur une période récente, ou une liste qu’un autre serveur publie, suivie — dans une sélection, à la place de ses œuvres ou à côté. Chacune tourne aux moments que son expression nomme, à l’heure du fuseau que nomment les réglages.',
       add: 'Nouvelle règle',
       create: 'Une nouvelle règle d’import',
       edit: (name: string) => `Modifier « ${name} »`,
@@ -3721,8 +3721,8 @@ export const fr: Dict = {
         own: 'Son propre rythme',
         kindWindow: 'Dans une plage horaire',
         kindCron: 'À des moments précis',
-        window: (from: string, to: string) => `${from}–${to} UTC`,
-        cron: (expression: string) => `${expression} UTC`,
+        window: (from: string, to: string, zone: string) => `${from}–${to} ${zone}`,
+        cron: (expression: string, zone: string) => `${expression} ${zone}`,
         edit: 'Quand elle tourne',
         editOf: (name: string) => `Quand « ${name} » tourne`,
         ownLead: (cadence: string) => (cadence ? `Elle tourne comme toujours : ${cadence.toLowerCase()}.` : 'Elle tourne comme toujours.'),
@@ -3732,11 +3732,11 @@ export const fr: Dict = {
           'Elle tourne à chaque moment que l’expression nomme, au lieu de son propre rythme. Un moment manqué pendant que le serveur était arrêté est rattrapé à son retour.',
         from: 'De',
         to: 'À',
-        inUtc: 'En UTC, l’heure que garde le serveur.',
+        clock: (zone: string) => (zone === 'UTC' ? 'En UTC, tant qu’aucun fuseau horaire n’est réglé dans les réglages, sous « Tout le reste ».' : `À l’heure de ${zone}, le fuseau que nomment les réglages.`),
         whereYouAre: (from: string, to: string) => `Aujourd’hui, soit de ${from} à ${to} chez vous.`,
         expression: 'Expression cron',
         expressionHint:
-          'Cinq champs, en UTC : minute, heure, jour du mois, mois, jour de la semaine. 0 4 * * 0, c’est le dimanche à 4 h.',
+          'Cinq champs : minute, heure, jour du mois, mois, jour de la semaine. 0 4 * * 0, c’est le dimanche à 4 h.',
         presets: 'Les plus courantes',
         preset: {
           nightly: 'Chaque nuit à 03:00',
@@ -4215,6 +4215,7 @@ export const fr: Dict = {
       'merge.undoDays': 'Une fusion peut être annulée pendant',
       'sources.priority': 'Ordre des sources',
       'updates.check': 'Chercher une nouvelle version',
+      'schedule.timeZone': 'Fuseau horaire des programmes',
       'backup.schedule': 'Sauvegarder la base',
       'backup.keep': 'Archives du calendrier gardées',
       'backup.includeMedia': 'Médias stockés sur disque dans les archives',
@@ -4283,7 +4284,8 @@ export const fr: Dict = {
       'merge.undoDays':
         'En jours : combien de temps après la fusion de deux fiches d’une œuvre on peut l’annuler, depuis l’éditeur de la fiche gardée. Les noms de la fiche fusionnée répondent avec la fiche gardée pour de bon dans tous les cas. 0 : aucune fusion ne peut être annulée. Deux semaines quand rien n’est réglé.',
       'sources.priority': 'Les sources, la plus fiable d’abord, séparées par des virgules. Elles se mettent en ordre sur la page Sources ; une œuvre prend un nouvel ordre à son prochain rafraîchissement.',
-      'updates.check': 'Une fois par jour, et une minute après le démarrage, ce serveur demande à GitHub sa dernière version, et le tableau de bord signale quand une plus récente est sortie. Ce qui part est une seule requête GET anonyme vers api.github.com, avec le nom et la version que porte chaque requête de ce serveur — rien sur cette instance ni sur ce qu’elle contient. Coupé tant qu’on ne l’active pas.',
+      'schedule.timeZone': 'Par son nom, Europe/Paris : les plages et les expressions des tâches, celles des règles d’import et la nuit où se font les copies AVIF suivent son heure. Tant qu’aucun n’est réglé, UTC. Les nuits où l’heure change, rien ne tourne deux fois et rien n’est perdu.',
+      'updates.check': 'Une fois par jour, ou quand sa tâche est programmée, et une minute après le démarrage, ce serveur demande à GitHub sa dernière version, et le tableau de bord signale quand une plus récente est sortie. Ce qui part est une seule requête GET anonyme vers api.github.com, avec le nom et la version que porte chaque requête de ce serveur — rien sur cette instance ni sur ce qu’elle contient. Coupé tant qu’on ne l’active pas.',
       'backup.schedule': 'Comptée depuis l’archive la plus récente, quelle qu’en soit l’origine ; coupé, des archives se font encore à la main et avant chaque restauration. Les archives sont sur Administration › Sauvegardes.',
       'backup.keep': 'Combien d’archives du calendrier sont gardées : au-delà, les plus anciennes sont retirées après chaque passage. Celles faites à la main ou avant une restauration restent jusqu’à ce qu’on les supprime ; celles d’avant une mise à jour sont comptées à part.',
       'backup.includeMedia': 'Chaque image et chaque musique stockée sur disque, à côté de la base, dans les archives du calendrier. Les médias gardés dans un bucket n’y sont jamais.',

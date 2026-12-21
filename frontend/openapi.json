@@ -8793,7 +8793,7 @@
         "tags": [
           "Server"
         ],
-        "summary": "Set when a periodic task runs: its own cadence kept to a window of the\nday, or the moments a cron expression names instead — in UTC. The sweep,\nthe two lists downloaded whole and the archive take one; the rest keep\ntheir own cadence.",
+        "summary": "Set when a periodic task runs: its own cadence kept to a window of the\nday, or the moments a cron expression names instead — by the clock of the\ntime zone `schedule.timeZone` names, UTC until it does. Every task that\nruns on a cadence takes one but the listing, which is at it every half\nminute, and the import rules, which have their own.",
         "operationId": "tasks_set_schedule",
         "parameters": [
           {
@@ -16552,6 +16552,7 @@
         ],
         "properties": {
           "id": {
+          "timeZone",
             "type": "string"
           },
           "name": {
@@ -16621,7 +16622,11 @@
           },
           "cron": {
             "type": "string",
-            "description": "When it runs: five cron fields, UTC."
+            "description": "When it runs: five cron fields, by the clock of `timeZone`."
+          },
+          "timeZone": {
+            "type": "string",
+            "description": "The time zone every schedule goes by, `Europe/Paris`: the setting\n`schedule.timeZone`, UTC until it is set."
           },
           "language": {
             "type": [
@@ -16747,7 +16752,7 @@
           },
           "cron": {
             "type": "string",
-            "description": "When it runs: five cron fields, UTC — `0 5 * * 1`, Monday at five."
+            "description": "When it runs: five cron fields, by the clock of the time zone the\nschedules go by — `0 5 * * 1`, Monday at five."
           },
           "language": {
             "type": [
@@ -22442,7 +22447,8 @@
         "type": "object",
         "description": "The next moments a schedule names.",
         "required": [
-          "next"
+          "next",
+          "timeZone"
         ],
         "properties": {
           "next": {
@@ -22458,6 +22464,10 @@
         "type": "string",
         "enum": [
           "server",
+          },
+          "timeZone": {
+            "type": "string",
+            "description": "The time zone its times are read in: the setting `schedule.timeZone`,\nUTC until it is set."
           "client",
           "peer"
         ]
@@ -24636,7 +24646,7 @@
       },
       "TaskSchedule": {
         "type": "object",
-        "description": "A schedule as it is set and shown: a window's two ends, or an expression,\nin UTC.",
+        "description": "A schedule as it is set and shown: a window's two ends, or an expression,\nby the clock of the time zone the schedules go by.",
         "required": [
           "kind"
         ],
@@ -24671,6 +24681,13 @@
               "null"
             ],
             "description": "Who set it, as the journal names them: read, never written."
+          },
+          "timeZone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The time zone its times are in, `Europe/Paris` — every schedule's, as\nthe setting `schedule.timeZone` names it: read, never written."
           },
           "updatedAt": {
             "type": [

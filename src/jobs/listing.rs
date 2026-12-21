@@ -23,6 +23,7 @@ use crate::{
     error::{AppError, AppResult},
     service::listing,
     state::AppState,
+    telemetry::trace::of_run,
 };
 
 /// The task's name, as the history files its runs, and what a pass is held
@@ -161,7 +162,7 @@ pub async fn now(state: &AppState, by: &str) -> AppResult<Option<String>> {
 
     let state = state.clone();
     let id = record.clone();
-    tokio::spawn(async move {
+    tokio::spawn(of_run(KIND, Some(id.as_str()), async move {
         let _held = held;
         let _shared = shared;
         let mut run = Open { record, listed: 0 };
@@ -184,6 +185,6 @@ pub async fn now(state: &AppState, by: &str) -> AppResult<Option<String>> {
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
-    });
+    }));
     Ok(Some(id))
 }

@@ -796,4 +796,7 @@ const SUGGESTIONS: Record<string, readonly string[]> = {
     'nl-NL', 'sv-SE', 'da-DK', 'nb-NO', 'fi-FI', 'pl-PL', 'cs-CZ', 'hu-HU', 'ru-RU', 'uk-UA',
     'tr-TR', 'el-GR', 'he-IL', 'ar-SA', 'hi-IN', 'ja-JP', 'ko-KR', 'zh-CN', 'zh-TW', 'th-TH',
   ],
+  // The names this browser knows: the server knows the same ones, and says so
+  // of one it does not.
+  'schedule.timeZone': ['UTC', ...Intl.supportedValuesOf('timeZone').filter((zone) => zone !== 'UTC')],
 }

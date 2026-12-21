@@ -13,6 +13,23 @@ may change what the API or the configuration means, and says so here.
   of their names: a character opens its page, or the best-known work it is in.
   The native API's `/search` answers with `characters`, the MCP server's
   `search` tool too.
+- **The schedules go by a time zone**: `schedule.timeZone`, `Europe/Paris`, on
+  the Settings page. Every window and cron expression, the import rules' too,
+  is read in it, through the changes of summer time; the interface shows the
+  hour it comes to where the reader is. UTC unless it is set, as before.
+- **Five more tasks take a schedule** on the Jobs page: the certificate's
+  renewal, the sweep of the media, the AVIF copies, the check for a new
+  version and TheTVDB's deleted ids. Left alone, each runs as it did.
+- **Each run of a background task is a trace** where traces are sent: named
+  after the task, with the run's id in the history, the calls it made to the
+  providers under it, and why it failed. The lines of the log written
+  meanwhile name the trace.
+
+### Changed
+
+- Somebody credited on no work any more is forgotten within the day, as a
+  character nobody plays was. A record made or put right by hand is kept, and
+  one a merge or a change still to be undone speaks of.
 
 ### Fixed
 

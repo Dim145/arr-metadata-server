@@ -673,6 +673,14 @@ pub const REGISTRY: &[Definition] = &[
     },
     // Webhooks were two settings here, an address and its events, until
     // they became destinations of their own: see `service::webhook`.
+    // ── Schedules ────────────────────────────────────────────────────────────
+    Definition {
+        // The clock every schedule goes by, the tasks' and the import rules':
+        // see `jobs::schedule`. UTC until it is set.
+        key: crate::jobs::schedule::TIME_ZONE,
+        kind: Kind::Text,
+        scopes: SERVER_ONLY,
+    },
     // ── Updates ──────────────────────────────────────────────────────────────
     Definition {
         // GitHub asked daily for the latest release; off until turned on.
@@ -797,6 +805,8 @@ pub fn validate(def: &Definition, value: &str) -> Result<(), String> {
                 // Read as Radarr is answered: a region misspelt would match
                 // no title, and say nothing of it.
                 crate::service::imdb::parse_regions(value).map(|_| ())
+            } else if def.key == crate::jobs::schedule::TIME_ZONE {
+                crate::jobs::schedule::Zone::named(value).map(|_| ())
             } else {
                 Ok(())
             }
@@ -893,6 +903,16 @@ mod tests {
         assert_eq!(def("updates.check").scopes, SERVER_ONLY);
         assert!(validate(def("updates.check"), "false").is_ok());
         assert!(validate(def("updates.check"), "daily").is_err());
+    }
+
+    #[test]
+    fn the_schedules_time_zone_is_one_the_server_knows() {
+        let zone = def("schedule.timeZone");
+        assert_eq!(zone.scopes, SERVER_ONLY);
+        assert!(validate(zone, "Europe/Paris").is_ok());
+        assert!(validate(zone, "UTC").is_ok());
+        assert!(validate(zone, "Paris").is_err());
+        assert!(validate(zone, " ").is_err());
     }
 
     #[test]

@@ -101,6 +101,10 @@ governor = "0.10.4"
 
 # ── Utilities ────────────────────────────────────────────────────────────────
 chrono = { version = "0.4.46", default-features = false, features = ["std", "clock", "serde"] }
+# When the clocks change, where a schedule goes by a time zone: rmcp and the
+# serde helpers bring it already. The tz database is bundled, as the image is
+# distroless and has none.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 uuid = { version = "1.29.3", features = ["v4", "v7", "serde"] }
 futures = "0.3.34"
 # IMDb publishes its datasets gzipped; already built for reqwest's own gzip.

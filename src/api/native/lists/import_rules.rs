@@ -27,7 +27,7 @@ use crate::{
     jobs::{
         import::{self, Line, Placement, Preview},
         rules::{self, Params, SourceKind},
-        schedule::Cron,
+        schedule::{self, Cron},
     },
     service,
     state::AppState,
@@ -78,8 +78,11 @@ pub struct ImportRule {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub list_name: Option<String>,
     pub list_mode: Placement,
-    /// When it runs: five cron fields, UTC.
+    /// When it runs: five cron fields, by the clock of `timeZone`.
     pub cron: String,
+    /// The time zone every schedule goes by, `Europe/Paris`: the setting
+    /// `schedule.timeZone`, UTC until it is set.
+    pub time_zone: String,
     /// A language the episode texts of each series are fetched in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
@@ -129,7 +132,8 @@ pub struct ImportRuleRequest {
     /// `add`: they join it. `replace`: it becomes them. `add` when absent.
     #[serde(default)]
     pub list_mode: Option<Placement>,
-    /// When it runs: five cron fields, UTC — `0 5 * * 1`, Monday at five.
+    /// When it runs: five cron fields, by the clock of the time zone the
+    /// schedules go by — `0 5 * * 1`, Monday at five.
     pub cron: String,
     /// A language the episode texts of each series are fetched in at once.
     #[serde(default)]
@@ -284,10 +288,11 @@ fn params_text(params: &Params) -> AppResult<String> {
 /// its latest run.
 async fn shown(state: &AppState, rule: Rule) -> AppResult<ImportRule> {
     let read = rules::read(&rule).ok();
+    let zone = schedule::zone(state);
     let next_at = read
         .as_ref()
         .filter(|_| rule.is_enabled)
-        .and_then(|read| rules::next_at(&rule, &read.cron))
+        .and_then(|read| rules::next_at(&rule, &read.cron, &zone))
         .map(crate::db::to_rfc3339);
     let params = read.map(|read| read.params).unwrap_or_default();
     let list_name = match rule.list_id.as_deref() {
@@ -316,6 +321,7 @@ async fn shown(state: &AppState, rule: Rule) -> AppResult<ImportRule> {
         name: rule.name,
         list_id: rule.list_id,
         cron: rule.cron,
+        time_zone: zone.name().to_string(),
         language: rule.language,
         enable_works: rule.enable_works,
         is_enabled: rule.is_enabled,

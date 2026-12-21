@@ -27,7 +27,7 @@ use std::{
 
 use anyhow::{Context as _, Result};
 use bytes::Bytes;
-use chrono::{DateTime, Timelike as _, Utc};
+use chrono::{DateTime, Utc};
 
 use crate::{
     db::repo::{
@@ -36,13 +36,17 @@ use crate::{
         job::{self, Outcome, Touched},
     },
     error::{AppError, AppResult},
-    jobs::cancel,
+    jobs::{
+        cancel,
+        schedule::{self, Clock, Cron, Zone},
+    },
     media::{
         Look,
         file::Made,
         variants::{self, Decoded, Format},
     },
     state::AppState,
+    telemetry::trace::of_run,
 };
 
 /// The tasks' names, as the history files their runs, and what each is
@@ -50,8 +54,9 @@ use crate::{
 pub const VARIANTS: &str = "media.variants";
 pub const AVIF: &str = "media.avif";
 
-/// The hour, UTC, the night's AVIF copies are made at.
-pub const NIGHT_HOUR: u32 = 3;
+/// The hour the night's AVIF copies are made at, by the schedules' clock,
+/// where nobody said otherwise.
+const NIGHT: &str = "0 3 * * *";
 /// How often the night comes round.
 pub const NIGHT_EVERY: Duration = Duration::from_secs(24 * 3600);
 
@@ -106,14 +111,14 @@ pub async fn prepare_now(state: &AppState, by: &str) -> AppResult<Option<String>
 
     let state = state.clone();
     let id = record.clone();
-    tokio::spawn(async move {
+    tokio::spawn(of_run(VARIANTS, Some(id.as_str()), async move {
         let _held = held;
         let _shared = shared;
         let flag = cancel::register(&record);
         let outcome = prepare_all(&state, &record, &flag).await;
         drawn_again(&state).await;
         close(&state, &record, outcome).await;
-    });
+    }));
     Ok(Some(id))
 }
 
@@ -393,14 +398,14 @@ pub async fn avif_now(state: &AppState, by: Option<&str>) -> AppResult<Option<St
 
     let state = state.clone();
     let id = record.clone();
-    tokio::spawn(async move {
+    tokio::spawn(of_run(AVIF, Some(id.as_str()), async move {
         let _held = held;
         let _shared = shared;
         let flag = cancel::register(&record);
         let outcome = avif_all(&state, &record, &flag).await;
         drawn_again(&state).await;
         close(&state, &record, outcome).await;
-    });
+    }));
     Ok(Some(id))
 }
 
@@ -546,44 +551,84 @@ async fn avif_one(
     ))
 }
 
-/// When the night next comes: the next [`NIGHT_HOUR`] o'clock, UTC.
-pub fn next_night(now: DateTime<Utc>) -> DateTime<Utc> {
-    let today = now
-        .with_hour(NIGHT_HOUR)
-        .and_then(|at| at.with_minute(0))
-        .and_then(|at| at.with_second(0))
-        .and_then(|at| at.with_nanosecond(0))
-        .unwrap_or(now);
-    if today > now {
-        today
+/// How often the schedule looks whether the night has come.
+const NIGHT_TICK: Duration = Duration::from_secs(60);
+
+/// What the night's own cadence says, `began` being when the copies were last
+/// begun, whoever asked for them.
+///
+/// Left to itself, three o'clock ([`NIGHT`]) and no other time: a night the
+/// server slept through is not made up for by day, when somebody may be
+/// watching — an hour's grace is all there is for a start a little late. With
+/// a schedule set, once a day, an hour short of one: a window opens on them
+/// each night at the same time, rather than a minute later every night until
+/// it has closed. An expression counts from the last ones made.
+fn night(began: Option<DateTime<Utc>>, scheduled: bool, now: DateTime<Utc>, zone: &Zone) -> Clock {
+    let natural = if scheduled {
+        began.map_or(now, |at| at + chrono::Duration::hours(23))
     } else {
-        today + chrono::Duration::days(1)
+        let since = began.map_or(now - NIGHT_GRACE, |at| at.max(now - NIGHT_GRACE));
+        NIGHT
+            .parse::<Cron>()
+            .ok()
+            .and_then(|night| night.next_after(since, zone))
+            .unwrap_or(now + chrono::Duration::days(1))
+    };
+    Clock {
+        natural,
+        last_done: began,
+        not_before: None,
     }
 }
 
-/// The night's schedule, for as long as the server runs: at
-/// [`NIGHT_HOUR`] each night, the leader makes the AVIF copies when
-/// `media.avif` is on. The switch is read at the hour, so turning it on
-/// takes effect the next night, and off at once.
+/// How late a night may be begun.
+const NIGHT_GRACE: chrono::Duration = chrono::Duration::hours(1);
+
+/// [`night`], from the history.
+pub async fn night_clock(state: &AppState, scheduled: bool) -> Result<Clock> {
+    let (last, _) = repo::job::latest(&state.db, AVIF).await?;
+    let began = last
+        .and_then(|run| run.started_at)
+        .as_deref()
+        .and_then(crate::db::parse_rfc3339);
+    Ok(night(began, scheduled, Utc::now(), &schedule::zone(state)))
+}
+
+async fn night_is_here(state: &AppState) -> bool {
+    let clock = async {
+        let scheduled = schedule::of(state, AVIF).await?.is_some();
+        night_clock(state, scheduled).await
+    };
+    match clock.await {
+        Ok(clock) => schedule::due(state, AVIF, clock).await,
+        Err(e) => {
+            tracing::warn!(error = %e, "could not tell whether the AVIF copies are due");
+            false
+        }
+    }
+}
+
+/// The night's schedule, for as long as the server runs: at three each night,
+/// or when its schedule says, the leader makes the AVIF copies when
+/// `media.avif` is on. The switch is read each time, so turning it on takes
+/// effect the next night, and off at once.
 pub async fn run_nights(state: AppState) {
     if !state.media.is_on() {
         return;
     }
     loop {
-        let now = Utc::now();
-        let wait = (next_night(now) - now)
-            .to_std()
-            .unwrap_or(Duration::from_secs(60));
-        tokio::time::sleep(wait).await;
-        if !state.flag("media.avif", false) || !state.coord.leads() || is_making_avif() {
+        tokio::time::sleep(NIGHT_TICK).await;
+        if !state.flag("media.avif", false)
+            || !state.coord.leads()
+            || is_making_avif()
+            || !night_is_here(&state).await
+        {
             continue;
         }
         match avif_now(&state, None).await {
             Ok(_) => {}
             Err(e) => tracing::info!(error = %e, "the night's AVIF copies were not made"),
         }
-        // Past the hour before looking for the next night.
-        tokio::time::sleep(Duration::from_secs(60)).await;
     }
 }
 
@@ -1063,24 +1108,71 @@ mod tests {
     }
 
     #[test]
-    fn the_night_comes_at_three_utc_and_never_twice_at_once() {
+    fn the_night_comes_at_three_and_never_twice_at_once() {
         let at = |text: &str| {
             DateTime::parse_from_rfc3339(text)
                 .unwrap()
                 .with_timezone(&Utc)
         };
+        let utc = Zone::utc();
+        let natural = |began: Option<&str>, scheduled, now: &str| {
+            night(began.map(at), scheduled, at(now), &utc).natural
+        };
         assert_eq!(
-            next_night(at("2026-10-24T01:30:00Z")),
+            natural(None, false, "2026-10-24T01:30:00Z"),
+            at("2026-10-24T03:00:00Z")
+        );
+        // At the hour, and up to an hour late: tonight's, once.
+        assert_eq!(
+            natural(None, false, "2026-10-24T03:00:20Z"),
             at("2026-10-24T03:00:00Z")
         );
         assert_eq!(
-            next_night(at("2026-10-24T03:00:00Z")),
-            at("2026-10-25T03:00:00Z"),
-            "at the hour itself, the next one"
+            natural(Some("2026-10-24T03:00:20Z"), false, "2026-10-24T03:01:20Z"),
+            at("2026-10-25T03:00:00Z")
+        );
+        // Turned on by day, or back after a night away: the next night.
+        for began in [None, Some("2026-10-20T03:00:20Z")] {
+            assert_eq!(
+                natural(began, false, "2026-10-24T10:10:00Z"),
+                at("2026-10-25T03:00:00Z")
+            );
+        }
+        // Three o'clock by the clock of the zone.
+        assert_eq!(
+            night(
+                None,
+                false,
+                at("2026-12-21T12:00:00Z"),
+                &Zone::named("Europe/Paris").unwrap()
+            )
+            .natural,
+            at("2026-12-22T02:00:00Z")
+        );
+
+        // In a window of its own, as it opens, every night — not a minute
+        // later each time.
+        let window = schedule::Setting {
+            kind: schedule::Kind::Window,
+            from: Some("22:00".into()),
+            to: Some("02:00".into()),
+            cron: None,
+            time_zone: None,
+            updated_by: None,
+            updated_at: None,
+        };
+        let read = (window.clone(), window.read().unwrap());
+        let next = |began: Option<&str>, now: &str| {
+            let clock = night(began.map(at), true, at(now), &utc);
+            schedule::next_of(Some(&read), clock, at(now), &utc)
+        };
+        assert_eq!(
+            next(None, "2026-10-24T12:00:00Z"),
+            Some(at("2026-10-24T22:00:00Z"))
         );
         assert_eq!(
-            next_night(at("2026-10-24T22:10:00Z")),
-            at("2026-10-25T03:00:00Z")
+            next(Some("2026-10-24T22:00:40Z"), "2026-10-24T22:30:00Z"),
+            Some(at("2026-10-25T22:00:00Z"))
         );
     }
 

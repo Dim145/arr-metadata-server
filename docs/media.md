@@ -194,7 +194,8 @@ is done, so the next run takes up where the last one stopped.
 
 AVIF is a third lighter than WebP, and seconds to make. With **AVIF copies
 at night** on (the setting `media.avif`, off until it is set), the task
-`media.avif` makes, each night at 03:00 UTC, an AVIF copy of every poster
+`media.avif` makes, each night at three — or when [its schedule](interface.md#when-it-runs)
+says — an AVIF copy of every poster
 at 480 and 960 pixels and of every background at 1280 and 1920, one after
 another on one core; it can also be run by hand, and stopped. A page offers
 the AVIF copies, through a `<picture>`, only where they exist and reach as

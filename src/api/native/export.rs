@@ -30,6 +30,7 @@ use crate::{
     export::{artwork, kometa, nfo},
     service,
     state::AppState,
+    telemetry::trace::of_run,
 };
 
 /// The tag every route here is filed under in the documentation.
@@ -487,7 +488,7 @@ async fn start_export_of(
     let identity = identity.clone();
     let ip = *ip;
 
-    tokio::spawn(async move {
+    tokio::spawn(of_run(KIND, job_id.as_deref(), async move {
         let _exporting = exporting;
         let outcome = write_everything(&state, &root, subset.as_ref()).await;
 
@@ -537,7 +538,7 @@ async fn start_export_of(
             }
             Err(e) => tracing::error!(error = format_args!("{e:#}"), "the .nfo export failed"),
         }
-    });
+    }));
 
     Ok((shown, job_id))
 }

@@ -27,6 +27,7 @@ use crate::{
     domain::{MediaItem, MediaKind},
     service::series,
     state::AppState,
+    telemetry::trace::of_run,
 };
 
 /// Refetch one entry from its provider.
@@ -234,17 +235,21 @@ pub async fn sweep_now(state: &AppState, by: &str) -> crate::error::AppResult<Op
 
     let state = state.clone();
     let id = record.clone();
-    tokio::spawn(async move {
-        let _held = held;
-        let _shared = shared;
-        let recorder = Recorder::for_run(record.as_deref());
-        close(
-            &state,
-            record,
-            sweep(&state, batch(&state), &recorder).await,
-        )
-        .await;
-    });
+    tokio::spawn(of_run(
+        job::kinds::REFRESH_SWEEP,
+        id.as_deref(),
+        async move {
+            let _held = held;
+            let _shared = shared;
+            let recorder = Recorder::for_run(record.as_deref());
+            close(
+                &state,
+                record,
+                sweep(&state, batch(&state), &recorder).await,
+            )
+            .await;
+        },
+    ));
 
     Ok(id)
 }
@@ -268,20 +273,24 @@ pub async fn refresh_everything(
 
     let state = state.clone();
     let id = record.clone();
-    tokio::spawn(async move {
-        let _held = held;
-        let _shared = shared;
-        let flag = super::cancel::register(&record);
-        match everything(&state, total, &record, &flag).await {
-            Ok(Pass::Done(summary)) => close(&state, Some(record), Ok(summary)).await,
-            Ok(Pass::Stopped(summary)) => {
-                if let Err(e) = job::stop(&state.db, &record, &summary).await {
-                    tracing::warn!(error = %e, "could not close the stopped run");
+    tokio::spawn(of_run(
+        job::kinds::REFRESH_ALL,
+        Some(id.as_str()),
+        async move {
+            let _held = held;
+            let _shared = shared;
+            let flag = super::cancel::register(&record);
+            match everything(&state, total, &record, &flag).await {
+                Ok(Pass::Done(summary)) => close(&state, Some(record), Ok(summary)).await,
+                Ok(Pass::Stopped(summary)) => {
+                    if let Err(e) = job::stop(&state.db, &record, &summary).await {
+                        tracing::warn!(error = %e, "could not close the stopped run");
+                    }
                 }
+                Err(e) => close(&state, Some(record), Err(e)).await,
             }
-            Err(e) => close(&state, Some(record), Err(e)).await,
-        }
-    });
+        },
+    ));
 
     Ok(Some(id))
 }
@@ -451,7 +460,7 @@ pub async fn run(state: AppState) {
         prune_relay_documents(&state).await;
         prune_jobs(&state).await;
         prune_callers(&state).await;
-        prune_characters(&state).await;
+        prune_nobodys(&state).await;
     }
 }
 
@@ -510,23 +519,26 @@ async fn run_sweep(state: &AppState, batch: i64) {
         }
     };
 
-    let recorder = Recorder::for_run(record.as_deref());
-    let outcome = sweep(state, batch, &recorder).await;
+    of_run(job::kinds::REFRESH_SWEEP, record.as_deref(), async {
+        let recorder = Recorder::for_run(record.as_deref());
+        let outcome = sweep(state, batch, &recorder).await;
 
-    let Some(record) = record else { return };
+        let Some(record) = &record else { return };
 
-    let closed = match &outcome {
-        Ok(summary) => job::finish(&state.db, &record, Some(summary), None).await,
-        Err(e) => job::finish(&state.db, &record, None, Some(&e.to_string())).await,
-    };
+        let closed = match &outcome {
+            Ok(summary) => job::finish(&state.db, record, Some(summary), None).await,
+            Err(e) => job::finish(&state.db, record, None, Some(&e.to_string())).await,
+        };
 
-    if let Err(e) = closed {
-        tracing::warn!(error = %e, "could not close the job run");
-    }
+        if let Err(e) = closed {
+            tracing::warn!(error = %e, "could not close the job run");
+        }
 
-    if let Err(e) = outcome {
-        tracing::error!(error = ?e, "refresh sweep failed");
-    }
+        if let Err(e) = outcome {
+            tracing::error!(error = ?e, "refresh sweep failed");
+        }
+    })
+    .await;
 }
 
 /// Refresh what is due, returning a one-line summary of what happened; each
@@ -868,22 +880,24 @@ async fn prune_jobs(state: &AppState) {
     }
 }
 
-/// How often the characters no work lists any more are looked for.
-const PRUNE_CHARACTERS_EVERY: Duration = Duration::from_secs(3600);
+/// How often the characters no work lists any more, and the people nobody is
+/// credited as, are looked for.
+const PRUNE_NOBODYS_EVERY: Duration = Duration::from_secs(3600);
 
 /// When they were last looked for, in this process.
-static CHARACTERS_PRUNED: std::sync::LazyLock<parking_lot::Mutex<Option<std::time::Instant>>> =
+static NOBODYS_PRUNED: std::sync::LazyLock<parking_lot::Mutex<Option<std::time::Instant>>> =
     std::sync::LazyLock::new(Default::default);
 
-/// Forget the characters no work lists any more, once an hour: a refresh
-/// whose source dropped one leaves its row, which kept its picture named —
-/// fetched and held by the media store — for nothing. One a merge that can
-/// still be undone names stays, for the undo to put back
-/// (`repo::character::prune`).
-async fn prune_characters(state: &AppState) {
+/// Forget the characters no work lists any more, and the people no credit
+/// names, once an hour: a refresh whose source dropped one leaves its row,
+/// which kept its picture named — fetched and held by the media store — for
+/// nothing. One a merge that can still be undone names stays, for the undo to
+/// put back, and so does everybody entered, put right or merged by hand
+/// (`repo::character::prune`, `repo::person::prune`).
+async fn prune_nobodys(state: &AppState) {
     {
-        let mut last = CHARACTERS_PRUNED.lock();
-        if last.is_some_and(|at| at.elapsed() < PRUNE_CHARACTERS_EVERY) {
+        let mut last = NOBODYS_PRUNED.lock();
+        if last.is_some_and(|at| at.elapsed() < PRUNE_NOBODYS_EVERY) {
             return;
         }
         *last = Some(std::time::Instant::now());
@@ -900,6 +914,12 @@ async fn prune_characters(state: &AppState) {
         Ok(0) => {}
         Ok(removed) => tracing::info!(removed, "forgot the characters no work lists"),
         Err(e) => tracing::warn!(error = %e, "could not forget the characters no work lists"),
+    }
+    let Some(written) = days_ago(1) else { return };
+    match repo::person::prune(&state.db, &written, since.as_deref()).await {
+        Ok(0) => {}
+        Ok(removed) => tracing::info!(removed, "forgot the people nobody is credited as"),
+        Err(e) => tracing::warn!(error = %e, "could not forget the people nobody is credited as"),
     }
 }
 

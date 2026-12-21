@@ -1909,7 +1909,7 @@ export const en = {
         'Each picture copied at the widths a page draws it, as it is stored or as a page first asks: a card’s copy weighs a tenth of the picture. Off, the pages are given the pictures themselves, whole.',
       avif: 'AVIF copies at night',
       avifHint:
-        'An AVIF copy of every poster and background, made each night at 03:00 UTC and given to the pages wherever it exists: a third lighter than a WebP copy of the same width, and a second or two of a processor each to make.',
+        'An AVIF copy of every poster and background, made each night — at three, unless its task is given another time — and given to the pages wherever it exists: a third lighter than a WebP copy of the same width, and a second or two of a processor each to make.',
       turnOff: {
         title: (format: string) => `Turn off the ${format} copies`,
         webp: (n: number, count: string, size: string) =>
@@ -2804,7 +2804,7 @@ export const en = {
 
     rules: {
       title: 'Import rules',
-      lead: 'What comes into the catalogue on its own: TMDB’s most popular works of a recent stretch, or a list another server publishes, followed — into a selection, in place of its works or beside them. Each runs at the moments its expression names, in UTC.',
+      lead: 'What comes into the catalogue on its own: TMDB’s most popular works of a recent stretch, or a list another server publishes, followed — into a selection, in place of its works or beside them. Each runs at the moments its expression names, by the clock of the time zone the settings name.',
       add: 'New rule',
       create: 'A new import rule',
       edit: (name: string) => `Change “${name}”`,
@@ -3715,8 +3715,8 @@ export const en = {
         own: 'Its own cadence',
         kindWindow: 'Within a window',
         kindCron: 'At set moments',
-        window: (from: string, to: string) => `${from}–${to} UTC`,
-        cron: (expression: string) => `${expression} UTC`,
+        window: (from: string, to: string, zone: string) => `${from}–${to} ${zone}`,
+        cron: (expression: string, zone: string) => `${expression} ${zone}`,
         edit: 'When it runs',
         editOf: (name: string) => `When “${name}” runs`,
         ownLead: (cadence: string) => (cadence ? `It runs as it always has: ${cadence.toLowerCase()}.` : 'It runs as it always has.'),
@@ -3726,11 +3726,11 @@ export const en = {
           'It runs at each moment the expression names, instead of its own cadence. A moment missed while the server was down is made up once it is back.',
         from: 'From',
         to: 'To',
-        inUtc: 'In UTC, as the server keeps time.',
+        clock: (zone: string) => (zone === 'UTC' ? 'In UTC, until a time zone is set in the settings, under “Everything else”.' : `By the clock of ${zone}, the time zone the settings name.`),
         whereYouAre: (from: string, to: string) => `Today, that is ${from} to ${to} where you are.`,
         expression: 'Cron expression',
         expressionHint:
-          'Five fields, in UTC: minute, hour, day of the month, month, day of the week. 0 4 * * 0 is Sundays at four.',
+          'Five fields: minute, hour, day of the month, month, day of the week. 0 4 * * 0 is Sundays at four.',
         presets: 'Common ones',
         preset: {
           nightly: 'Every night at 03:00',
@@ -4222,6 +4222,7 @@ export const en = {
       'sources.priority': 'Order of the sources',
       'updates.check': 'Check for a newer version',
       'backup.schedule': 'Back up the database',
+      'schedule.timeZone': 'Time zone of the schedules',
       'backup.keep': 'Archives of the schedule kept',
       'backup.includeMedia': 'Media kept on disk in the archives',
       'backup.keepUpgrades': 'Archives made before an upgrade kept',
@@ -4289,7 +4290,8 @@ export const en = {
       'merge.undoDays':
         'In days: how long after two records of a work are merged the merge can be undone, from the survivor’s editor. The names the merged record went by answer with the survivor for good either way. 0: no merge can be undone. Two weeks when unset.',
       'sources.priority': 'The providers, most trusted first, separated by commas. Put in order on the Sources page; a work takes a new order at its next refresh.',
-      'updates.check': 'Once a day, and a minute after the start, this server asks GitHub for its latest release, and the dashboard says when a newer one is out. What is sent is one anonymous GET to api.github.com, with the name and version every request of this server carries — nothing about this instance or what it holds. Off until turned on.',
+      'schedule.timeZone': 'By its name, Europe/Paris: the tasks’ windows and expressions, the import rules’ and the night the AVIF copies are made on go by its clock. Until one is set, UTC. On the nights the clocks change, nothing runs twice and nothing is lost.',
+      'updates.check': 'Once a day, or when its task is scheduled for, and a minute after the start, this server asks GitHub for its latest release, and the dashboard says when a newer one is out. What is sent is one anonymous GET to api.github.com, with the name and version every request of this server carries — nothing about this instance or what it holds. Off until turned on.',
       'backup.schedule': 'Counted from the newest archive, whoever made it; off, archives are still made by hand and before every restore. The archives are on Administration › Backups.',
       'backup.keep': 'How many of the schedule’s own archives are kept: past these, the oldest are taken away after each run. Those made by hand or before a restore stay until deleted; those made before an upgrade are counted apart.',
       'backup.includeMedia': 'Each picture and theme kept on disk, beside the database, in the schedule’s archives. Media kept in a bucket never are.',

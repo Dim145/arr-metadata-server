@@ -1707,6 +1707,65 @@ pub async fn merge(db: &Db, from: &str, into: &str) -> Result<Result<Vec<String>
     Ok(Ok(works))
 }
 
+/// Forget the people nobody is credited as any more — what a refresh leaves
+/// behind when a source drops a credit, what a work deleted leaves — and so
+/// their portraits, at the media store's next sweep, which nothing names
+/// then. One who comes back in a credit is filed anew, under the TMDB id they
+/// had.
+///
+/// Nothing somebody did by hand goes: a record entered or put right, one
+/// others were merged into, or the pointer a merge left. Nor does one a
+/// character's list still names, one the record of a merge of two works made
+/// since `undo_since` names — for that merge's undo to put back; `None` where
+/// no merge is undone — or one written since `written_since`, whose credits
+/// may be on their way. How many went.
+pub async fn prune(db: &Db, written_since: &str, undo_since: Option<&str>) -> Result<u64> {
+    let mut nobodys = String::from(
+        "SELECT p.id FROM person p
+          WHERE p.is_manual = 0 AND p.merged_into IS NULL AND p.updated_at < ?
+            AND NOT EXISTS (SELECT 1 FROM media_credit c WHERE c.person_id = p.id)
+            AND NOT EXISTS (SELECT 1 FROM media_character l WHERE l.person_id = p.id)
+            AND NOT EXISTS (SELECT 1 FROM person m WHERE m.merged_into = p.id)",
+    );
+    if undo_since.is_some() {
+        nobodys.push_str(
+            "
+            AND NOT EXISTS (SELECT 1 FROM media_item t
+                             WHERE t.merged_into IS NOT NULL AND t.merged_at >= ?
+                               AND t.merge_record LIKE '%' || p.id || '%')",
+        );
+    }
+    // Asked first, as the characters are: most passes find nobody.
+    let mut any = sqlx::query(db.sql(&format!("{nobodys} LIMIT 1"))).bind(written_since);
+    if let Some(since) = undo_since {
+        any = any.bind(since);
+    }
+    if any.fetch_optional(db.pool()).await?.is_none() {
+        return Ok(0);
+    }
+    // With what the search kept of them, where it was not told already.
+    let mut tx = db.begin_write().await?;
+    let mut gone = 0;
+    for sql in [
+        format!("DELETE FROM search_doc WHERE kind = 'person' AND ref_id IN ({nobodys})"),
+        format!("DELETE FROM person WHERE id IN ({nobodys})"),
+    ] {
+        let mut delete = sqlx::query(db.sql(&sql)).bind(written_since);
+        if let Some(since) = undo_since {
+            delete = delete.bind(since);
+        }
+        gone = delete
+            .execute(&mut *tx)
+            .await
+            .context("failed to forget the people nobody is credited as")?
+            .rows_affected();
+    }
+    tx.commit()
+        .await
+        .context("failed to forget the people nobody is credited as")?;
+    Ok(gone)
+}
+
 /// Move these credits to a record of their own, made by hand under `name` —
 /// the person's own when none is given: how a homonym is told apart from
 /// the person it was taken for. The new record's id and the works whose

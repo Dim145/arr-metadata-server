@@ -25,6 +25,7 @@ use crate::{
     error::{AppError, AppResult},
     jobs::cancel,
     state::AppState,
+    telemetry::trace::of_run,
 };
 
 use super::{file, store::Store};
@@ -40,6 +41,10 @@ const LOOK_EVERY: Duration = Duration::from_secs(30);
 const MAX_ATTEMPTS: i32 = 5;
 /// The sweep's own schedule.
 pub const SWEEP_EVERY: Duration = Duration::from_secs(24 * 3600);
+/// How often the schedule looks whether one is due.
+const SWEEP_TICK: Duration = Duration::from_secs(60);
+/// When this server started looking after the media, as near as matters.
+static STARTED: LazyLock<chrono::DateTime<chrono::Utc>> = LazyLock::new(chrono::Utc::now);
 /// A file the store lists that no row names is left this long: it may be
 /// one just put there whose row is about to be written.
 const ORPHAN_GRACE: chrono::Duration = chrono::Duration::hours(1);
@@ -579,13 +584,17 @@ pub async fn store_all(state: &AppState, by: &str) -> AppResult<Option<String>> 
 
     let state = state.clone();
     let id = record.clone();
-    tokio::spawn(async move {
-        let _held = held;
-        let _shared = shared;
-        let flag = cancel::register(&record);
-        let outcome = everything(&state, &record, &flag).await;
-        close(&state, &record, outcome).await;
-    });
+    tokio::spawn(of_run(
+        job::kinds::MEDIA_STORE,
+        Some(id.as_str()),
+        async move {
+            let _held = held;
+            let _shared = shared;
+            let flag = cancel::register(&record);
+            let outcome = everything(&state, &record, &flag).await;
+            close(&state, &record, outcome).await;
+        },
+    ));
 
     Ok(Some(id))
 }
@@ -694,12 +703,16 @@ pub async fn sweep_now(state: &AppState, by: &str) -> AppResult<Option<String>> 
 
     let state = state.clone();
     let id = record.clone();
-    tokio::spawn(async move {
-        let _held = held;
-        let _shared = shared;
-        let outcome = sweep(&state).await.map(Pass::Done);
-        close(&state, &record, outcome).await;
-    });
+    tokio::spawn(of_run(
+        job::kinds::MEDIA_SWEEP,
+        Some(id.as_str()),
+        async move {
+            let _held = held;
+            let _shared = shared;
+            let outcome = sweep(&state).await.map(Pass::Done);
+            close(&state, &record, outcome).await;
+        },
+    ));
 
     Ok(Some(id))
 }
@@ -717,10 +730,9 @@ pub async fn run_sweeps(state: AppState) {
 /// start, so a server that runs a day at a time still sweeps. The leader's
 /// to run; the others look again in an hour.
 async fn sweeps(state: AppState) {
-    tokio::time::sleep(Duration::from_secs(3600)).await;
     loop {
-        if !state.coord.leads() {
-            tokio::time::sleep(Duration::from_secs(3600)).await;
+        tokio::time::sleep(SWEEP_TICK).await;
+        if !state.coord.leads() || is_sweeping() || !sweep_due(&state).await {
             continue;
         }
         if let Ok(held) = SWEEPING.clone().try_lock_owned()
@@ -730,19 +742,47 @@ async fn sweeps(state: AppState) {
                 .await
                 .inspect_err(|e| tracing::warn!(error = %e, "could not open the sweep's run"))
                 .ok();
-            let outcome = sweep(&state).await.map(Pass::Done);
-            match record {
-                Some(record) => close(&state, &record, outcome).await,
-                None => {
-                    if let Err(e) = outcome {
-                        tracing::warn!(error = format_args!("{e:#}"), "the media sweep failed");
+            of_run(job::kinds::MEDIA_SWEEP, record.as_deref(), async {
+                let outcome = sweep(&state).await.map(Pass::Done);
+                match &record {
+                    Some(record) => close(&state, record, outcome).await,
+                    None => {
+                        if let Err(e) = outcome {
+                            tracing::warn!(error = format_args!("{e:#}"), "the media sweep failed");
+                        }
                     }
                 }
-            }
+            })
+            .await;
             drop(shared);
             drop(held);
         }
-        tokio::time::sleep(SWEEP_EVERY).await;
+    }
+}
+
+/// What the sweep's own cadence says: a day after the last one began, whoever
+/// asked for it, and not in the hour the server starts in.
+pub async fn sweep_clock(state: &AppState) -> Result<crate::jobs::schedule::Clock> {
+    let (last, _) = job::latest(&state.db, job::kinds::MEDIA_SWEEP).await?;
+    let began = last
+        .and_then(|run| run.started_at)
+        .as_deref()
+        .and_then(crate::db::parse_rfc3339);
+    let day = chrono::Duration::from_std(SWEEP_EVERY).unwrap_or(chrono::Duration::days(1));
+    Ok(crate::jobs::schedule::Clock {
+        natural: began.map_or_else(chrono::Utc::now, |at| at + day),
+        last_done: began,
+        not_before: Some(*STARTED + chrono::Duration::hours(1)),
+    })
+}
+
+async fn sweep_due(state: &AppState) -> bool {
+    match sweep_clock(state).await {
+        Ok(clock) => crate::jobs::schedule::due(state, job::kinds::MEDIA_SWEEP, clock).await,
+        Err(e) => {
+            tracing::warn!(error = %e, "could not tell whether a media sweep is due");
+            false
+        }
     }
 }
 

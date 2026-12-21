@@ -195,8 +195,8 @@ on a schedule, and into a selection. A rule names its source:
 The works go into a hand-made selection **in place of its works**, in the source's order — a
 selection that always holds this quarter's most popular — or **beside them**, up to the five
 hundred a selection holds; or into the catalogue alone. A rule runs at the moments its cron
-expression names, in UTC — *Mondays at 05:00* is `0 5 * * 1`; see
-[When it runs](interface.md#when-it-runs) for the expressions — and at once with *Run now*; one
+expression names — *Mondays at 05:00* is `0 5 * * 1`; see
+[When it runs](interface.md#when-it-runs) for the expressions, and the time zone they go by — and at once with *Run now*; one
 switched off waits. *See what it would bring in now* sets the source's works beside the
 catalogue before the rule is kept. Each run is a run of the task `import.rules` on the Jobs
 page, naming the rule, and imports as a batch does: what is held is passed over, what is not is

@@ -342,12 +342,14 @@ struct Follow {
 }
 
 /// What changes whenever the board may have: the runs in progress and what
-/// they last said, the newest run, the schedules. Nothing when it could not
+/// they last said, the newest run, the schedules and the clock they go by.
+/// Nothing when it could not
 /// be read, which reads the whole board instead.
 async fn pulse(state: &AppState) -> Option<String> {
     let runs = repo::job::pulse(&state.db).await.ok()?;
     let schedules = repo::task_schedule::changed_at(&state.db).await.ok()?;
-    Some(format!("{runs}#{schedules}"))
+    let zone = schedule::zone(state);
+    Some(format!("{runs}#{schedules}#{}", zone.name()))
 }
 
 /// The tasks, followed: an event `tasks` carrying the whole board — every
@@ -440,9 +442,10 @@ async fn stream(
 // ─── when the periodic ones run ──────────────────────────────────────────────
 
 /// Set when a periodic task runs: its own cadence kept to a window of the
-/// day, or the moments a cron expression names instead — in UTC. The sweep,
-/// the two lists downloaded whole and the archive take one; the rest keep
-/// their own cadence.
+/// day, or the moments a cron expression names instead — by the clock of the
+/// time zone `schedule.timeZone` names, UTC until it does. Every task that
+/// runs on a cadence takes one but the listing, which is at it every half
+/// minute, and the import rules, which have their own.
 #[utoipa::path(
     put, path = "/tasks/{id}/schedule", tag = TAG,
     operation_id = "tasks_set_schedule",
@@ -479,9 +482,10 @@ async fn set_schedule(
     )
     .await?;
 
+    let zone = schedule::zone(&state);
     let said = match (&setting.from, &setting.to, &setting.cron) {
-        (Some(from), Some(to), _) => format!("from {from} to {to} UTC"),
-        (_, _, Some(cron)) => format!("cron {cron}"),
+        (Some(from), Some(to), _) => format!("from {from} to {to} {}", zone.name()),
+        (_, _, Some(cron)) => format!("cron {cron} {}", zone.name()),
         _ => String::new(),
     };
     audit::record(
@@ -553,6 +557,9 @@ pub struct ScheduleMoments {
     /// The next few, from now: a window's next openings — now, when it is
     /// open — or an expression's next moments.
     pub next: Vec<String>,
+    /// The time zone its times are read in: the setting `schedule.timeZone`,
+    /// UTC until it is set.
+    pub time_zone: String,
 }
 
 /// What a schedule being written comes to: its next moments, or why it is
@@ -568,17 +575,20 @@ pub struct ScheduleMoments {
     ),
 )]
 async fn preview_schedule(
+    State(state): State<AppState>,
     Extension(identity): Extension<Identity>,
     Json(setting): Json<Setting>,
 ) -> AppResult<Json<ScheduleMoments>> {
     // The rules' page asks it too, which an editor may open.
     identity.require_write()?;
     let read = setting.read().map_err(AppError::BadRequest)?;
+    let zone = schedule::zone(&state);
     Ok(Json(ScheduleMoments {
-        next: schedule::upcoming(&read, chrono::Utc::now(), 3)
+        next: schedule::upcoming(&read, chrono::Utc::now(), 3, &zone)
             .into_iter()
             .map(crate::db::to_rfc3339)
             .collect(),
+        time_zone: zone.name().to_string(),
     }))
 }
 
@@ -596,6 +606,7 @@ mod tests {
             from: Some(from.into()),
             to: Some(to.into()),
             cron: None,
+            time_zone: None,
             updated_by: None,
             updated_at: None,
         }
@@ -607,6 +618,7 @@ mod tests {
             from: None,
             to: None,
             cron: Some(expression.into()),
+            time_zone: None,
             updated_by: None,
             updated_at: None,
         }
@@ -656,10 +668,12 @@ mod tests {
             set(&state, "refresh.sweep", window("03:00", "03:00")).await,
             Err(AppError::BadRequest(_))
         ));
-        assert!(matches!(
-            set(&state, "tls.renew", cron("0 4 * * 0")).await,
-            Err(AppError::BadRequest(_))
-        ));
+        for keeps in ["listing.relist", "import.rules", "refresh.all"] {
+            assert!(matches!(
+                set(&state, keeps, cron("0 4 * * 0")).await,
+                Err(AppError::BadRequest(_))
+            ));
+        }
         assert!(matches!(
             set(&state, "nothing", cron("0 4 * * 0")).await,
             Err(AppError::NotFound)
@@ -696,20 +710,84 @@ mod tests {
         assert!(task.schedule.is_none());
 
         // A schedule being written, previewed.
-        let Json(moments) = preview_schedule(Extension(Identity::Anonymous), Json(cron("@weekly")))
-            .await
-            .expect("previewed");
+        let Json(moments) = preview_schedule(
+            State(state.clone()),
+            Extension(Identity::Anonymous),
+            Json(cron("@weekly")),
+        )
+        .await
+        .expect("previewed");
         assert_eq!(moments.next.len(), 3);
+        assert_eq!(moments.time_zone, "UTC");
         assert!(matches!(
-            preview_schedule(Extension(Identity::Anonymous), Json(cron("nonsense"))).await,
+            preview_schedule(
+                State(state.clone()),
+                Extension(Identity::Anonymous),
+                Json(cron("nonsense"))
+            )
+            .await,
             Err(AppError::BadRequest(_))
         ));
         // Not for a visitor.
         assert!(
-            preview_schedule(Extension(Identity::Visitor), Json(cron("@weekly")))
-                .await
-                .is_err()
+            preview_schedule(
+                State(state.clone()),
+                Extension(Identity::Visitor),
+                Json(cron("@weekly"))
+            )
+            .await
+            .is_err()
         );
+    }
+
+    /// The schedules go by the clock of the time zone the setting names: the
+    /// next moments, what a task says of its own, and what the journal keeps.
+    #[tokio::test]
+    async fn a_schedule_goes_by_the_time_zone_that_is_set() {
+        let state = server().await;
+        state
+            .settings
+            .set(
+                crate::settings::registry::Scope::Server,
+                "",
+                schedule::TIME_ZONE,
+                "Asia/Kolkata",
+                None,
+            )
+            .await
+            .expect("set");
+
+        let Json(moments) = preview_schedule(
+            State(state.clone()),
+            Extension(Identity::Anonymous),
+            Json(cron("0 4 * * *")),
+        )
+        .await
+        .expect("previewed");
+        assert_eq!(moments.time_zone, "Asia/Kolkata");
+        // Four in the morning, five hours and a half ahead of UTC.
+        assert!(
+            moments.next.iter().all(|at| at.contains("T22:30:00")),
+            "{:?}",
+            moments.next
+        );
+
+        // The tasks that kept their own clocks take one as well.
+        for task in [
+            "tls.renew",
+            "media.sweep",
+            "media.avif",
+            "update.check",
+            "tvdb.deleted",
+        ] {
+            let kept = set(&state, task, cron("0 4 * * *")).await.expect(task);
+            assert!(kept.schedulable, "{task}");
+            assert_eq!(
+                kept.schedule.and_then(|s| s.time_zone).as_deref(),
+                Some("Asia/Kolkata"),
+                "{task}"
+            );
+        }
     }
 
     /// The next event of a stream, whole.

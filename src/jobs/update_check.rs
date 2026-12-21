@@ -31,7 +31,9 @@ use crate::{
         repo::{job, keystore},
     },
     error::{AppError, AppResult},
+    jobs::schedule::Clock,
     state::AppState,
+    telemetry::trace::of_run,
 };
 
 /// The task's name, as the history files its runs.
@@ -81,8 +83,14 @@ pub struct Release {
 /// what was out is still out.
 static NEWER: Mutex<Option<Release>> = Mutex::new(None);
 
-/// When the schedule checks next, as near as can be said.
+/// When the check's own cadence makes it next, as near as can be said.
 static NEXT: Mutex<Option<DateTime<Utc>>> = Mutex::new(None);
+
+/// When this instance last checked, whatever came of it.
+static LAST: Mutex<Option<DateTime<Utc>>> = Mutex::new(None);
+
+/// Not before this: a minute after the start, or after it was turned on.
+static NOT_BEFORE: Mutex<Option<DateTime<Utc>>> = Mutex::new(None);
 
 /// One check at a time: the schedule's, or one somebody asked for.
 static CHECKING: LazyLock<Arc<tokio::sync::Mutex<()>>> =
@@ -107,9 +115,22 @@ pub fn newer(state: &AppState) -> Option<Release> {
     kept(&NEWER).clone()
 }
 
-/// When the schedule checks next.
-pub fn next_at() -> Option<DateTime<Utc>> {
-    *kept(&NEXT)
+/// What the check's own cadence says, on this instance: what it finds is kept
+/// in memory, so each instance checks for itself, and again once it starts. A
+/// schedule set for the task goes by this too.
+pub fn clock() -> Clock {
+    Clock {
+        natural: kept(&NEXT).unwrap_or_else(Utc::now),
+        last_done: *kept(&LAST),
+        not_before: *kept(&NOT_BEFORE),
+    }
+}
+
+/// A minute from now, and not sooner whatever a schedule says.
+fn in_a_minute() {
+    let at = Utc::now() + delta(FIRST_AFTER);
+    *kept(&NEXT) = Some(at);
+    *kept(&NOT_BEFORE) = Some(at);
 }
 
 /// Whether a check is under way, on this instance.
@@ -117,12 +138,12 @@ pub fn is_checking() -> bool {
     CHECKING.try_lock().is_err()
 }
 
-/// The schedule: a minute after the start, then a day after the last check,
-/// for as long as the switch is on. Each instance asks for itself — what it
+/// The schedule: a minute after the start, then a day after the last check —
+/// or when the schedule set for it says — for as long as the switch is on. Each instance asks for itself — what it
 /// found is what its dashboard and its scrape say — and the webhook is told
 /// once whichever instance asks first.
 pub async fn run(state: AppState) {
-    *kept(&NEXT) = Some(Utc::now() + delta(FIRST_AFTER));
+    in_a_minute();
     tokio::time::sleep(FIRST_AFTER).await;
     let mut was_on = on(&state);
     loop {
@@ -131,18 +152,22 @@ pub async fn run(state: AppState) {
             // Turned on since the last tick: a minute from now, not at once,
             // so that the switch can be flipped and flipped back without
             // GitHub being asked in between.
-            *kept(&NEXT) = Some(Utc::now() + delta(FIRST_AFTER));
+            in_a_minute();
         }
         was_on = is_on;
         if is_on
-            && next_at().is_none_or(|at| at <= Utc::now())
+            && crate::jobs::schedule::due(&state, KIND, clock()).await
             && let Ok(_held) = CHECKING.clone().try_lock_owned()
         {
             let record = job::start(&state.db, KIND, None)
                 .await
                 .inspect_err(|e| tracing::warn!(error = %e, "could not open the check's run"))
                 .ok();
-            close(&state, record, check(&state).await).await;
+            let id = record.clone();
+            of_run(KIND, id.as_deref(), async {
+                close(&state, record, check(&state).await).await;
+            })
+            .await;
         }
         tokio::time::sleep(TICK).await;
     }
@@ -164,10 +189,10 @@ pub async fn check_now(state: &AppState, by: &str) -> AppResult<Option<String>> 
 
     let state = state.clone();
     let id = record.clone();
-    tokio::spawn(async move {
+    tokio::spawn(of_run(KIND, Some(id.as_str()), async move {
         let _held = held;
         close(&state, Some(record), check(&state).await).await;
-    });
+    }));
     Ok(Some(id))
 }
 
@@ -176,7 +201,9 @@ pub async fn check_now(state: &AppState, by: &str) -> AppResult<Option<String>> 
 async fn check(state: &AppState) -> Result<String> {
     // From this check, whatever comes of it: a failure is tried again with
     // the next day's, not with every tick until GitHub answers.
-    *kept(&NEXT) = Some(Utc::now() + delta(EVERY));
+    let now = Utc::now();
+    *kept(&NEXT) = Some(now + delta(EVERY));
+    *kept(&LAST) = Some(now);
 
     let latest = latest(&state.http).await?;
     let found = newer_than(env!("CARGO_PKG_VERSION"), &latest);

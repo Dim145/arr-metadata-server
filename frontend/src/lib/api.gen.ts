@@ -3633,9 +3633,10 @@ export interface paths {
         get?: never;
         /**
          * Set when a periodic task runs: its own cadence kept to a window of the
-         *     day, or the moments a cron expression names instead — in UTC. The sweep,
-         *     the two lists downloaded whole and the archive take one; the rest keep
-         *     their own cadence.
+         *     day, or the moments a cron expression names instead — by the clock of the
+         *     time zone `schedule.timeZone` names, UTC until it does. Every task that
+         *     runs on a cadence takes one but the listing, which is at it every half
+         *     minute, and the import rules, which have their own.
          */
         put: operations["tasks_set_schedule"];
         post?: never;
@@ -6710,10 +6711,15 @@ export interface components {
             listId?: string | null;
             listName?: string | null;
             listMode: components["schemas"]["ListPlacement"];
-            /** @description When it runs: five cron fields, UTC. */
+            /** @description When it runs: five cron fields, by the clock of `timeZone`. */
             cron: string;
             /** @description A language the episode texts of each series are fetched in. */
             language?: string | null;
+            /**
+             * @description The time zone every schedule goes by, `Europe/Paris`: the setting
+             *     `schedule.timeZone`, UTC until it is set.
+             */
+            timeZone: string;
             /** @description Whether the works it brings in are switched on. */
             enableWorks: boolean;
             isEnabled: boolean;
@@ -6753,7 +6759,10 @@ export interface components {
             /** @description A hand-made selection the works go into, by id or slug. */
             listId?: string | null;
             listMode?: components["schemas"]["ListPlacement"] | null;
-            /** @description When it runs: five cron fields, UTC — `0 5 * * 1`, Monday at five. */
+            /**
+             * @description When it runs: five cron fields, by the clock of the time zone the
+             *     schedules go by — `0 5 * * 1`, Monday at five.
+             */
             cron: string;
             /** @description A language the episode texts of each series are fetched in at once. */
             language?: string | null;
@@ -9017,6 +9026,11 @@ export interface components {
             next: string[];
         };
         /** @enum {string} */
+            /**
+             * @description The time zone its times are read in: the setting `schedule.timeZone`,
+             *     UTC until it is set.
+             */
+            timeZone: string;
         Scope: "server" | "client" | "peer";
         /** @description What a search found, kind by kind, the best of each first. */
         SearchHits: {
@@ -9775,7 +9789,7 @@ export interface components {
         };
         /**
          * @description A schedule as it is set and shown: a window's two ends, or an expression,
-         *     in UTC.
+         *     by the clock of the time zone the schedules go by.
          */
         TaskSchedule: {
             kind: components["schemas"]["ScheduleKind"];
@@ -9787,6 +9801,11 @@ export interface components {
             cron?: string | null;
             /** @description Who set it, as the journal names them: read, never written. */
             updatedBy?: string | null;
+            /**
+             * @description The time zone its times are in, `Europe/Paris` — every schedule's, as
+             *     the setting `schedule.timeZone` names it: read, never written.
+             */
+            timeZone?: string | null;
             /** @description When: read, never written. */
             updatedAt?: string | null;
         };

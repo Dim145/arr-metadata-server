@@ -39,9 +39,10 @@ use crate::{
     jobs::{
         cancel,
         import::{self, Line, Options, Placement, Source, Wanted},
-        schedule::Cron,
+        schedule::{self, Cron, Zone},
     },
     state::AppState,
+    telemetry::trace::of_run,
 };
 
 /// The task's name, as the history files the rules' runs, and what a run is
@@ -139,25 +140,28 @@ pub fn read(rule: &Rule) -> Result<Read, String> {
 
 /// When a rule runs next: its expression's first moment since it last ran,
 /// or since it was last changed — a rule written on Tuesday for Mondays
-/// waits for Monday.
-pub fn next_at(rule: &Rule, cron: &Cron) -> Option<DateTime<Utc>> {
+/// waits for Monday. By the clock of the time zone every schedule goes by.
+pub fn next_at(rule: &Rule, cron: &Cron, zone: &Zone) -> Option<DateTime<Utc>> {
     let since = [rule.last_run_at.as_deref(), Some(rule.updated_at.as_str())]
         .into_iter()
         .flatten()
         .filter_map(crate::db::parse_rfc3339)
         .max()
         .unwrap_or_else(Utc::now);
-    cron.next_after(since)
+    cron.next_after(since, zone)
 }
 
 /// The rules switched on, each with when it runs next.
 pub async fn scheduled(state: &AppState) -> Result<Vec<(Rule, Option<DateTime<Utc>>)>> {
+    let zone = schedule::zone(state);
     Ok(repo::import_rule::list(&state.db)
         .await?
         .into_iter()
         .filter(|rule| rule.is_enabled)
         .map(|rule| {
-            let next = read(&rule).ok().and_then(|read| next_at(&rule, &read.cron));
+            let next = read(&rule)
+                .ok()
+                .and_then(|read| next_at(&rule, &read.cron, &zone));
             (rule, next)
         })
         .collect())
@@ -563,7 +567,7 @@ pub async fn start(state: &AppState, rule_id: &str, by: Option<&str>) -> AppResu
     tokio::spawn(async move {
         let _held = held;
         let _shared = shared;
-        run_one(&state, &rule, read, &record).await;
+        of_run(KIND, Some(&record), run_one(&state, &rule, read, &record)).await;
     });
     Ok(id)
 }
@@ -621,7 +625,8 @@ pub async fn start_all(state: &AppState, by: &str) -> AppResult<Option<String>> 
                 tracing::warn!(rule = %rule.id, error = %e, "could not say that a rule ran");
             }
             // Stopped, the rules after it are not run either.
-            if run_one(&state, &rule, read, &record).await {
+            let ran = run_one(&state, &rule, read, &record);
+            if of_run(KIND, Some(&record), ran).await {
                 break;
             }
         }
@@ -898,7 +903,7 @@ mod tests {
         assert_eq!(read.params.limit, Some(20));
         // Changed on Wednesday the 21st: Monday the 26th.
         assert_eq!(
-            next_at(&rule, &read.cron),
+            next_at(&rule, &read.cron, &Zone::utc()),
             crate::db::parse_rfc3339("2026-10-26T05:00:00Z")
         );
         let broken = Rule {

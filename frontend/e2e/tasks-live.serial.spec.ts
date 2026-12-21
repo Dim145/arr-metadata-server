@@ -178,8 +178,8 @@ test.describe('the tasks, followed', () => {
     await expect(dialog).toBeHidden()
     await expect(sweep.getByText('01:00–06:00 UTC')).toHaveCount(0)
 
-    // A task that keeps its own cadence takes no schedule.
-    const refused = await page.request.put('/api/v1/tasks/tls.renew/schedule', {
+    // A task run only when somebody asks takes no schedule.
+    const refused = await page.request.put('/api/v1/tasks/refresh.all/schedule', {
       data: { kind: 'cron', cron: '0 4 * * 0' },
     })
     expect(refused.status()).toBe(400)

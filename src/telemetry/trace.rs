@@ -1,5 +1,5 @@
-//! Traces: the spans of a request — the request itself, and each call it
-//! made to a provider — sent over OTLP to an OpenTelemetry collector, Tempo,
+//! Traces: the spans of a request, or of a background task's run — the
+//! request or the run itself, and each call it made to a provider — sent over OTLP to an OpenTelemetry collector, Tempo,
 //! Jaeger or anything else that reads it.
 //!
 //! Off unless the environment names a collector, in the standard variables:
@@ -18,16 +18,18 @@
 //! random trace id (see `MakeId`), or carried on from a trusted proxy's
 //! `traceparent` (see `judge_request_id`). It goes on to the providers: each
 //! call made to one inside a request is a client span, and carries the
-//! trace to the provider in its own `traceparent`. Only spans are sent, with
+//! trace to the provider in its own `traceparent`. A run of a background task
+//! is a trace of its own ([`of_run`]). Only spans are sent, with
 //! the attributes this module gives them, every address masked: the lines
 //! written meanwhile stay in the log, which names the trace on each, and do
 //! not travel with it.
 
 use std::{
     cell::Cell,
+    pin::Pin,
     sync::{
-        OnceLock,
-        atomic::{AtomicBool, Ordering},
+        Arc, OnceLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -425,13 +427,109 @@ impl Extractor for Headers<'_> {
     }
 }
 
+// ── The runs of the background tasks ────────────────────────────────────
+
+/// How many calls of one run are spans of its trace. A refresh of everything
+/// makes tens of thousands, over hours: a trace of them all is one no
+/// collector takes — Tempo refuses one of over 5 MB — and nobody reads.
+const MOST_CALLS: u64 = 1_000;
+
+tokio::task_local! {
+    /// The run the task at hand is, for its calls to be counted and its
+    /// failure told.
+    static RUN: Run;
+}
+
+#[derive(Clone)]
+struct Run {
+    span: Span,
+    calls: Arc<AtomicU64>,
+}
+
+/// `work`, as a run of the task `kind`: with traces on, a trace of its own,
+/// whose first span says which task and which run of the history it is, how
+/// many calls it made and whether it failed ([`run_failed`]); the calls it
+/// makes to the providers are spans of it, and the lines written meanwhile
+/// name the trace. With them off, `work` as it is.
+///
+/// Not an `async fn`, so that a run's future — a whole sweep's — is made on
+/// the heap and never lies in the caller's.
+pub fn of_run<'w, F>(
+    kind: &str,
+    id: Option<&str>,
+    work: F,
+) -> Pin<Box<dyn Future<Output = F::Output> + Send + 'w>>
+where
+    F: Future + Send + 'w,
+    F::Output: Send,
+{
+    if !is_on() {
+        return Box::pin(work);
+    }
+    let id = id.unwrap_or_default();
+    let span = tracing::trace_span!(
+        target: TARGET,
+        parent: None,
+        "run",
+        otel.name = kind,
+        otel.kind = "internal",
+        otel.status_code = tracing::field::Empty,
+        otel.status_description = tracing::field::Empty,
+        ams.task = kind,
+        ams.run = id,
+        ams.calls = tracing::field::Empty,
+    );
+    if span.is_disabled() {
+        return Box::pin(work);
+    }
+    let trace = span.context().span().span_context().trace_id().to_string();
+    let lines = tracing::info_span!(
+        target: super::REQUEST_TARGET,
+        parent: &span,
+        "run",
+        task = kind,
+        run = id,
+        trace_id = %trace,
+    );
+    let run = Run {
+        span: span.clone(),
+        calls: Arc::default(),
+    };
+    let calls = run.calls.clone();
+    let whole = span.clone();
+    Box::pin(
+        async move {
+            let outcome = RUN.scope(run, work.instrument(lines)).await;
+            let calls = calls.load(Ordering::Relaxed);
+            whole.record("ams.calls", i64::try_from(calls).unwrap_or(i64::MAX));
+            outcome
+        }
+        .instrument(span),
+    )
+}
+
+/// Tell the run at hand's span that it failed, and why, masked as the log
+/// masks it. Nothing outside a run, or with traces off.
+pub fn run_failed(why: &str) {
+    let _ = RUN.try_with(|run| {
+        let why: String = super::redact(why).chars().take(300).collect();
+        run.span.record("otel.status_description", why.as_str());
+        run.span.record("otel.status_code", "error");
+    });
+}
+
 // ── The calls made ──────────────────────────────────────────────────────
 
 /// A call about to be made to `provider`, as a client span of the trace the
-/// caller is in — none outside one: a call made by a background task, with
-/// no request to belong to, is not a trace of its own.
+/// caller is in — none outside one: a call that belongs to no request and to
+/// no run is not a trace of its own. Nor past the first
+/// [`MOST_CALLS`] of a run, which are only counted.
 pub fn client_span(provider: &str, request: &reqwest::Request) -> Option<Span> {
     if !is_on() || !opentelemetry::Context::current().has_active_span() {
+        return None;
+    }
+    let before = RUN.try_with(|run| run.calls.fetch_add(1, Ordering::Relaxed));
+    if before.is_ok_and(|before| before >= MOST_CALLS) {
         return None;
     }
     let url = request.url();
@@ -500,10 +598,7 @@ impl Injector for HeadersOut<'_> {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use std::{
-        net::SocketAddr,
-        sync::{Arc, Mutex},
-    };
+    use std::{net::SocketAddr, sync::Mutex};
 
     use axum::{
         Router,
@@ -802,8 +897,85 @@ pub(super) mod tests {
         ON_HERE.with(|on| on.set(false));
     }
 
-    /// A call made outside any request — a background task's — is sent as
-    /// it is: no span, no `traceparent`.
+    /// A run of a background task is a trace: the run, with its task, its id
+    /// in the history and how it ended, the calls it made under it — the
+    /// first of them, when it makes thousands — and the lines written
+    /// meanwhile naming it.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_run_of_a_task_is_a_trace_of_its_own() {
+        ON_HERE.with(|on| on.set(true));
+        let kept = Kept::default();
+        let provider_spans = SdkTracerProvider::builder()
+            .with_simple_exporter(kept.clone())
+            .with_id_generator(Chosen::default())
+            .build();
+        let subscriber = tracing_subscriber::registry()
+            .with(super::super::journal::layer())
+            .with(spans(provider_spans.tracer("test")));
+        let _default = tracing::subscriber::set_default(subscriber);
+
+        let (upstream, seen) = provider().await;
+        let call = || async {
+            crate::outbound::send(
+                "tmdb",
+                reqwest::Client::new().get(format!("http://{upstream}/")),
+            )
+            .await
+            .unwrap();
+        };
+        let answer = of_run("refresh.sweep", Some("run-1"), async {
+            call().await;
+            run_failed("https://p/a?api_key=clientkey9999 did not answer");
+            7
+        })
+        .await;
+        assert_eq!(answer, 7);
+
+        let spans = std::mem::take(&mut *kept.0.lock().unwrap());
+        assert_eq!(spans.len(), 2, "{spans:#?}");
+        let run = spans
+            .iter()
+            .find(|s| s.span_kind == SpanKind::Internal)
+            .unwrap();
+        let client = spans
+            .iter()
+            .find(|s| s.span_kind == SpanKind::Client)
+            .unwrap();
+        assert_eq!(run.name, "refresh.sweep");
+        assert_eq!(run.parent_span_id, SpanId::INVALID);
+        assert_eq!(client.parent_span_id, run.span_context.span_id());
+        let said = |key| attribute(run, key).map(ToString::to_string);
+        assert_eq!(said("ams.run").as_deref(), Some("run-1"));
+        assert_eq!(said("ams.calls").as_deref(), Some("1"));
+        let Status::Error { description } = &run.status else {
+            panic!("{:?}", run.status);
+        };
+        assert!(description.contains("did not answer") && !description.contains("clientkey9999"));
+        let carried = seen.lock().unwrap().pop().flatten().expect("carried on");
+        assert!(carried.contains(&run.span_context.trace_id().to_string()));
+
+        // A long one: its first calls are its trace's, and all are counted.
+        of_run("refresh.all", None, async {
+            RUN.with(|run| run.calls.store(MOST_CALLS, Ordering::Relaxed));
+            call().await;
+        })
+        .await;
+        let spans = std::mem::take(&mut *kept.0.lock().unwrap());
+        assert_eq!(spans.len(), 1);
+        assert_eq!(
+            attribute(&spans[0], "ams.calls").map(ToString::to_string),
+            Some((MOST_CALLS + 1).to_string())
+        );
+        assert_eq!(spans[0].status, Status::Unset);
+        ON_HERE.with(|on| on.set(false));
+
+        // With traces off, the work alone.
+        assert_eq!(of_run("refresh.sweep", None, async { 3 }).await, 3);
+        run_failed("nobody listens");
+    }
+
+    /// A call made outside any request and any run is sent as it is: no
+    /// span, no `traceparent`.
     #[tokio::test(flavor = "current_thread")]
     async fn a_call_outside_a_request_starts_no_trace() {
         ON_HERE.with(|on| on.set(true));

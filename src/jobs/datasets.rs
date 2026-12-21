@@ -44,6 +44,7 @@ use crate::{
     jobs::cancel,
     providers::read_body,
     state::AppState,
+    telemetry::trace::of_run,
 };
 
 /// The names imports are recorded under in `data_import`, and the lists are
@@ -504,7 +505,7 @@ async fn record(
     state: &AppState,
     kind: &str,
     by: Option<&str>,
-    work: impl Future<Output = Result<String>>,
+    work: impl Future<Output = Result<String>> + Send,
 ) -> Result<String> {
     let run = match job::start_by(&state.db, kind, None, by).await {
         Ok(id) => Some(id),
@@ -515,17 +516,20 @@ async fn record(
         }
     };
 
-    let outcome = work.await;
-
-    if let Some(run) = run {
-        let closed = match &outcome {
-            Ok(summary) => job::finish(&state.db, &run, Some(summary), None).await,
-            Err(e) => job::finish(&state.db, &run, None, Some(&format!("{e:#}"))).await,
-        };
-        if let Err(e) = closed {
-            tracing::warn!(error = %e, "could not close the job run");
+    let outcome = of_run(kind, run.as_deref(), async {
+        let outcome = work.await;
+        if let Some(run) = &run {
+            let closed = match &outcome {
+                Ok(summary) => job::finish(&state.db, run, Some(summary), None).await,
+                Err(e) => job::finish(&state.db, run, None, Some(&format!("{e:#}"))).await,
+            };
+            if let Err(e) = closed {
+                tracing::warn!(error = %e, "could not close the job run");
+            }
         }
-    }
+        outcome
+    })
+    .await;
 
     match &outcome {
         Ok(summary) => tracing::info!(kind, summary, "list imported"),
@@ -586,23 +590,27 @@ async fn record_stoppable(state: &AppState, list: &str, by: Option<&str>) -> Res
         id,
     };
 
-    let outcome = match list {
-        IMDB_AKAS => import_akas(state, &run).await,
-        IMDB_EPISODES => import_episodes(state, &run).await,
-        TVMAZE_INDEX => crate::jobs::tvmaze_index::import(state, &run).await,
-        other => Err(anyhow!("{other} is not a list that can be stopped")),
-    };
-
-    if let Some(id) = &run.id {
-        let closed = match &outcome {
-            Ok(Ended::Done(summary)) => job::finish(&state.db, id, Some(summary), None).await,
-            Ok(Ended::Stopped(detail)) => job::stop(&state.db, id, detail).await,
-            Err(e) => job::finish(&state.db, id, None, Some(&format!("{e:#}"))).await,
+    let outcome = of_run(kind, run.id.as_deref(), async {
+        let outcome = match list {
+            IMDB_AKAS => import_akas(state, &run).await,
+            IMDB_EPISODES => import_episodes(state, &run).await,
+            TVMAZE_INDEX => crate::jobs::tvmaze_index::import(state, &run).await,
+            other => Err(anyhow!("{other} is not a list that can be stopped")),
         };
-        if let Err(e) = closed {
-            tracing::warn!(error = %e, "could not close the job run");
+
+        if let Some(id) = &run.id {
+            let closed = match &outcome {
+                Ok(Ended::Done(summary)) => job::finish(&state.db, id, Some(summary), None).await,
+                Ok(Ended::Stopped(detail)) => job::stop(&state.db, id, detail).await,
+                Err(e) => job::finish(&state.db, id, None, Some(&format!("{e:#}"))).await,
+            };
+            if let Err(e) = closed {
+                tracing::warn!(error = %e, "could not close the job run");
+            }
         }
-    }
+        outcome
+    })
+    .await;
 
     match &outcome {
         Ok(Ended::Done(summary)) => tracing::info!(kind, summary, "list imported"),

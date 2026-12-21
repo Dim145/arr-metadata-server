@@ -2,7 +2,26 @@ import { describe, expect, it } from 'vitest'
 
 import { en } from '../../lib/lang/en'
 import { fr } from '../../lib/lang/fr'
-import { describeDetail } from './Jobs'
+import { describeDetail, localTime } from './Jobs'
+
+describe('a time of day by the schedules’ clock', () => {
+  const winter = new Date('2026-12-21T12:00:00Z')
+  const summer = new Date('2026-07-01T12:00:00Z')
+
+  it('is said as the reader’s clock says it that day', () => {
+    expect(localTime('01:00', 'UTC', 'fr', winter, 'Europe/Paris')).toBe('02:00')
+    expect(localTime('01:00', 'UTC', 'fr', summer, 'Europe/Paris')).toBe('03:00')
+    expect(localTime('04:00', 'Asia/Kolkata', 'fr', winter, 'Europe/Paris')).toBe('23:30')
+    // Fourteen hours ahead, and eleven behind.
+    expect(localTime('12:00', 'Pacific/Kiritimati', 'fr', winter, 'Pacific/Pago_Pago')).toBe('11:00')
+  })
+
+  it('is not said again where both clocks agree, nor for what is no time or no zone', () => {
+    expect(localTime('01:00', 'Europe/Madrid', 'fr', winter, 'Europe/Paris')).toBeUndefined()
+    expect(localTime('1 h', 'UTC', 'fr', winter, 'Europe/Paris')).toBeUndefined()
+    expect(localTime('01:00', 'Europe/Pari', 'fr', winter, 'Europe/Paris')).toBeUndefined()
+  })
+})
 
 describe('what a run of IMDb’s lists says of itself, in words', () => {
   it('says how far a reading has got, and what it has kept so far', () => {

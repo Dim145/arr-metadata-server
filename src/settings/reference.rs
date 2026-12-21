@@ -686,8 +686,8 @@ const GROUPS: &[Group] = &[
             set(
                 "media.avif",
                 "Make an AVIF copy of every poster, at 480 and 960 pixels, and of every \
-                 background, at 1280 and 1920, each night at 03:00 UTC — the task `media.avif`, also run \
-                 by hand from **Tasks**. A third lighter than a WebP copy of the same width, and \
+                 background, at 1280 and 1920, each night at three — the task `media.avif`, also run by \
+                 hand from **Tasks**, where it can be given another time. A third lighter than a WebP copy of the same width, and \
                  a second or two of a processor each to make: off until it is set. See \
                  [AVIF](media.md#avif).",
             ),
@@ -718,11 +718,25 @@ const GROUPS: &[Group] = &[
         ],
     },
     Group {
+        title: "Schedules",
+        lead: "On **Settings › Everything else**.",
+        entries: &[set(
+            "schedule.timeZone",
+            "The time zone the schedules go by — the tasks' windows and cron expressions, the \
+             import rules', and the night the AVIF copies are made on — by its name in the tz \
+             database: `Europe/Paris`. Unset, UTC. On the nights the clocks change, a time they \
+             skip is run as they do, and one that comes twice, once. The zones' rules come with \
+             the server: neither `TZ` nor the machine's own is read. See \
+             [Tasks](interface.md#when-it-runs).",
+        )],
+    },
+    Group {
         title: "Updates",
         lead: "On **Settings › Everything else**.",
         entries: &[set(
             "updates.check",
-            "Once a day, and a minute after the start, ask GitHub for this server's latest \
+            "Once a day, or when the task `update.check` is scheduled for, and a minute after \
+             the start, ask GitHub for this server's latest \
              release, so the dashboard can say when a newer one is out. What is sent is one \
              anonymous `GET` to `api.github.com`, with the name and version every request of \
              this server carries — nothing about this instance or what it holds. Unset, it is \

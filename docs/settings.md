@@ -755,9 +755,9 @@ whole; the copies made while it was on are kept until an administrator deletes t
 ### `media.avif`
 
 Make an AVIF copy of every poster, at 480 and 960 pixels, and of every background, at 1280
-and 1920, each night at 03:00 UTC — the task `media.avif`, also run by hand from **Tasks**.
-A third lighter than a WebP copy of the same width, and a second or two of a processor each
-to make: off until it is set. See [AVIF](media.md#avif).
+and 1920, each night at three — the task `media.avif`, also run by hand from **Tasks**,
+where it can be given another time. A third lighter than a WebP copy of the same width, and
+a second or two of a processor each to make: off until it is set. See [AVIF](media.md#avif).
 
 ## Cache
 
@@ -795,6 +795,22 @@ shared between clients.
 Who a session belongs to, kept a few seconds rather than read from the database on every
 request. Memory alone.
 
+## Schedules
+
+On **Settings › Everything else**.
+
+| Setting | Holds | Default | Set at |
+| --- | --- | --- | --- |
+| [`schedule.timeZone`](#scheduletimezone) | text | unset | server |
+
+### `schedule.timeZone`
+
+The time zone the schedules go by — the tasks' windows and cron expressions, the import
+rules', and the night the AVIF copies are made on — by its name in the tz database:
+`Europe/Paris`. Unset, UTC. On the nights the clocks change, a time they skip is run as they
+do, and one that comes twice, once. The zones' rules come with the server: neither `TZ` nor
+the machine's own is read. See [Tasks](interface.md#when-it-runs).
+
 ## Updates
 
 On **Settings › Everything else**.
@@ -805,10 +821,11 @@ On **Settings › Everything else**.
 
 ### `updates.check`
 
-Once a day, and a minute after the start, ask GitHub for this server's latest release, so
-the dashboard can say when a newer one is out. What is sent is one anonymous `GET` to
-`api.github.com`, with the name and version every request of this server carries — nothing
-about this instance or what it holds. Unset, it is off.
+Once a day, or when the task `update.check` is scheduled for, and a minute after the start,
+ask GitHub for this server's latest release, so the dashboard can say when a newer one is
+out. What is sent is one anonymous `GET` to `api.github.com`, with the name and version
+every request of this server carries — nothing about this instance or what it holds. Unset,
+it is off.
 
 ## Error reports
 

@@ -41,6 +41,7 @@ use crate::{
     },
     error::{AppError, AppResult},
     state::AppState,
+    telemetry::trace::of_run,
 };
 
 /// The task's name, as the history files its runs.
@@ -140,7 +141,8 @@ pub async fn next_at(state: &AppState) -> Result<Option<DateTime<Utc>>> {
     };
     let now = Utc::now();
     let read = crate::jobs::schedule::of(state, KIND).await?;
-    Ok(crate::jobs::schedule::next_of(read.as_ref(), clock, now).map(|at| at.max(now)))
+    let zone = crate::jobs::schedule::zone(state);
+    Ok(crate::jobs::schedule::next_of(read.as_ref(), clock, now, &zone).map(|at| at.max(now)))
 }
 
 /// What the schedule's own cadence says, before a window or an expression
@@ -202,15 +204,18 @@ pub async fn run(state: AppState) {
                             )
                             .ok();
                         let include_media = state.flag(INCLUDE_MEDIA, false);
-                        let outcome = back_up(
-                            &state,
-                            Reason::Scheduled,
-                            record.as_deref(),
-                            None,
-                            include_media,
-                        )
+                        of_run(KIND, record.as_deref(), async {
+                            let outcome = back_up(
+                                &state,
+                                Reason::Scheduled,
+                                record.as_deref(),
+                                None,
+                                include_media,
+                            )
+                            .await;
+                            close(&state, record.clone(), outcome).await;
+                        })
                         .await;
-                        close(&state, record, outcome).await;
                         drop(shared);
                         drop(held);
                     }
@@ -251,7 +256,7 @@ pub async fn back_up_now(
     let state = state.clone();
     let by = by.to_string();
     let id = record.clone();
-    tokio::spawn(async move {
+    tokio::spawn(of_run(KIND, Some(id.as_str()), async move {
         let _held = held;
         let _shared = shared;
         let outcome = back_up(
@@ -263,7 +268,7 @@ pub async fn back_up_now(
         )
         .await;
         close(&state, Some(record), outcome).await;
-    });
+    }));
     Ok(Some(id))
 }
 

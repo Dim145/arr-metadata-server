@@ -284,7 +284,8 @@ pub async fn pulse(db: &Db) -> Result<String> {
 
 /// Close a job row. `error` decides whether it succeeded.
 pub async fn finish(db: &Db, id: &str, detail: Option<&str>, error: Option<&str>) -> Result<()> {
-    let status = if error.is_some() {
+    let status = if let Some(why) = error {
+        crate::telemetry::trace::run_failed(why);
         Status::Failed
     } else {
         Status::Succeeded

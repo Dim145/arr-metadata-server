@@ -247,7 +247,7 @@ export function ImportRules() {
                   ) : null}
                 </p>
                 <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-bone-faint">
-                  <span className="font-mono">{rule.cron} UTC</span>
+                  <span className="font-mono">{t.admin.tasks.when.cron(rule.cron, rule.timeZone)}</span>
                   {rule.nextAt ? (
                     <span title={fmt.dateTime(rule.nextAt, locale)}>{r.next(fmt.relative(rule.nextAt, locale) ?? '')}</span>
                   ) : null}
@@ -499,7 +499,7 @@ function RuleForm({ rule, onClose, onSaved }: { rule: ImportRule | null; onClose
         </div>
 
         <div className="space-y-3">
-          <FormField label={r.when} htmlFor={`${ids}-cron`} hint={t.admin.tasks.when.expressionHint}>
+          <FormField label={r.when} htmlFor={`${ids}-cron`} hint={`${t.admin.tasks.when.expressionHint} ${moments.data ? t.admin.tasks.when.clock(moments.data.timeZone) : ''}`.trim()}>
             <Input
               id={`${ids}-cron`}
               className="font-mono"

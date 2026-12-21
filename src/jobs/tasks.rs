@@ -25,6 +25,7 @@ use crate::{
     error::{AppError, AppResult},
     jobs::schedule::{self, Schedule, Setting},
     state::AppState,
+    telemetry::trace::of_run,
 };
 
 /// A task's name, as the history files its runs.
@@ -562,7 +563,7 @@ async fn state_of(
     // window or the expression set for it, as its loop reckons it.
     let now = Utc::now();
     let next_at = if mode == Mode::Scheduled {
-        next_run(state, id, every, last.as_ref(), schedule, now)
+        next_run(state, id, schedule, now)
             .await?
             .map(|at| crate::db::to_rfc3339(at.max(now)))
     } else {
@@ -606,45 +607,52 @@ async fn state_of(
 /// When a scheduled task runs next, as its own loop reckons it: the sweep an
 /// interval after the last one began; an import an interval after the list
 /// was last imported — or an hour after a failure, which is when it is
-/// tried again — and either kept to its window or its expression when one is
-/// set; the archive as its own schedule says; the rest by their own clocks.
+/// tried again; the archive an interval after the newest one; the media sweep,
+/// the certificate and the check for a newer version a day after the last;
+/// the AVIF copies at night — each kept to its window or its expression when
+/// one is set.
 async fn next_run(
     state: &AppState,
     id: &str,
-    every: Option<i64>,
-    last: Option<&Job>,
     read: Option<&(Setting, Schedule)>,
     now: DateTime<Utc>,
 ) -> anyhow::Result<Option<DateTime<Utc>>> {
-    let began = || {
-        last.and_then(|job| job.started_at.as_deref())
-            .and_then(crate::db::parse_rfc3339)
-    };
+    let zone = schedule::zone(state);
     Ok(match id {
         REFRESH_SWEEP => {
             let clock = crate::jobs::refresh::sweep_clock(state).await?;
-            schedule::next_of(read, clock, now)
+            schedule::next_of(read, clock, now, &zone)
         }
         IMPORT_ANIME | IMPORT_IMDB | IMDB_AKAS | IMDB_EPISODES | IMPORT_TVMAZE
         | IMPORT_WIKIDATA | TVDB_DELETED => {
             let list = crate::jobs::datasets::list_of(id).unwrap_or_default();
             match crate::jobs::datasets::clock(state, list).await {
-                Some(clock) => schedule::next_of(read, clock, now),
+                Some(clock) => schedule::next_of(read, clock, now, &zone),
                 None => None,
             }
         }
-        // Its own schedule says: a minute after the start, then a day after
-        // the last check, whoever asked for it.
-        UPDATE_CHECK => crate::jobs::update_check::next_at(),
+        UPDATE_CHECK => schedule::next_of(read, crate::jobs::update_check::clock(), now, &zone),
         // An interval after the newest archive, whoever made it.
         BACKUP_RUN => crate::jobs::backup::next_at(state).await?,
-        // The next night.
-        MEDIA_AVIF => Some(crate::jobs::media::next_night(now)),
+        MEDIA_AVIF => {
+            let clock = crate::jobs::media::night_clock(state, read.is_some()).await?;
+            schedule::next_of(read, clock, now, &zone)
+        }
+        MEDIA_SWEEP => {
+            let clock = crate::media::worker::sweep_clock(state).await?;
+            schedule::next_of(read, clock, now, &zone)
+        }
+        // Its schedule's, unless the certificate ends before.
+        TLS_RENEW => {
+            let clock = crate::tls::renewal_clock(state).await?;
+            let next = schedule::next_of(read, clock, now, &zone);
+            next.into_iter().chain(crate::tls::last_call(state)).min()
+        }
         // The rule due soonest.
         IMPORT_RULES => crate::jobs::rules::standing(state).await?.1,
-        // Every half minute, always: a next moment would only ever say now.
-        LISTING => None,
-        _ => every.map(|seconds| began().map_or(now, |at| at + chrono::Duration::seconds(seconds))),
+        // The listing, every half minute, always — a next moment would only
+        // ever say now — and what is run by hand.
+        _ => None,
     })
 }
 
@@ -688,7 +696,7 @@ pub async fn replay_now(state: &AppState, by: &str) -> AppResult<Option<String>>
 
     let state = state.clone();
     let id = record.clone();
-    tokio::spawn(async move {
+    tokio::spawn(of_run(REFRESH_REPLAY, Some(id.as_str()), async move {
         let _held = held;
         let _shared = shared;
         let outcome = crate::jobs::refresh::replay_snapshots(&state).await;
@@ -703,7 +711,7 @@ pub async fn replay_now(state: &AppState, by: &str) -> AppResult<Option<String>>
         if let Err(e) = closed {
             tracing::warn!(error = %e, "could not close the job run");
         }
-    });
+    }));
 
     Ok(Some(id))
 }
