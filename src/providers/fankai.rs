@@ -675,6 +675,7 @@ fn to_item(
                     .map(|d| ((d as f64) / 60.0).round() as i32)
                     .filter(|m| *m > 0),
                 finale_type: None,
+                production_code: None,
                 image: film.thumb_image.clone().filter(|u| !u.is_empty()),
                 tvdb_id: None,
                 tmdb_id: None,

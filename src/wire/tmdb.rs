@@ -2039,7 +2039,10 @@ impl<'a> Work<'a> {
         fields.insert("id".into(), json!(self.episode_id(spot)));
         fields.insert("name".into(), json!(name));
         fields.insert("overview".into(), json!(overview));
-        fields.insert("production_code".into(), json!(""));
+        fields.insert(
+            "production_code".into(),
+            json!(episode.production_code.as_deref().unwrap_or_default()),
+        );
         fields.insert("runtime".into(), json!(episode.runtime));
         fields.insert("season_number".into(), json!(spot.season));
         fields.insert("still_path".into(), self.path(episode.image.as_deref()));
@@ -3810,6 +3813,7 @@ mod tests {
                     air_date_utc: None,
                     runtime: None,
                     finale_type: None,
+                    production_code: None,
                     image: None,
                     tvdb_id: None,
                     tmdb_id: None,

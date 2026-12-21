@@ -979,6 +979,18 @@ impl<'a> Work<'a> {
         })
     }
 
+    /// One credit of an episode's — a guest, its director, a writer — as
+    /// TheTVDB lists it on the episode: under an id of its own, for the same
+    /// guest on two episodes is two of TheTVDB's records.
+    fn episode_character(&self, placed: &Placed<'_>, credit: &Credit) -> Value {
+        let episode = Self::episode_id(&placed.episode);
+        let mut character = self.character(credit);
+        let on_series = character["id"].as_i64().unwrap_or_default();
+        character["id"] = json!(ids::own_episode(&format!("{episode}:{on_series}")));
+        character["episodeId"] = json!(episode);
+        character
+    }
+
     /// Its pictures, as TheTVDB lists a series' or a film's — its seasons'
     /// among them: the catalogue's, each with what TheTVDB's record says of
     /// it where the record names it by its address — its id, its score, its
@@ -1512,16 +1524,27 @@ impl<'a> Work<'a> {
         data
     }
 
-    /// An episode's extended record (`/episodes/{id}/extended`): what
-    /// TheTVDB keeps of one episode besides — its people, its ratings, its
-    /// codes — the catalogue does not, and is written empty; its
-    /// translations where asked.
-    pub fn episode_extended(&self, placed: &Placed<'_>, translations: bool) -> Map<String, Value> {
+    /// An episode's extended record (`/episodes/{id}/extended`): its
+    /// people — `credits`, the catalogue's of that episode, as
+    /// [`crate::db::repo::item::episode_credits`] reads them — and its
+    /// production code; its translations where asked. What else TheTVDB
+    /// keeps of one episode — its ratings, its awards — the catalogue does
+    /// not, and is written empty.
+    pub fn episode_extended(
+        &self,
+        placed: &Placed<'_>,
+        credits: &[Credit],
+        translations: bool,
+    ) -> Map<String, Value> {
         let mut data = self.episode_record(placed);
+        let characters: Vec<Value> = credits
+            .iter()
+            .map(|credit| self.episode_character(placed, credit))
+            .collect();
         data.extend(object(json!({
-            "productionCode": null,
+            "productionCode": placed.episode.production_code,
             "nominations": null,
-            "characters": [],
+            "characters": characters,
             "contentRatings": [],
             "remoteIds": [],
             "tagOptions": [],
@@ -2329,6 +2352,7 @@ mod tests {
             episode.overview = Some(format!("{title}, en français …"));
             episode.air_date = aired.map(str::to_string);
             episode.runtime = Some(45);
+            episode.production_code = Some(format!("1CC0{number}"));
             episode.image = Some(format!(
                 "https://artworks.thetvdb.com/banners/episodes/70753/{tvdb}.jpg"
             ));
@@ -2402,6 +2426,10 @@ mod tests {
         "translations.nameTranslations[].isPrimary",
         "translations.overviewTranslations[].isPrimary",
     ];
+
+    /// What an episode's credit does not say: TheTVDB's id of the person, and
+    /// their page there. The catalogue files a guest by TMDB's.
+    const NOBODYS_ID: &[&str] = &["characters[].peopleId", "characters[].url"];
 
     /// What TheTVDB writes of a season only where it has it: a name, a
     /// picture; and a company's slug, which is TheTVDB's and is not known
@@ -2774,16 +2802,55 @@ mod tests {
         );
     }
 
-    /// `episodes/{id}/extended`: Kodi. What TheTVDB keeps of one episode
-    /// the catalogue does not — its production code — is null.
+    /// *Covington Cross*'s pilot's people, as the catalogue credits them.
+    fn pilots_people() -> Vec<Credit> {
+        let credit = |credit_type, name: &str, role: Option<&str>| Credit {
+            id: crate::db::new_id(),
+            credit_type,
+            person_name: name.into(),
+            character_name: role.map(String::from),
+            image: None,
+            tmdb_person_id: None,
+            credit_tmdb_id: None,
+            sort_order: 0,
+            is_manual: false,
+            department: None,
+            job: None,
+        };
+        vec![
+            credit(CreditType::Writer, "Gil Grant", None),
+            credit(CreditType::Director, "William Dear", None),
+            credit(CreditType::Guest, "Miles Anderson", Some("King Edward III")),
+        ]
+    }
+
+    /// `episodes/{id}/extended`: Kodi. Its people are the episode's own.
     #[test]
     fn the_extended_episode_kodi_reads_has_thetvdbs_shape() {
         let covington = Covington::new();
+        let people = pilots_people();
+        let pilot = pilot(&covington);
+        let answer = covington.work().episode_extended(&pilot, &people, false);
         assert_same_shape(
             &fixture!("episode-extended")["data"],
-            &Value::Object(covington.work().episode_extended(&pilot(&covington), false)),
-            &["productionCode"],
+            &Value::Object(answer.clone()),
+            NOBODYS_ID,
         );
+        let said: Vec<[&Value; 5]> = answer["characters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| ["type", "peopleType", "personName", "name", "episodeId"].map(|key| &c[key]))
+            .collect();
+        assert_eq!(
+            json!(said),
+            json!([
+                [2, "Writer", "Gil Grant", null, 20492],
+                [1, "Director", "William Dear", null, 20492],
+                [4, "Guest Star", "Miles Anderson", "King Edward III", 20492],
+            ])
+        );
+        assert_eq!(answer["productionCode"], "1CC01");
     }
 
     /// `episodes/{id}/extended?meta=translations`: Jellyfin.
@@ -2792,8 +2859,12 @@ mod tests {
         let covington = Covington::new();
         assert_same_shape(
             &fixture!("episode-extended-translations")["data"],
-            &Value::Object(covington.work().episode_extended(&pilot(&covington), true)),
-            &[PRIMARY, &["productionCode"]].concat(),
+            &Value::Object(covington.work().episode_extended(
+                &pilot(&covington),
+                &pilots_people(),
+                true,
+            )),
+            &[PRIMARY, NOBODYS_ID].concat(),
         );
     }
 
@@ -3059,7 +3130,7 @@ mod tests {
         );
         only_nulled(
             &fixture!("episode-extended")["data"],
-            &Value::Object(work.episode_extended(&placed[0], false)),
+            &Value::Object(work.episode_extended(&placed[0], &[], false)),
             &["seasons[].image", "seasons[].imageType"],
         );
         // A result of a search is written with what it has alone, as

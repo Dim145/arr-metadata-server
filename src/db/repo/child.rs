@@ -355,6 +355,7 @@ pub fn blank_episode(season_number: i32, episode_number: i32) -> Episode {
         air_date_utc: None,
         runtime: None,
         finale_type: None,
+        production_code: None,
         image: None,
         tvdb_id: None,
         tmdb_id: None,

@@ -16,7 +16,7 @@
 
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fmt,
     ops::Range,
 };
@@ -27,8 +27,9 @@ use utoipa::ToSchema;
 
 use crate::{
     domain::{
-        CoverType, CreditType, Episode, EpisodeOrder, Image, MediaItem, MediaKind, OrderKind,
-        PrimaryImages, Season, genre_parts, ids::normalize_imdb_id, lead_images, orders::is_key,
+        CoverType, Credit, CreditType, Episode, EpisodeOrder, Image, MediaItem, MediaKind,
+        OrderKind, PrimaryImages, Season, genre_parts, ids::normalize_imdb_id, lead_images,
+        orders::is_key,
     },
     service::{
         language,
@@ -991,7 +992,30 @@ impl<'a> Layout<'a> {
     }
 }
 
+/// The catalogue's seasons these episodes are of, as the work numbers them,
+/// whichever order they are placed by: whose episodes' credits are to be
+/// read ([`Series::with_episode_credits`]).
+pub fn held_seasons<'e>(episodes: impl IntoIterator<Item = &'e Episode>) -> Vec<i32> {
+    let seasons: BTreeSet<i32> = episodes
+        .into_iter()
+        .map(|episode| episode.season_number)
+        .collect();
+    seasons.into_iter().collect()
+}
+
+impl Layout<'_> {
+    /// Its episodes, season after season.
+    pub fn episodes(&self) -> impl Iterator<Item = &Episode> {
+        self.seasons.iter().flat_map(Laid::episodes)
+    }
+}
+
 impl Laid<'_> {
+    /// Its episodes, in order.
+    pub fn episodes(&self) -> impl Iterator<Item = &Episode> {
+        self.episodes.iter().map(|(_, episode)| episode.as_ref())
+    }
+
     pub fn episode(&self, number: i32) -> Option<&Episode> {
         self.episodes
             .iter()
@@ -1025,6 +1049,9 @@ pub struct Series<'a> {
     rating: Option<String>,
     show: Line,
     pictures: Pictures,
+    /// The credits of its episodes, by the episode's own id
+    /// ([`Self::with_episode_credits`]).
+    credits: HashMap<&'a str, Vec<Credit>>,
 }
 
 impl<'a> Series<'a> {
@@ -1053,7 +1080,33 @@ impl<'a> Series<'a> {
                 art: pictures.art.clone(),
             },
             pictures,
+            credits: HashMap::new(),
         }
+    }
+
+    /// The credits of its episodes — their guests, their directors and
+    /// writers — each by its episode's numbers in the catalogue's own
+    /// numbering, whichever order the episodes are drawn in, as
+    /// [`crate::db::repo::item::episode_credits`] reads them for the seasons
+    /// [`held_seasons`] names. Kept by the episode's id: an order's own
+    /// record of an episode the work does not hold has numbers too, and
+    /// nobody's credits.
+    pub fn with_episode_credits(mut self, credits: Vec<(i32, i32, Credit)>) -> Self {
+        let held: HashMap<(i32, i32), &'a str> = self
+            .item
+            .episodes
+            .iter()
+            .map(|episode| {
+                let numbers = (episode.season_number, episode.episode_number);
+                (numbers, episode.id.as_str())
+            })
+            .collect();
+        for (season, number, credit) in credits {
+            if let Some(id) = held.get(&(season, number)) {
+                self.credits.entry(id).or_default().push(credit);
+            }
+        }
+        self
     }
 
     /// The series, with the orders it may be asked in as `SeasonType` —
@@ -1247,6 +1300,8 @@ impl<'a> Series<'a> {
             .image
             .as_deref()
             .map(|url| absolute(self.drawn.origin, url));
+        let credits = self.credits.get(episode.id.as_str());
+        let people = people_of(credits.into_iter().flatten(), self.drawn, true);
 
         PlexMetadata {
             rating_key: key.to_string(),
@@ -1285,6 +1340,10 @@ impl<'a> Series<'a> {
             grandparent_thumb: self.show.thumb.clone(),
             grandparent_art: self.show.art.clone(),
             guids: guids(None, episode.tmdb_id, episode.tvdb_id),
+            roles: people.roles,
+            directors: people.directors,
+            producers: people.producers,
+            writers: people.writers,
             ..Default::default()
         }
     }
@@ -1474,8 +1533,19 @@ struct People {
     writers: Vec<PlexPerson>,
 }
 
+/// A work's: a series' guest stars are no part of its cast.
 fn people(item: &MediaItem, drawn: &Drawn<'_>) -> People {
-    let mut credits: Vec<_> = item.credits.iter().collect();
+    people_of(&item.credits, drawn, false)
+}
+
+/// These credits', the guests among the cast where `guests` says so: on the
+/// episode they are the guests of.
+fn people_of<'c>(
+    credits: impl IntoIterator<Item = &'c Credit>,
+    drawn: &Drawn<'_>,
+    guests: bool,
+) -> People {
+    let mut credits: Vec<_> = credits.into_iter().collect();
     credits.sort_by_key(|credit| credit.sort_order);
 
     let mut people = People {
@@ -1498,17 +1568,16 @@ fn people(item: &MediaItem, drawn: &Drawn<'_>) -> People {
             order,
         };
         match credit.credit_type {
-            CreditType::Actor => {
+            CreditType::Guest if !guests => {}
+            CreditType::Actor | CreditType::Guest => {
                 let order = people.roles.len() + 1;
                 people.roles.push(person(Some(order)));
             }
             CreditType::Director => people.directors.push(person(None)),
             CreditType::Producer => people.producers.push(person(None)),
             CreditType::Writer => people.writers.push(person(None)),
-            // A series' guest stars are no part of its cast, and the
-            // catalogue keeps no episode's own; and Plex has no place for
-            // the rest of the crew.
-            CreditType::Guest | CreditType::Crew => {}
+            // Plex has no place for the rest of the crew.
+            CreditType::Crew => {}
         }
     }
     people

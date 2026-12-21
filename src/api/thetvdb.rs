@@ -2626,7 +2626,26 @@ mod local {
             let source = self.source();
             let work = found.work(&self.stored, &source);
             let data = if extended {
-                work.episode_extended(&placed, query.meta("translations"))
+                // Not of an episode an order keeps and the work does not:
+                // its numbers are the order's.
+                let mut credits = Vec::new();
+                if !placed.own {
+                    let (season, number) =
+                        (placed.episode.season_number, placed.episode.episode_number);
+                    credits = repo::item::episode_credits(&self.state.db, &media, &[season])
+                        .await?
+                        .into_iter()
+                        .filter(|(_, of, _)| *of == number)
+                        .map(|(_, _, mut credit)| {
+                            credit.image = credit.image.and_then(|url| {
+                                let media = &self.state.media;
+                                media.for_elsewhere(&media.localized(&url))
+                            });
+                            credit
+                        })
+                        .collect();
+                }
+                work.episode_extended(&placed, &credits, query.meta("translations"))
             } else {
                 work.episode_record(&placed)
             };
@@ -3856,6 +3875,7 @@ mod tests {
             air_date_utc: None,
             runtime: None,
             finale_type: None,
+            production_code: None,
             image: None,
             tvdb_id,
             tmdb_id: None,
@@ -5766,8 +5786,19 @@ mod relayed {
             episode.tvdb_id = Some(id);
             episode.title = title.into();
             episode.air_date = Some(format!("2026-02-0{number}"));
+            episode.production_code = Some(format!("1LLH0{number}"));
             item.episodes.push(episode);
         }
+        item.people.episodes = vec![crate::domain::person::EpisodeCredit {
+            season_number: 1,
+            episode_number: 2,
+            tmdb_episode_id: None,
+            credit: serde_json::from_value(json!({
+                "id": crate::db::new_id(), "creditType": "guest", "personName": "Une invitée",
+                "characterName": "La naufragée", "sortOrder": 0, "isManual": false,
+            }))
+            .expect("a credit"),
+        }];
         item.credits = vec![
             serde_json::from_value(json!({
                 "id": crate::db::new_id(), "creditType": "actor", "personName": "Hidden Actor",
@@ -5940,6 +5971,11 @@ mod relayed {
             "nothing held in English"
         );
         assert_eq!(episode["data"]["seasons"][0]["id"], json!(990_521));
+        assert_eq!(episode["data"]["productionCode"], json!("1LLH02"));
+        let guest = &episode["data"]["characters"][0];
+        assert_eq!(guest["personName"], json!("Une invitée"));
+        assert_eq!(guest["name"], json!("La naufragée"));
+        assert_eq!(guest["episodeId"], json!(990_512));
         let (_, french) = get(&state, "/v4/episodes/990511/translations/fra", &key).await;
         assert_eq!(french["data"]["name"], json!("Le phare"));
         // In German, held nowhere here: TheTVDB's.

@@ -71,6 +71,7 @@ fn episode(season: i32, number: i32, title: &str) -> Episode {
         air_date_utc: None,
         runtime: Some(47),
         finale_type: None,
+        production_code: None,
         image: None,
         tvdb_id: None,
         tmdb_id: None,

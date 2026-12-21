@@ -302,7 +302,13 @@ async fn metadata(
         } => {
             let layout = Layout::asked(&item, &orders, order.as_deref());
             let laid = layout.season(*number).ok_or(AppError::NotFound)?;
-            Series::new(&item, show, &layout, &drawn).season(laid, with_children)
+            let mut credits = Vec::new();
+            if with_children {
+                credits = episode_credits(&state, &item, laid.episodes()).await?;
+            }
+            Series::new(&item, show, &layout, &drawn)
+                .with_episode_credits(credits)
+                .season(laid, with_children)
         }
         Key::Episode {
             show,
@@ -313,7 +319,10 @@ async fn metadata(
             let layout = Layout::asked(&item, &orders, order.as_deref());
             let laid = layout.season(*season).ok_or(AppError::NotFound)?;
             let episode = laid.episode(*number).ok_or(AppError::NotFound)?;
-            Series::new(&item, show, &layout, &drawn).episode(laid, *number, episode)
+            let credits = episode_credits(&state, &item, [episode]).await?;
+            Series::new(&item, show, &layout, &drawn)
+                .with_episode_credits(credits)
+                .episode(laid, *number, episode)
         }
     };
     Ok(Json(plex::container(vec![answer], 0, 1)))
@@ -367,9 +376,12 @@ async fn children(
         } => {
             let layout = Layout::asked(&item, &orders, order.as_deref());
             let laid = layout.season(*number).ok_or(AppError::NotFound)?;
-            let series = Series::new(&item, show, &layout, &drawn);
             let total = laid.episodes.len();
-            (series.episodes_of(laid, page.range(total)), total)
+            let range = page.range(total);
+            let page = laid.episodes().skip(range.start).take(range.len());
+            let credits = episode_credits(&state, &item, page).await?;
+            let series = Series::new(&item, show, &layout, &drawn).with_episode_credits(credits);
+            (series.episodes_of(laid, range), total)
         }
         Key::Movie(_) | Key::Episode { .. } => (Vec::new(), 0),
     };
@@ -416,7 +428,10 @@ async fn grandchildren(
             let layout = Layout::asked(&item, &orders, query.episode_order.as_deref());
             let series = Series::new(&item, work, &layout, &drawn);
             let total = series.episode_count();
-            (series.episodes(page.range(total)), total)
+            let range = page.range(total);
+            let page = layout.episodes().skip(range.start).take(range.len());
+            let credits = episode_credits(&state, &item, page).await?;
+            (series.with_episode_credits(credits).episodes(range), total)
         }
         _ => (Vec::new(), 0),
     };
@@ -653,6 +668,23 @@ async fn served(
         MediaKind::Movie => Vec::new(),
     };
     Ok((item, orders))
+}
+
+/// The credits of these episodes' seasons — guests, directors, writers —
+/// with their portraits at the copies kept here, as the work's cast is
+/// given; what a match answers goes without, Plex asking for the episode it
+/// chose.
+async fn episode_credits<'e>(
+    state: &AppState,
+    item: &MediaItem,
+    episodes: impl IntoIterator<Item = &'e crate::domain::Episode>,
+) -> AppResult<Vec<(i32, i32, crate::domain::Credit)>> {
+    let seasons = plex::held_seasons(episodes);
+    let mut credits = repo::item::episode_credits(&state.db, &item.id, &seasons).await?;
+    for (_, _, credit) in &mut credits {
+        credit.image = credit.image.take().map(|url| state.media.localized(&url));
+    }
+    Ok(credits)
 }
 
 /// The work as the catalogue holds it, whole, when it holds it: what a
@@ -1407,6 +1439,23 @@ mod tests {
             episode.air_date = Some(aired.into());
             work.episodes.push(episode);
         }
+        work.people.episodes = [
+            ("guest", "Une invitée", Some("Kaoru")),
+            ("director", "Un réalisateur", None),
+            ("crew", "Un monteur", None),
+        ]
+        .into_iter()
+        .map(|(kind, name, role)| crate::domain::person::EpisodeCredit {
+            season_number: 1,
+            episode_number: 1,
+            tmdb_episode_id: None,
+            credit: serde_json::from_value(json!({
+                "id": crate::db::new_id(), "creditType": kind, "personName": name,
+                "characterName": role, "sortOrder": 0, "isManual": false,
+            }))
+            .expect("a credit"),
+        })
+        .collect();
         store(state, &work).await;
         let place = PlacedEpisode::of_tvdb;
         repo::order::replace_source(
@@ -2066,6 +2115,57 @@ mod tests {
             keys,
             ["episode-tvdb-416802-s1e2", "episode-tvdb-416802-s2e1"]
         );
+    }
+
+    /// An episode's guests are its cast, and its director its own, wherever
+    /// Plex reads the episode and whichever order numbers it; the series'
+    /// cast is the series' alone, and the rest of the crew has no place.
+    #[tokio::test]
+    async fn an_episodes_guests_and_its_director_are_listed_on_it() {
+        let state = server().await;
+        kenshin(&state).await;
+        let people = |episode: &Value| {
+            (
+                episode["Role"][0]["tag"].clone(),
+                episode["Role"][0]["role"].clone(),
+                episode["Director"][0]["tag"].clone(),
+            )
+        };
+        let theirs = (
+            json!("Une invitée"),
+            json!("Kaoru"),
+            json!("Un réalisateur"),
+        );
+        for (uri, at) in [
+            ("episode-tvdb-416802-s1e1", 0),
+            ("season-tvdb-416802-s1/children", 0),
+            ("show-tvdb-416802/grandchildren", 0),
+            // The DVD order puts it second.
+            ("episode-tvdb-416802-s1e2-dvd", 0),
+            ("season-tvdb-416802-s1-dvd/children", 1),
+        ] {
+            let (status, answer) = ask(&state, &format!("/plex/library/metadata/{uri}"), &[]).await;
+            assert_eq!(status, StatusCode::OK, "{uri}: {answer}");
+            let listed = answer["MediaContainer"]["Metadata"].as_array().unwrap();
+            assert_eq!(people(&listed[at]), theirs, "{uri}");
+            assert_eq!(listed[at]["Role"].as_array().unwrap().len(), 1, "{uri}");
+            for (other, episode) in listed.iter().enumerate() {
+                assert!(
+                    other == at || episode["Role"][0].is_null(),
+                    "{uri}: {episode}"
+                );
+            }
+        }
+        let (_, answer) = ask(
+            &state,
+            "/plex/library/metadata/season-tvdb-416802-s1?includeChildren=1",
+            &[],
+        )
+        .await;
+        let season = &answer["MediaContainer"]["Metadata"][0];
+        assert_eq!(people(&season["Children"]["Metadata"][0]), theirs);
+        let (_, answer) = ask(&state, "/plex/library/metadata/show-tvdb-416802", &[]).await;
+        assert!(answer["MediaContainer"]["Metadata"][0]["Role"][0].is_null());
     }
 
     #[tokio::test]

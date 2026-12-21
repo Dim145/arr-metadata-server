@@ -620,6 +620,7 @@ fn to_item(show: &Show, episodes: &[EpisodeRecord]) -> MediaItem {
                     .and_then(instant),
                 runtime: record.runtime.filter(|r| *r > 0),
                 finale_type: None,
+                production_code: None,
                 image: record.image.as_ref().and_then(|i| i.original.clone()),
                 tvdb_id: None,
                 tmdb_id: None,

@@ -1540,6 +1540,7 @@ fn episodes(series: &SeriesExtended) -> Vec<Episode> {
                 air_date: aired,
                 runtime: record.runtime.filter(|r| *r > 0),
                 finale_type: non_empty(record.finale_type.as_deref()),
+                production_code: None,
                 image: non_empty(record.image.as_deref()).map(|i| absolute(&i)),
                 tvdb_id: record.id,
                 tmdb_id: None,

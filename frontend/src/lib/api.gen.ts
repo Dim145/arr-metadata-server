@@ -6046,6 +6046,8 @@ export interface components {
             /** Format: int32 */
             runtime?: number | null;
             finaleType?: string | null;
+            /** @description The code the studio numbers it by, `1ACX01`, as TMDB gives it. */
+            productionCode?: string | null;
             image?: string | null;
             /** Format: int64 */
             tvdbId?: number | null;
@@ -6713,13 +6715,13 @@ export interface components {
             listMode: components["schemas"]["ListPlacement"];
             /** @description When it runs: five cron fields, by the clock of `timeZone`. */
             cron: string;
-            /** @description A language the episode texts of each series are fetched in. */
-            language?: string | null;
             /**
              * @description The time zone every schedule goes by, `Europe/Paris`: the setting
              *     `schedule.timeZone`, UTC until it is set.
              */
             timeZone: string;
+            /** @description A language the episode texts of each series are fetched in. */
+            language?: string | null;
             /** @description Whether the works it brings in are switched on. */
             enableWorks: boolean;
             isEnabled: boolean;
@@ -9024,13 +9026,13 @@ export interface components {
              *     open — or an expression's next moments.
              */
             next: string[];
-        };
-        /** @enum {string} */
             /**
              * @description The time zone its times are read in: the setting `schedule.timeZone`,
              *     UTC until it is set.
              */
             timeZone: string;
+        };
+        /** @enum {string} */
         Scope: "server" | "client" | "peer";
         /** @description What a search found, kind by kind, the best of each first. */
         SearchHits: {
@@ -9799,13 +9801,13 @@ export interface components {
             to?: string | null;
             /** @description The five fields, for a cron schedule. */
             cron?: string | null;
-            /** @description Who set it, as the journal names them: read, never written. */
-            updatedBy?: string | null;
             /**
              * @description The time zone its times are in, `Europe/Paris` — every schedule's, as
              *     the setting `schedule.timeZone` names it: read, never written.
              */
             timeZone?: string | null;
+            /** @description Who set it, as the journal names them: read, never written. */
+            updatedBy?: string | null;
             /** @description When: read, never written. */
             updatedAt?: string | null;
         };

@@ -124,6 +124,10 @@ Emby have no square picture, and are given none. Banners, clear art, landscapes,
 and disc art have no word in Plex, and are not sent. Plex is given the pictures as they
 were fetched, JPEG and PNG, never the WebP copies this server's own pages are given.
 
+A work's cast, director, producers and writers are its credits. An episode's are its
+own: its guests as `Role`, then its director and its writers — a guest is no part of the
+series' cast, and which of the regulars are in an episode is nobody's record here.
+
 ### Rating keys
 
 A rating key names a work by the identifier it is best known by, so that it

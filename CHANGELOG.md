@@ -24,6 +24,12 @@ may change what the API or the configuration means, and says so here.
   after the task, with the run's id in the history, the calls it made to the
   providers under it, and why it failed. The lines of the log written
   meanwhile name the trace.
+- **An episode's guests, director and writers go to Plex** with the episode,
+  and to TheTVDB's clients in the episode's extended record from the relay, as
+  they already went to TMDB's.
+- An episode keeps its production code, `1ACX01`, as TMDB gives it: on its
+  page, in the native API, and in both relays' records of it. A work held
+  already gains them at its next refresh.
 
 ### Changed
 

@@ -553,6 +553,7 @@ pub fn to_item(show: &ShowResource) -> MediaItem {
             air_date_utc: e.air_date_utc.clone(),
             runtime: e.runtime,
             finale_type: e.finale_type.clone(),
+            production_code: None,
             image: e.image.clone(),
             tvdb_id: e.tvdb_id,
             tmdb_id: None,

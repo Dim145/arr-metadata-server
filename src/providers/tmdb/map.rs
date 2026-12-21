@@ -290,6 +290,7 @@ fn episodes(seasons: &[models::Season]) -> Vec<Episode> {
                 air_date_utc,
                 runtime: ep.runtime,
                 finale_type: finale_type(ep.episode_type.as_deref()),
+                production_code: non_empty(ep.production_code.as_deref()),
                 image: ep.still_path.as_deref().map(image_url),
                 tvdb_id: None,
                 tmdb_id: ep.id,
@@ -2034,6 +2035,7 @@ mod tests {
             vote_average: None,
             vote_count: None,
             episode_type: None,
+            production_code: None,
             guest_stars: Vec::new(),
             crew: Vec::new(),
         }
@@ -2460,6 +2462,7 @@ mod fixtures {
             vote_average: None,
             vote_count: None,
             episode_type: None,
+            production_code: None,
             guest_stars: Vec::new(),
             crew: Vec::new(),
         };
@@ -2856,6 +2859,7 @@ mod fixtures {
                 "season_number": 1,
                 "episode_number": 1,
                 "name": "Pilot",
+                "production_code": "1ACX01",
                 "guest_stars": [
                     { "id": 2, "credit_id": "g2", "name": "Second Guest", "character": "B", "order": 1 },
                     { "id": 1, "credit_id": "g1", "name": "Mayumi Tanaka", "original_name": "田中真弓",
@@ -2934,6 +2938,7 @@ mod fixtures {
         );
         let crew = &item.people.episodes[1].credit;
         assert_eq!(item.people.of(crew), None, "TMDB says nothing more of him");
+        assert_eq!(item.episodes[0].production_code.as_deref(), Some("1ACX01"));
     }
 
     #[test]

@@ -1332,6 +1332,7 @@ mod tests {
             air_date_utc: None,
             runtime: Some(58),
             finale_type: None,
+            production_code: None,
             image: None,
             tvdb_id: Some(1),
             tmdb_id: Some(2),

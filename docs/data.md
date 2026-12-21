@@ -228,12 +228,17 @@ they answer from the catalogue (see [The relays](relays.md#answering-from-the-ca
 
 TMDB's season documents, which a series is read with already, name each episode's **guests**, its **director**
 and its **writers**. They are kept on that episode, not on the work: the work's cast and crew — what Sonarr,
-Radarr, Plex and the NFO are given — are what they were. An episode is the work's own, as TheTVDB may number
+Radarr, Plex and the NFO are given of it — are what they were. Plex's episode lists its own guests, director and
+writers, and so do TMDB's and TheTVDB's records of it from the relays. An episode is the work's own, as TheTVDB may number
 it: TMDB's id of the episode places the credit on the episode the merge gave that id, and a credit of an episode
 the work does not list is left out. Each episode keeps as many guests as `tmdb.castLimit` keeps of the cast, in
 TMDB's order; never a producer, whom a series credits on every episode. A refresh that brings no episode credits
 — TMDB not asked, or not answering — keeps those held. A person's page lists them under the series, with how
 many episodes and which years.
+
+The same documents give the episode's **production code**, the studio's own number for it — `1ACX01`: it is on
+the episode's page, in the native API as `productionCode`, and in both relays' records of the episode. An episode
+held before it was kept gains it at the work's next refresh.
 
 ### Each person a record
 
@@ -278,15 +283,15 @@ hidden is neither in the index nor found by the search. Each of these writes is 
 record it was made to: `person.created`, `person.updated`, `person.merged`, `person.split` and
 `person.credited`.
 
-## A season's title in other languages
-
-A season's **title and synopsis** are kept in every language TMDB has them in, read with the season's
-document a refresh asks for anyway. A text locked on the season in a language comes before them.
-
 **Somebody credited nowhere any more** — their work deleted, their credit gone from TMDB's answer — is
 forgotten within the day that follows, as a character nobody plays is: the record goes, and its id is found
 no more. Not a record made or put right by hand, nor one merged into another or that another was merged into,
 nor one a change that can still be undone would bring a credit back to.
+
+## A season's title in other languages
+
+A season's **title and synopsis** are kept in every language TMDB has them in, read with the season's
+document a refresh asks for anyway. A text locked on the season in a language comes before them.
 
 Works already held gain what this section and the ones above describe at their next refresh.
 

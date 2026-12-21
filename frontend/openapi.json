@@ -14858,6 +14858,13 @@
               "null"
             ]
           },
+          "productionCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The code the studio numbers it by, `1ACX01`, as TMDB gives it."
+          },
           "image": {
             "type": [
               "string",
@@ -16545,6 +16552,7 @@
           "source",
           "listMode",
           "cron",
+          "timeZone",
           "enableWorks",
           "isEnabled",
           "createdAt",
@@ -16552,7 +16560,6 @@
         ],
         "properties": {
           "id": {
-          "timeZone",
             "type": "string"
           },
           "name": {
@@ -22457,6 +22464,10 @@
               "type": "string"
             },
             "description": "The next few, from now: a window's next openings — now, when it is\nopen — or an expression's next moments."
+          },
+          "timeZone": {
+            "type": "string",
+            "description": "The time zone its times are read in: the setting `schedule.timeZone`,\nUTC until it is set."
           }
         }
       },
@@ -22464,10 +22475,6 @@
         "type": "string",
         "enum": [
           "server",
-          },
-          "timeZone": {
-            "type": "string",
-            "description": "The time zone its times are read in: the setting `schedule.timeZone`,\nUTC until it is set."
           "client",
           "peer"
         ]
@@ -24675,19 +24682,19 @@
             ],
             "description": "The five fields, for a cron schedule."
           },
-          "updatedBy": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Who set it, as the journal names them: read, never written."
-          },
           "timeZone": {
             "type": [
               "string",
               "null"
             ],
             "description": "The time zone its times are in, `Europe/Paris` — every schedule's, as\nthe setting `schedule.timeZone` names it: read, never written."
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who set it, as the journal names them: read, never written."
           },
           "updatedAt": {
             "type": [

@@ -3807,6 +3807,7 @@ mod tests {
             air_date_utc: None,
             runtime: Some(48),
             finale_type: None,
+            production_code: None,
             image: Some("https://image.tmdb.org/t/p/original/still.jpg".into()),
             tvdb_id: None,
             tmdb_id,
@@ -4414,6 +4415,7 @@ mod relayed {
             air_date_utc: None,
             runtime: None,
             finale_type: None,
+            production_code: None,
             image: None,
             tvdb_id: None,
             tmdb_id: Some(62085),
@@ -4742,6 +4744,7 @@ mod relayed {
             air_date_utc: None,
             runtime: Some(58),
             finale_type: None,
+            production_code: None,
             image: None,
             tvdb_id: None,
             tmdb_id: Some(990_921),
@@ -5379,6 +5382,7 @@ mod local {
             air_date_utc: None,
             runtime: Some(24),
             finale_type: None,
+            production_code: None,
             image: None,
             tvdb_id: None,
             tmdb_id: None,
@@ -5772,6 +5776,7 @@ mod local {
         series.slug = "feuilleton-aux-invites-e3".into();
         series.is_manual = true;
         series.episodes = vec![episode(1, 1), episode(1, 2)];
+        series.episodes[0].production_code = Some("1ACX01".into());
         let mut guest = actor("Une invitée", 990_801);
         guest.credit_type = CreditType::Guest;
         guest.character_name = Some("La voisine".into());
@@ -5802,6 +5807,8 @@ mod local {
         assert_eq!(first["crew"][0]["job"], json!("Director"));
         assert_eq!(first["crew"][0]["department"], json!("Directing"));
         assert_eq!(season["episodes"][1]["guest_stars"], json!([]));
+        assert_eq!(first["production_code"], json!("1ACX01"));
+        assert_eq!(season["episodes"][1]["production_code"], json!(""));
 
         // Its own credits: the series' regulars in it are not the
         // catalogue's to say.

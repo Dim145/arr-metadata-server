@@ -74,6 +74,7 @@ pub(super) fn sample() -> MediaItem {
         air_date_utc: Some("2026-01-05T00:00:00Z".into()),
         runtime: Some(42),
         finale_type: None,
+        production_code: None,
         image: None,
         tvdb_id: None,
         tmdb_id: Some(99),

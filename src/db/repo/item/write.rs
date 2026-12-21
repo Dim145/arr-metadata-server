@@ -525,9 +525,9 @@ async fn replace_children(db: &Db, tx: &mut Transaction<'_, Any>, item: &MediaIt
                  (id, media_id, season_number, episode_number, absolute_episode_number,
                   aired_after_season_number, aired_before_season_number,
                   aired_before_episode_number, title, overview, air_date, air_date_utc,
-                  runtime, finale_type, image, tvdb_id, tmdb_id, rating_value,
-                  rating_count, is_manual, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                  runtime, finale_type, production_code, image, tvdb_id, tmdb_id,
+                  rating_value, rating_count, is_manual, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
              ON CONFLICT (media_id, season_number, episode_number) DO UPDATE SET
                  absolute_episode_number = excluded.absolute_episode_number,
                  aired_after_season_number = excluded.aired_after_season_number,
@@ -539,6 +539,7 @@ async fn replace_children(db: &Db, tx: &mut Transaction<'_, Any>, item: &MediaIt
                  air_date_utc = excluded.air_date_utc,
                  runtime = excluded.runtime,
                  finale_type = excluded.finale_type,
+                 production_code = excluded.production_code,
                  image = excluded.image,
                  tvdb_id = excluded.tvdb_id,
                  tmdb_id = excluded.tmdb_id,
@@ -565,6 +566,7 @@ async fn replace_children(db: &Db, tx: &mut Transaction<'_, Any>, item: &MediaIt
         .bind(&ep.air_date_utc)
         .bind(ep.runtime)
         .bind(&ep.finale_type)
+        .bind(&ep.production_code)
         .bind(&ep.image)
         .bind(ep.tvdb_id)
         .bind(ep.tmdb_id)

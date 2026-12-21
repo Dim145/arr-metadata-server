@@ -499,6 +499,10 @@ lists — from the first work held that lists it and the caller may see. A TheTV
 id held nowhere here is TheTVDB's to answer; a negative id held nowhere, or a
 character played by a hidden credit, is a `404`.
 
+An episode's extended record lists its own people as `characters`: its guests, its
+director and its writers, as the catalogue credits them on the episode, each under a
+negative id, with no id of TheTVDB's for the person — and its `productionCode`.
+
 A search lists, on its first page, the series and films the catalogue finds by the
 term before TheTVDB's own results, none twice, and counts them with TheTVDB's; when
 TheTVDB fails, the catalogue's alone. A search by an id elsewhere

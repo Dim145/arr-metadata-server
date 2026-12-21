@@ -693,6 +693,9 @@ pub struct Episode {
     pub runtime: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finale_type: Option<String>,
+    /// The code the studio numbers it by, `1ACX01`, as TMDB gives it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub production_code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

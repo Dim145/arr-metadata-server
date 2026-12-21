@@ -489,8 +489,8 @@ async fn load_episodes(db: &Db, media_id: &str) -> Result<Vec<Episode>> {
 pub(super) const EPISODE_COLUMNS: &str =
     "id, season_number, episode_number, absolute_episode_number,
     aired_after_season_number, aired_before_season_number, aired_before_episode_number,
-    title, overview, air_date, air_date_utc, runtime, finale_type, image, tvdb_id, tmdb_id,
-    rating_value, rating_count, is_manual";
+    title, overview, air_date, air_date_utc, runtime, finale_type, production_code, image,
+    tvdb_id, tmdb_id, rating_value, rating_count, is_manual";
 
 pub(super) fn map_episode(row: &sqlx::any::AnyRow) -> Result<Episode> {
     let rating = match (row.opt_real("rating_value")?, row.opt_big("rating_count")?) {
@@ -515,6 +515,7 @@ pub(super) fn map_episode(row: &sqlx::any::AnyRow) -> Result<Episode> {
         air_date_utc: row.opt_text("air_date_utc")?,
         runtime: row.opt_int("runtime")?,
         finale_type: row.opt_text("finale_type")?,
+        production_code: row.opt_text("production_code")?,
         image: row.opt_text("image")?,
         tvdb_id: row.opt_big("tvdb_id")?,
         tmdb_id: row.opt_big("tmdb_id")?,

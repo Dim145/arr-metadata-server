@@ -727,6 +727,7 @@ mod tests {
                     vote_average: None,
                     vote_count: None,
                     episode_type: None,
+                    production_code: None,
                     guest_stars: Vec::new(),
                     crew: Vec::new(),
                 })

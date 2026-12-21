@@ -808,6 +808,7 @@ fn merge_episodes(into: &mut [Episode], other: Vec<Episode>, by_day: bool) {
             fill(&mut existing.air_date, episode.air_date);
             fill(&mut existing.air_date_utc, episode.air_date_utc);
             fill(&mut existing.finale_type, episode.finale_type);
+            fill(&mut existing.production_code, episode.production_code);
             fill(&mut existing.image, episode.image);
 
             existing.runtime = existing.runtime.or(episode.runtime);

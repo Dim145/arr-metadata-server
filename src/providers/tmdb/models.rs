@@ -204,6 +204,9 @@ pub struct Episode {
     pub vote_count: Option<i64>,
     /// `finale`, `mid_season`, … on recent API versions.
     pub episode_type: Option<String>,
+    /// The studio's own number for it, `1ACX01`; empty where TMDB has none.
+    #[serde(default)]
+    pub production_code: Option<String>,
     /// Who was a guest on it, in TMDB's order: a season's document carries
     /// them with each episode.
     #[serde(default)]
@@ -645,6 +648,7 @@ mod tests {
             vote_average: None,
             vote_count: None,
             episode_type: None,
+            production_code: None,
             guest_stars: Vec::new(),
             crew: Vec::new(),
         }

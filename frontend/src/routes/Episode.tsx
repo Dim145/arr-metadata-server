@@ -264,6 +264,11 @@ function Card({ item, episode }: { item: MediaItem; episode: EpisodeData }) {
               ) : null}
               {item.network ? <Field label={t.work.network}>{item.network}</Field> : null}
               {episode.runtime ? <Field label={t.work.runtime}>{fmt.runtime(episode.runtime, locale)}</Field> : null}
+              {episode.productionCode ? (
+                <Field label={t.episode.productionCode}>
+                  <span className="font-mono text-body-sm">{episode.productionCode}</span>
+                </Field>
+              ) : null}
               {links.map((link) => (
                 <Field key={link.source} label={providerName(link.source)}>
                   <ExternalLink href={link.href} className="font-mono text-body-sm tabular-nums">
