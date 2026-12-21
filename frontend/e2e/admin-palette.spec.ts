@@ -100,14 +100,18 @@ test.describe('the administration’s palette', () => {
   test('lists the tasks to run, and says which cannot be run now', async ({ page, isMobile }) => {
     test.skip(isMobile, 'a keyboard shortcut is a desktop thing')
     await signIn(page)
-    const tasks = (await (await page.request.get('/api/v1/tasks')).json()) as { id: string; blocked?: string }[]
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await openPalette(page)
     await palette(page).fill('task')
     await page.getByRole('option', { name: /run a task|lancer une tâche/i }).click()
-    await expect(page.getByRole('option')).toHaveCount(tasks.length)
-    const blocked = tasks.filter((task) => task.blocked).length
-    await expect(page.locator('[role="option"][aria-disabled="true"]')).toHaveCount(blocked)
+    // Read again at each look: a task that is running keeps those under its
+    // lock from being run, until it ends.
+    await expect(async () => {
+      const tasks = (await (await page.request.get('/api/v1/tasks')).json()) as { id: string; blocked?: string }[]
+      const blocked = tasks.filter((task) => task.blocked).length
+      expect(await page.getByRole('option').count()).toBe(tasks.length)
+      expect(await page.locator('[role="option"][aria-disabled="true"]').count()).toBe(blocked)
+    }).toPass({ timeout: 10_000 })
     await page.keyboard.press('Escape')
   })
 })
