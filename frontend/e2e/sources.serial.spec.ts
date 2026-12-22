@@ -24,6 +24,7 @@ async function signIn(page: Page) {
 /** The names the page writes providers under. */
 const NAMES: Record<string, string> = {
   anilist: 'AniList',
+  animethemes: 'AnimeThemes',
   fanart: 'Fanart.tv',
   fankai: 'Fankai',
   fankaiwiki: 'Wiki Fankai',

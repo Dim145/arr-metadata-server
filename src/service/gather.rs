@@ -19,10 +19,14 @@
 //! all the same: what it gave before stands — and once it has said so long
 //! enough, its numbering is kept as it was served (`service::numbering`).
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    pin::Pin,
+};
 
 use anyhow::Result;
 use chrono::{TimeDelta, Utc};
+use futures::{FutureExt as _, future::BoxFuture};
 use serde::Serialize;
 use serde_json::Value;
 use utoipa::ToSchema;
@@ -56,6 +60,7 @@ const SUPPLEMENTS: &[&str] = &[
     names::ANILIST,
     names::MAL,
     names::FANKAI_WIKI,
+    names::ANIMETHEMES,
 ];
 
 /// What one provider returned: its raw body, and the canonical form of it.
@@ -159,7 +164,30 @@ const ADULT_AUTHORITIES: &[&str] = &[names::ANILIST, names::MAL];
 /// `tmdb_id` and `tvdb_id` are what resolution worked out; either may be absent.
 /// No language: each provider now reads the one setting that says which, and
 /// Skyhook speaks only English whatever anyone asks for.
-pub async fn series(
+///
+/// Boxed where it is made: see [`on_the_heap`].
+pub fn series(
+    state: &AppState,
+    tmdb_id: Option<i64>,
+    tvdb_id: Option<i64>,
+) -> BoxFuture<'_, Result<Option<MediaItem>>> {
+    gathered_series(state, tmdb_id, tvdb_id).boxed()
+}
+
+/// What `make` makes, on the heap, never having been in its caller's frame.
+///
+/// Every provider's state machine at once, inline, sits in the future of
+/// whoever awaits it — a client's handler, the sweep — on a thread with two
+/// megabytes of stack, and a debug build keeps a copy in the frame of each
+/// of them, `Box::pin` called there or not: the Plex match path overflowed
+/// that way. Made and boxed in a call that has returned by the time it is
+/// polled, it is in none.
+#[inline(never)]
+fn on_the_heap<F: Future>(make: impl FnOnce() -> F) -> Pin<Box<F>> {
+    Box::pin(make())
+}
+
+async fn gathered_series(
     state: &AppState,
     tmdb_id: Option<i64>,
     tvdb_id: Option<i64>,
@@ -174,12 +202,7 @@ pub async fn series(
         None => (None, false),
     };
 
-    // The fan-out on the heap: every provider's state machine at once, which
-    // inline would sit in the future of whoever awaits this — a client's
-    // handler, the sweep — on a thread with two megabytes of stack in a
-    // debug build, which the Plex match path overflowed. Boxed here, it is
-    // boxed for every caller.
-    let (from_tmdb, from_tvdb, from_skyhook, from_fanart, from_tvmaze) = Box::pin(async {
+    let (from_tmdb, from_tvdb, from_skyhook, from_fanart, from_tvmaze) = on_the_heap(|| async {
         tokio::join!(
             series_from_tmdb(state, tmdb_id),
             series_from_tvdb(state, tvdb_id),
@@ -234,13 +257,14 @@ pub async fn series(
         };
         let chosen = anime::choose(mapped, pinned.as_ref(), &known);
         if !chosen.is_empty() {
-            for asked in from_anime_sites(state, chosen, MediaKind::Series).await {
+            let anime = on_the_heap(|| from_anime_sites(state, chosen, MediaKind::Series));
+            for asked in anime.await {
                 gathered.add(asked);
             }
         }
     }
 
-    let stored = store(state, gathered).await?;
+    let stored = on_the_heap(|| store(state, gathered)).await?;
     // The other orders TheTVDB numbers it in, and TMDB's groups, kept beside
     // the aired one — not by a refresh that is only previewed — and what
     // aired since TheTVDB last numbered a series it no longer knows.
@@ -271,13 +295,22 @@ fn tvmaze_episodes(asked: &Asked) -> Option<Vec<Episode>> {
 }
 
 /// Fetch a movie from everything that can address it, and store the result.
-pub async fn movie(
+///
+/// Boxed where it is made: see [`on_the_heap`].
+pub fn movie<'a>(
+    state: &'a AppState,
+    tmdb_id: Option<i64>,
+    imdb_id: Option<&'a str>,
+) -> BoxFuture<'a, Result<Option<MediaItem>>> {
+    gathered_movie(state, tmdb_id, imdb_id).boxed()
+}
+
+async fn gathered_movie(
     state: &AppState,
     tmdb_id: Option<i64>,
     imdb_id: Option<&str>,
 ) -> Result<Option<MediaItem>> {
-    // On the heap, as a series' fan-out is.
-    let (from_tmdb, from_radarr, from_fanart) = Box::pin(async {
+    let (from_tmdb, from_radarr, from_fanart) = on_the_heap(|| async {
         tokio::join!(
             movie_from_tmdb(state, tmdb_id),
             movie_from_radarr(state, tmdb_id, imdb_id),
@@ -306,7 +339,8 @@ pub async fn movie(
         };
         let chosen = anime::choose(mapped, pinned.as_ref(), &ExternalIds::default());
 
-        for mut asked in from_anime_sites(state, chosen, MediaKind::Movie).await {
+        let anime = on_the_heap(|| from_anime_sites(state, chosen, MediaKind::Movie));
+        for mut asked in anime.await {
             // A film keeps no AniList or MyAnimeList id. TheTVDB files films
             // under the series they belong to, and Skyhook lists them with
             // its entries, so a series already claims most of them — and a
@@ -319,7 +353,7 @@ pub async fn movie(
         }
     }
 
-    store(state, gathered).await
+    on_the_heap(|| store(state, gathered)).await
 }
 
 /// Fetch a Fan-Kai production from Fankai, and store it.
@@ -488,18 +522,42 @@ fn describes_a_work(answers: &[Answer]) -> bool {
     answers.iter().any(|a| !SUPPLEMENTS.contains(&a.provider))
 }
 
-/// AniList and MyAnimeList, asked at the same time about the entry `chosen`.
+/// AniList, MyAnimeList and AnimeThemes, asked at the same time about the
+/// entry `chosen`.
 async fn from_anime_sites(state: &AppState, chosen: anime::Chosen, kind: MediaKind) -> Vec<Asked> {
     if chosen.is_empty() {
         return Vec::new();
     }
 
-    let (from_anilist, from_mal) = tokio::join!(
+    let (from_anilist, from_mal, from_animethemes) = tokio::join!(
         from_anilist(state, chosen.anilist, kind),
         from_mal(state, chosen.mal, kind),
+        from_animethemes(state, chosen, kind),
     );
 
-    vec![from_anilist, from_mal]
+    vec![from_anilist, from_mal, from_animethemes]
+}
+
+/// The opening of an anime series, which is all AnimeThemes is asked for: a
+/// media server plays a series' theme, and a film's is its own.
+async fn from_animethemes(state: &AppState, chosen: anime::Chosen, kind: MediaKind) -> Asked {
+    if kind != MediaKind::Series || !state.flag("animethemes.enabled", false) {
+        return Asked::Nothing;
+    }
+
+    match state.animethemes.series(chosen).await {
+        Ok(Some((raw, item))) => Asked::answered(Answer::new(names::ANIMETHEMES, raw, item)),
+        Ok(None) => Asked::Nothing,
+        Err(e) => {
+            tracing::warn!(
+                mal_id = chosen.mal,
+                anilist_id = chosen.anilist,
+                error = format_args!("{e:#}"),
+                "AnimeThemes lookup failed"
+            );
+            Asked::failed(names::ANIMETHEMES, &e)
+        }
+    }
 }
 
 async fn from_anilist(state: &AppState, id: Option<i64>, kind: MediaKind) -> Asked {
@@ -1649,6 +1707,7 @@ pub fn switched_on(state: &AppState, provider: &str) -> bool {
         names::FANKAI_WIKI => {
             state.flag("fankai.enabled", false) && state.flag("fankai.wiki", false)
         }
+        names::ANIMETHEMES => state.flag("animethemes.enabled", false),
         _ => false,
     }
 }
@@ -1688,6 +1747,10 @@ pub fn askable(
                 one(names::TVMAZE, tvdb || ids.tvmaze.is_some()),
                 one(names::ANILIST, tvdb || !ids.anilist.is_empty()),
                 one(names::MAL, tvdb || !ids.mal.is_empty()),
+                one(
+                    names::ANIMETHEMES,
+                    tvdb || !ids.mal.is_empty() || !ids.anilist.is_empty(),
+                ),
             ]
         }
         MediaKind::Movie => {
@@ -1992,7 +2055,8 @@ async fn ask_again(state: &AppState, stored: &MediaItem, asking: &[&'static str]
         }
     };
 
-    if (wants(names::ANILIST) || wants(names::MAL)) && anime::enabled(state) {
+    let anime_sites = [names::ANILIST, names::MAL, names::ANIMETHEMES];
+    if anime_sites.into_iter().any(wants) && anime::enabled(state) {
         let own = ExternalIds {
             mal: ids.mal.clone(),
             anilist: ids.anilist.clone(),
@@ -2014,14 +2078,18 @@ async fn ask_again(state: &AppState, stored: &MediaItem, asking: &[&'static str]
         let chosen = Some(anime::choose(mapped, pinned, &own)).filter(|c| !c.is_empty());
 
         if let Some(chosen) = chosen {
-            let (anilist, mal) = tokio::join!(
+            let (anilist, mal, animethemes) = tokio::join!(
                 when(
                     wants(names::ANILIST),
                     from_anilist(state, chosen.anilist, stored.kind)
                 ),
                 when(wants(names::MAL), from_mal(state, chosen.mal, stored.kind)),
+                when(
+                    wants(names::ANIMETHEMES),
+                    from_animethemes(state, chosen, stored.kind)
+                ),
             );
-            for mut answer in [anilist, mal].into_iter().flatten() {
+            for mut answer in [anilist, mal, animethemes].into_iter().flatten() {
                 // As `movie` has it: a film keeps no anime-site id.
                 if stored.kind == MediaKind::Movie {
                     answer.item.external_ids = ExternalIds::default();
@@ -2367,6 +2435,7 @@ mod tests {
         config.tvmaze.enabled = false;
         config.anilist.enabled = false;
         config.mal.enabled = false;
+        config.animethemes.enabled = false;
         config.skyhook.enrich = true;
         for upstream in [
             &mut config.tmdb.upstream,
@@ -2381,6 +2450,7 @@ mod tests {
         ] {
             upstream.clone_from(&at.to_string());
         }
+        config.animethemes.upstream = format!("{at}/animethemes");
         AppState::bootstrap(config).await.expect("a server")
     }
 
@@ -2404,6 +2474,83 @@ mod tests {
             .and_then(crate::db::parse_rfc3339)
             .expect("a deadline");
         due <= chrono::Utc::now() + chrono::TimeDelta::hours(6) + chrono::TimeDelta::minutes(1)
+    }
+
+    /// An anime series is given its first season's opening once AnimeThemes
+    /// is on, and keeps it while AnimeThemes does not answer. A series that is
+    /// no anime is given none.
+    #[tokio::test]
+    async fn an_anime_series_is_given_its_opening_for_theme() {
+        let (at, routes) = providers().await;
+        let state = server(&at).await;
+        for (id, tvdb, name) in [(30991, 76885, "Cowboy Bebop"), (1437, 78874, "Firefly")] {
+            routes.lock().insert(
+                format!("/3/tv/{id}"),
+                (
+                    200,
+                    json!({ "id": id, "name": name, "status": "Ended",
+                            "external_ids": { "tvdb_id": tvdb }, "seasons": [] }),
+                ),
+            );
+        }
+        let opening = |name: &str| {
+            (
+                200,
+                json!({ "data": { "filterAnimeByExternalSite": [{ "slug": "cowboy_bebop", "themes": [
+                    { "type": "OP", "sequence": null, "entries": [{ "version": 1, "nsfw": false, "spoiler": false,
+                        "videos": { "nodes": [{ "overlap": "NONE",
+                            "audio": { "link": format!("http://a.animethemes.moe/{name}.ogg") } }] } }] }
+                ] }] } }),
+            )
+        };
+        routes
+            .lock()
+            .insert("/animethemes".into(), opening("CowboyBebop-OP1"));
+        repo::anime::replace_all(
+            &state.db,
+            &[repo::anime::Entry {
+                mal_id: Some(1),
+                anilist_id: Some(1),
+                tvdb_id: Some(76885),
+                tvdb_season: Some(1),
+                kind: Some("TV".into()),
+                ..Default::default()
+            }],
+        )
+        .await
+        .expect("the list");
+        let theme = |tmdb, tvdb| {
+            let state = state.clone();
+            async move {
+                series(&state, Some(tmdb), Some(tvdb))
+                    .await
+                    .expect("stored")
+                    .expect("a work")
+                    .theme_music
+            }
+        };
+        let its_opening = Some("https://a.animethemes.moe/CowboyBebop-OP1.ogg".to_string());
+
+        // Off until somebody turns it on.
+        assert_eq!(theme(30991, 76885).await, None);
+        state
+            .settings
+            .set(
+                crate::settings::registry::Scope::Server,
+                "",
+                "animethemes.enabled",
+                "true",
+                None,
+            )
+            .await
+            .expect("turned on");
+        assert_eq!(theme(30991, 76885).await, its_opening);
+        assert_eq!(theme(1437, 78874).await, None);
+
+        routes
+            .lock()
+            .insert("/animethemes".into(), (503, json!({ "message": "down" })));
+        assert_eq!(theme(30991, 76885).await, its_opening);
     }
 
     /// A season TMDB could not give this time keeps the episodes stored for

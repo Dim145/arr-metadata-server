@@ -5,6 +5,7 @@
 //! both means a mapping bug can be fixed and replayed without re-fetching.
 
 pub mod anilist;
+pub mod animethemes;
 pub mod fanart;
 pub mod fankai;
 pub mod fankai_wiki;
@@ -663,6 +664,7 @@ pub mod names {
     pub const IMDB: &str = "imdb";
     pub const FANKAI: &str = "fankai";
     pub const FANKAI_WIKI: &str = "fankaiwiki";
+    pub const ANIMETHEMES: &str = "animethemes";
 }
 
 #[cfg(test)]

@@ -155,7 +155,8 @@ These give a setting its first value, and are not read again once it has one —
 `AMS_RADARR_METADATA_FALLBACK` and `AMS_RADARR_METADATA_ENRICH` (`true`),
 `AMS_SONARR_SCENE_MAPPINGS` (`false`), `AMS_SONARR_SCENE_MAPPING_SEARCH` (`true`),
 `AMS_TVMAZE_ENABLED`, `AMS_ANILIST_ENABLED`, `AMS_MAL_ENABLED`, `AMS_IMDB_ENABLED`,
-`AMS_FANKAI_ENABLED` and `AMS_FANKAI_WIKI_ENABLED` (`false`), `AMS_PROVIDER_PRIORITY`,
+`AMS_FANKAI_ENABLED`, `AMS_FANKAI_WIKI_ENABLED` and `AMS_ANIMETHEMES_ENABLED` (`false`),
+`AMS_PROVIDER_PRIORITY`,
 `AMS_REFRESH_ENABLED` (`true`), `AMS_REFRESH_INTERVAL` (`900`), `AMS_REFRESH_BATCH_SIZE` (`25`),
 `AMS_REFRESH_CONTINUING_TTL` (`21600`) and `AMS_REFRESH_ENDED_TTL` (`604800`).
 
@@ -185,6 +186,7 @@ redirects `http://` to `https://` must be given as `https://`. See
 | `AMS_IMDB_DATASETS` | `https://datasets.imdbws.com` |
 | `AMS_FANKAI_UPSTREAM` | `https://metadata.fankai.fr` |
 | `AMS_FANKAI_WIKI_UPSTREAM` | `https://fan-kai.fandom.com/fr/api.php` |
+| `AMS_ANIMETHEMES_UPSTREAM` | `https://rs.animethemes.moe/graphql` |
 | `AMS_ANIME_MAPPING_URL` | `https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json` |
 | `AMS_WIKIDATA_ENDPOINT` | `https://query.wikidata.org/sparql` |
 

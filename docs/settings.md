@@ -187,6 +187,7 @@ until switched on, none needing a key. See [Further sources](sources.md#further-
 | [`imdb.regions`](#imdbregions) | text | unset | server, client, peer |
 | [`fankai.enabled`](#fankaienabled) | `true` or `false` | `false` | server |
 | [`fankai.wiki`](#fankaiwiki) | `true` or `false` | `false` | server |
+| [`animethemes.enabled`](#animethemesenabled) | `true` or `false` | `false` | server |
 
 ### `tvmaze.enabled`
 
@@ -284,13 +285,22 @@ was cut from, and the Fan-Kai that follows it. One call per Fan-Kai fetch, and o
 
 `AMS_FANKAI_WIKI_ENABLED` gives it its first value.
 
+### `animethemes.enabled`
+
+The theme music of the anime series, from AnimeThemes: the opening each began with, found by
+the MyAnimeList or AniList entry of its first season. One call per fetch of an anime, and
+the sound itself, a few megabytes, once, where the media store keeps the themes. A series
+that is no anime has none there.
+
+`AMS_ANIMETHEMES_ENABLED` gives it its first value.
+
 ## Order of the sources
 
 Put in order on the **Sources** page, where the providers are the columns.
 
 | Setting | Holds | Default | Set at |
 | --- | --- | --- | --- |
-| [`sources.priority`](#sourcespriority) | text | `tmdb,tvdb,skyhook,radarr,fanart,tvmaze,anilist,mal,fankai,fankaiwiki` | server |
+| [`sources.priority`](#sourcespriority) | text | `tmdb,tvdb,skyhook,radarr,fanart,tvmaze,anilist,mal,fankai,fankaiwiki,animethemes` | server |
 
 ### `sources.priority`
 
@@ -751,7 +761,7 @@ The cast's photographs too: one per person, many per work.
 
 ### `media.audio`
 
-The themes: a Fan-Kai's, a few megabytes each.
+The themes: a Fan-Kai's, an anime's opening, a few megabytes each.
 
 ### `media.webp`
 

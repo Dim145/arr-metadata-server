@@ -674,6 +674,7 @@ const HOMES: Record<string, string> = {
   imdb: 'https://www.imdb.com',
   fankai: 'https://fankai.fr',
   fankaiwiki: 'https://fan-kai.fandom.com/fr/',
+  animethemes: 'https://animethemes.moe',
 }
 
 /** The licence TVmaze publishes its data under, which its credit names. */

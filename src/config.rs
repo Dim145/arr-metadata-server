@@ -99,6 +99,7 @@ pub struct Config {
     pub imdb: Imdb,
     pub fankai: Fankai,
     pub fankai_wiki: FankaiWiki,
+    pub animethemes: AnimeThemes,
     pub anime_mapping: AnimeMapping,
     pub wikidata: Wikidata,
     /// Which provider wins when two disagree, most trusted first: the first
@@ -420,6 +421,16 @@ pub struct FankaiWiki {
     /// MediaWiki's API for the wiki, `…/api.php`.
     pub upstream: String,
     /// Seeds the `fankai.wiki` setting once; the interface decides after.
+    pub enabled: bool,
+}
+
+/// AnimeThemes: the opening of an anime, for its theme music. No key.
+#[derive(Clone, Debug)]
+pub struct AnimeThemes {
+    /// Its GraphQL endpoint.
+    pub upstream: String,
+    /// Seeds the `animethemes.enabled` setting once; the interface decides
+    /// after.
     pub enabled: bool,
 }
 
@@ -843,6 +854,13 @@ impl Config {
                     .to_string(),
                 enabled: flag(&["AMS_FANKAI_ENABLED"], false)?,
             },
+            animethemes: AnimeThemes {
+                upstream: var_or(
+                    &["AMS_ANIMETHEMES_UPSTREAM"],
+                    "https://rs.animethemes.moe/graphql",
+                ),
+                enabled: flag(&["AMS_ANIMETHEMES_ENABLED"], false)?,
+            },
             fankai_wiki: FankaiWiki {
                 upstream: var_or(
                     &["AMS_FANKAI_WIKI_UPSTREAM"],
@@ -905,6 +923,7 @@ impl Config {
                         "mal",
                         "fankai",
                         "fankaiwiki",
+                        "animethemes",
                     ]
                     .iter()
                     .map(|s| s.to_string())

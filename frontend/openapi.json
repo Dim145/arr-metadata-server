@@ -18418,7 +18418,7 @@
               "string",
               "null"
             ],
-            "description": "Where the work's theme music is, as its provider keeps it: an address,\nlike an image's. Fankai keeps one for every Fan-Kai."
+            "description": "Where the work's theme music is, as its provider keeps it: an address,\nlike an image's. Fankai keeps one for every Fan-Kai, AnimeThemes the\nopenings of anime."
           },
           "titleQualifier": {
             "type": [
@@ -21130,7 +21130,15 @@
               "string",
               "null"
             ],
-            "description": "The day an episode aired, `YYYY-MM-DD`. Plex sends a file's name\ntoo, which a provider that does not see the files has no use for.",
+            "description": "The day an episode aired, `YYYY-MM-DD`.",
+            "default": null
+          },
+          "filename": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the item's file is, from its library's folder: the first one\nfound, for a series or a season. The one place Plex says the ids a\nperson wrote in a folder's name, `{tvdb-81189}`: it reads them for its\nown agents, and for another gives the path alone.",
             "default": null
           },
           "manual": {
@@ -24209,7 +24217,7 @@
             "items": {
               "type": "string"
             },
-            "description": "`tmdb`, `tvdb`, `fanart`, `tvmaze`, `anilist`, `mal`, `tenrai`, `imdb`, `fankai`,\n`fankaiwiki`: those switched on and able to answer, in that order. `tenrai` stands\nbeside `mal` while MyAnimeList is reached through Tenrai, the mirror that serves\nsince Jikan's public API closed, so that it is credited for what it serves."
+            "description": "`tmdb`, `tvdb`, `fanart`, `tvmaze`, `anilist`, `mal`, `tenrai`, `imdb`, `fankai`,\n`fankaiwiki`, `animethemes`: those switched on and able to answer, in that order. `tenrai` stands\nbeside `mal` while MyAnimeList is reached through Tenrai, the mirror that serves\nsince Jikan's public API closed, so that it is credited for what it serves."
           }
         }
       },

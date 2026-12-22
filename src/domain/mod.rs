@@ -106,7 +106,8 @@ pub struct MediaItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trailer_youtube_id: Option<String>,
     /// Where the work's theme music is, as its provider keeps it: an address,
-    /// like an image's. Fankai keeps one for every Fan-Kai.
+    /// like an image's. Fankai keeps one for every Fan-Kai, AnimeThemes the
+    /// openings of anime.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme_music: Option<String>,
     /// What TheTVDB adds to the series' name to tell it from another of the

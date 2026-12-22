@@ -304,6 +304,12 @@ pub const REGISTRY: &[Definition] = &[
         kind: Kind::Bool,
         scopes: SERVER_ONLY,
     },
+    Definition {
+        // An anime's opening, from AnimeThemes, as its theme music.
+        key: "animethemes.enabled",
+        kind: Kind::Bool,
+        scopes: SERVER_ONLY,
+    },
     // ── Accounts ─────────────────────────────────────────────────────────────
     Definition {
         key: "keys.maxPerUser",
@@ -574,7 +580,7 @@ pub const REGISTRY: &[Definition] = &[
         scopes: SERVER_ONLY,
     },
     Definition {
-        // The themes: a Fan-Kai's, a few megabytes each.
+        // The themes: a Fan-Kai's, an anime's opening, a few megabytes each.
         key: "media.audio",
         kind: Kind::Bool,
         scopes: SERVER_ONLY,

@@ -1899,7 +1899,7 @@ export const fr: Dict = {
       people: 'Les photos de la distribution',
       peopleHint: 'Une par personne, et une fiche en nomme des dizaines : la plus grosse part de ce qui est stocké.',
       audio: 'Les musiques',
-      audioHint: 'La musique de générique d’un Fan-Kai, quelques mégaoctets chacune.',
+      audioHint: 'La musique de générique d’un Fan-Kai ou d’un anime, quelques mégaoctets chacune.',
       webp: 'Copies WebP pour les pages',
       webpHint:
         'Chaque image copiée aux largeurs où une page la dessine, à son stockage ou à la première demande d’une page\u202f: la copie d’une carte pèse le dixième de l’image. Désactivé, les pages reçoivent les images elles-mêmes, entières.',
@@ -2142,6 +2142,7 @@ export const fr: Dict = {
           fanart: 'Une clé par projet, et un crédit là où ses images sont montrées.',
           imdb: 'Jeux de données pour un usage personnel et non commercial, avec la phrase qu’IMDb demande sur chaque page.',
           fankai: 'Les métadonnées de Fankai, pour ses propres productions, demandées une à la fois ; le contenu du wiki est sous CC BY-SA.',
+          animethemes: 'Un projet de bénévoles, pour un usage non commercial : une requête par anime, et le son d’un seul opening chacun.',
           skyhook: 'Le service de Sonarr, qui republie TheTVDB, dont les conditions s’appliquent à ce qu’il porte.',
           radarr: 'Le service de Radarr, qui republie TMDB, dont les conditions s’appliquent à ce qu’il porte.',
           wikidata: 'Données sous CC0, libres de réutilisation ; son service de requêtes est interrogé une requête à la fois, par un client qui se nomme, comme le veut la politique de Wikimedia.',
@@ -4200,6 +4201,7 @@ export const fr: Dict = {
       'imdb.regions': 'Pays dont Radarr reçoit les titres',
       'fankai.enabled': 'Fankai, pour les fan-kai',
       'fankai.wiki': 'Le wiki Fankai, pour l’anime d’origine',
+      'animethemes.enabled': 'AnimeThemes, pour la musique des animes',
       'keys.maxPerUser': 'Clés par membre',
       'site.access': 'Qui entre sur le site',
       'registration.mode': 'Qui peut s’inscrire',
@@ -4273,6 +4275,7 @@ export const fr: Dict = {
       'imdb.regions': 'Des codes de deux lettres — FR, BE, CA — ou ceux d’IMDb : XWW est le monde, en anglais. Réglé pour une clé ou une adresse, c’est celui de ce Radarr. Non réglé, le pays de la langue dans laquelle un Radarr reçoit ses réponses : fr-FR lui donne les titres français.',
       'fankai.enabled': 'Les productions Fan-Kai, depuis le service de métadonnées de Fankai : chaque anime remonté comme une série, ses arcs comme des saisons et ses films comme des épisodes, numérotés comme Fankai nomme ses fichiers — S02E08 est le huitième film en tout, dans le deuxième arc. Trouvées par leur titre, ou par « fankai: » suivi d’un identifiant, et récupérées seulement à la demande. Sonarr reçoit un identifiant propre à ce serveur, TheTVDB n’en ayant aucun pour elles. Sans clé ; Fankai est crédité sur chaque page. Désactivée, ce qui a été récupéré reste tel quel.',
       'fankai.wiki': 'La page de chaque Fan-Kai sur le wiki de la communauté Fankai, fan-kai.fandom.com : les entrées AniList et MyAnimeList dont il est tiré, et le Fan-Kai qui lui fait suite. La fiche d’un Fan-Kai mène alors à son anime, et celle de l’anime — une fois que Sonarr la détient — à ses Fan-Kai. Un appel par récupération d’un Fan-Kai, et seulement tant que Fankai est actif ; avec AniList actif, le titre, l’année et l’affiche de l’anime viennent de là. Sans clé ; son contenu est sous CC BY-SA et crédité sur chaque page.',
+      'animethemes.enabled': 'La musique de générique des séries d’animation japonaise : l’opening par lequel chacune a commencé, trouvé par l’entrée MyAnimeList ou AniList de sa première saison, que jouent ensuite Plex et la fiche de l’œuvre. Un appel par récupération d’un anime, et le son une seule fois, quelques mégaoctets, là où le stockage des médias garde les musiques. Sans clé. Une série qui n’est pas un anime n’y a rien : donnez-lui sa musique à la main, sur sa fiche.',
       'keys.maxPerUser': 'Combien de clés API un membre ou un éditeur peut créer pour lui-même. À 1, chacun a sa clé et la régénère ; à 0, seuls les administrateurs en créent. Les administrateurs, et les clés du serveur, ne comptent pas.',
       'mcp.enabled':
         'Des agents comme Claude Code lisent le catalogue à /mcp, avec une clé de portée MCP. Éteint, /mcp répond 503. Allumé, il remet aux agents — des grands modèles de langage — les données de TMDB avec le reste, ce que visent les conditions de l’API TMDB (§1.C, §2.A). L’adresse et une clé sont sur Clés & réseau.',

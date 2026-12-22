@@ -1402,6 +1402,7 @@ mod tests {
             &mut config.mal.tenrai_upstream,
             &mut config.fankai.upstream,
             &mut config.fankai_wiki.upstream,
+            &mut config.animethemes.upstream,
             &mut config.imdb.datasets,
             &mut config.anime_mapping.url,
         ] {
@@ -2328,6 +2329,20 @@ mod size_tests {
         );
         for (what, item) in [("a series' refresh", &series), ("a film's", &film)] {
             small(what, std::mem::size_of_val(&refresh_one(&state, item)));
+        }
+        // So is what a client's request awaits, from under every layer of
+        // the server: a work it asks for by its id, fetched on the way.
+        for (what, size) in [
+            (
+                "a series by its id",
+                std::mem::size_of_val(&crate::service::series::by_tvdb_id(&state, 1)),
+            ),
+            (
+                "a film by its id",
+                std::mem::size_of_val(&crate::service::movie::by_tmdb_id(&state, 1)),
+            ),
+        ] {
+            assert!(size < 12_288, "{what}: {size} bytes");
         }
         small(
             "refresh_series",

@@ -7,6 +7,27 @@ may change what the API or the configuration means, and says so here.
 
 ## [Unreleased]
 
+### Added
+
+- **Plex is matched by the ids in the names of the folders and files**:
+  `The Office {tvdb-78107}`, `{tmdb-…}`, `{imdb-tt…}`, in braces or square
+  brackets. Plex reads them for its own agents alone and gives another provider
+  the path; they were ignored, and such a series was matched by its title.
+- **The theme music of anime**, from AnimeThemes (`animethemes.enabled`, off by
+  default): the opening each series began with, found by the MyAnimeList or
+  AniList entry of its first season, kept, played and given to Plex as a
+  Fan-Kai's is.
+
+### Fixed
+
+- A season or an episode Plex asks for by the name of its series alone is no
+  longer given to the first series the search finds. It goes to the one that
+  goes by that very name, told by the year beside it when several do, and to
+  none otherwise.
+- An id Plex gives for a work not held yet is followed, for a Plex that may not
+  see works for adults too: the work is fetched, and kept unless it is one. It
+  was not looked at.
+
 ## [0.16.0] — 2026-12-22
 
 ### Added

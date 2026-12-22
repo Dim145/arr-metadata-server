@@ -50,7 +50,7 @@ pub fn choose(mapped: Option<Chosen>, pinned: Option<&ExternalIds>, own: &Extern
     }
 }
 
-/// Whether either anime source is switched on, which is also what keeps the
+/// Whether any anime source is switched on, which is also what keeps the
 /// identifier list downloaded.
 pub fn enabled(state: &AppState) -> bool {
     crate::jobs::datasets::anime_wanted(state)

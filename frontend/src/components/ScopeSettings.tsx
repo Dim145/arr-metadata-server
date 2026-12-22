@@ -60,7 +60,7 @@ export const SERVER: Scope = { scope: 'server', id: '-' }
 export const GROUPS = [
   { id: 'answering', prefixes: ['tmdb'] },
   { id: 'providers', prefixes: ['skyhook', 'radarr', 'sonarr', 'tvdb'] },
-  { id: 'sources', prefixes: ['tvmaze', 'anilist', 'mal', 'imdb', 'fankai', 'wikidata'] },
+  { id: 'sources', prefixes: ['tvmaze', 'anilist', 'mal', 'imdb', 'fankai', 'animethemes', 'wikidata'] },
   { id: 'refresh', prefixes: ['refresh'] },
   // Kept on the Opening & APIs page, where each is explained with what it
   // governs; never drawn among the rest.

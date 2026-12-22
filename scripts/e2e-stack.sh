@@ -309,6 +309,14 @@ if has_phase plex; then
   make_video "$hand_series/Quenzabar Tides (2024) - S01E01 - The Tide Goes Out.mp4"
   make_video "$hand_series/Quenzabar Tides (2024) - S01E02 - The Tide Comes Back.mp4"
   make_video "$hand_film/Brindlemoss Without Source (2019).mp4"
+  # Works whose title is another's too, told by the id their folder is named
+  # with alone; one of the series is an anime, whose opening is its theme.
+  for named in "The Office {tvdb-78107}" "Cowboy Bebop {tvdb-76885}"; do
+    mkdir -p "$WORK/media/By id/TV Shows/$named/Season 01"
+    make_video "$WORK/media/By id/TV Shows/$named/Season 01/${named% \{*} - S01E01.mp4"
+  done
+  mkdir -p "$WORK/media/By id/Movies/Solaris {tmdb-2103}"
+  make_video "$WORK/media/By id/Movies/Solaris {tmdb-2103}/Solaris.mp4"
 fi
 
 step "the containers start (${SERVICES# })"

@@ -31,7 +31,7 @@ pub const SURFACES: [&str; 12] = [
 ];
 
 /// The providers asked upstream, in the order they are counted.
-pub const PROVIDERS: [&str; 12] = [
+pub const PROVIDERS: [&str; 13] = [
     "tmdb",
     "tvdb",
     "tvmaze",
@@ -42,6 +42,7 @@ pub const PROVIDERS: [&str; 12] = [
     "radarr",
     "fankai",
     "fankaiwiki",
+    "animethemes",
     // Sonarr's scene-mapping list and TheXEM's names, read to add titles.
     "sonarr_services",
     "thexem",

@@ -151,7 +151,9 @@ const EPISODES_HEADER: &str = "tconst\tparentTconst\tseasonNumber\tepisodeNumber
 
 /// Whether anything needs the anime identifier list.
 pub fn anime_wanted(state: &AppState) -> bool {
-    state.flag("anilist.enabled", false) || state.flag("mal.enabled", false)
+    ["anilist.enabled", "mal.enabled", "animethemes.enabled"]
+        .iter()
+        .any(|switch| state.flag(switch, false))
 }
 
 /// Whether a list is wanted: the switch that needs it is on — for TheTVDB's

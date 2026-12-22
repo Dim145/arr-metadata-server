@@ -640,7 +640,7 @@ recorded responses:
 | Sonarr | 4.x (linuxserver) | lookup, add, 71 episodes imported, refresh picking up a locked title, network and episode title |
 | Sonarr | 5.0.0.3190 (linuxserver `develop-version-5.0.0.3190`) | lookup by text, `tvdb:`, `tmdb:`, `imdb:`; add with French as the metadata language (title, overview and the episode titles in French), in the DVD order, with the seasons' own titles; refresh picking up a locked title; a release named by a title added here taken for its series |
 | Radarr | 7.0.3 and 7.1.1.11035 (linuxserver `latest` and `develop`) | lookup by text and by `tmdb:`, add, the title, year, runtime, studio and certification as served, the collection, the recommendations, refresh picking up a locked title; on 6.4: 26 credits stored |
-| Plex Media Server | 1.43.6 (`plexinc/pms-docker`) | the provider added over Plex's own API, an agent made of it, libraries of films and series, the scan: the film, the series, its season and its episodes with the catalogue's titles, summaries and pictures, and an episode's guests, director and writers |
+| Plex Media Server | 1.43.6 (`plexinc/pms-docker`) | the provider added over Plex's own API, an agent made of it, libraries of films and series, the scan: the film, the series, its season and its episodes with the catalogue's titles, summaries and pictures, and an episode's guests, director and writers; a series and a film matched by the id their folder is named with, an anime's opening for theme, and a library moved from Plex's own agent with what was watched |
 | Jellyseerr | latest | `/3/movie`, `/3/tv`, `/3/search/movie` and `/3/configuration` relayed, with local overrides applied |
 | Yamtrack | latest | signed in to TheTVDB with a key issued here through its own provider, read a series and an episode with the titles locked here written in, placed the series by its TMDB id, queried AniList through its request helper with the locked title written in — all by the services' names, in TLS, trusting the authority |
 
@@ -693,7 +693,8 @@ its DVD order on Sonarr 5; locks a title and finds it in each client after a
 refresh; connects the server to them and finds the command a lock sends in their
 history of commands; seeds a new, empty catalogue from their libraries; and has
 Plex add this server as a metadata provider, make an agent of it, scan a film and
-a series and show what the catalogue holds — then, the server asking for a key,
+a series and show what the catalogue holds, by the ids in their folders' names
+too, and take over a library Plex's own agent had matched — then, the server asking for a key,
 gives Plex the address that carries one ([`/plex/<key>`](plex.md#a-key-in-the-address))
 and sees a lock reach it there. `PHASES="sonarr5"` runs a part of it,
 `KEEP=1` leaves the containers behind. It needs Docker, python3, a built binary

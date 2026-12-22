@@ -159,8 +159,9 @@ out and 5000 at the most, as headers or as query parameters.
 
 A file Plex scanned is matched by an id Plex gives first: this provider's own
 GUID, or an IMDb, TMDB or TheTVDB id — the `com.plexapp.agents.imdb://…`,
-`…themoviedb://…` and `…thetvdb://…` GUIDs of the old agents among them. At most
-ten ids are tried, each once. Then by title and year:
+`…themoviedb://…` and `…thetvdb://…` GUIDs of the old agents among them. Then by an
+id [its folder or its file is named with](#an-id-in-a-name). At most ten ids are
+tried, each once. Then by title and year:
 
 1. among the works the catalogue holds, one named exactly so, in any language it
    is held in, case and accents aside, from a year either side of Plex's;
@@ -169,13 +170,36 @@ ten ids are tried, each once. Then by title and year:
 
 A match by title fetches and keeps nothing: only the work Plex then asks for by
 its rating key is fetched and kept, as one that Sonarr asks for is. A match by an
-id does reach the work that id names, fetched and kept, except for a caller who
-may not see works for adults: for them a match looks among the works the
-catalogue already holds, since what a fetch brought back could be a work they may
-not see.
+id does reach the work that id names, fetched and kept — but for one for adults,
+which is neither kept nor given to a caller who may not see them.
+
+*Fix Match* lists the work an id names first, then those of the title.
 
 A season is matched by its series and its number; an episode by its series and
-its season and number, or by the day it aired.
+its season and number, or by the day it aired. Plex mostly says which series by
+its id. Where it gives a name alone, the season goes to the one series that goes
+by that very name, in any language: never to one that resembles it, and to none
+when two series share the name and no year tells them apart — the year written
+after the name, or in the series' folder, `Battlestar Galactica (2003)`. One left
+unmatched shows in Plex; one given to another series would not.
+
+### An id in a name
+
+Plex reads the ids written in a folder's or a file's name for its own agents
+alone, and gives another provider the path: they are read here.
+
+```
+TV/The Office {tvdb-78107}/Season 01/The Office - S01E01.mkv
+Films/Solaris {tmdb-593}/Solaris.mkv
+```
+
+`{tvdb-…}`, `{tmdb-…}` and `{imdb-tt…}`, in braces or in square brackets, in any
+case, and `[tvdbid-…]` or `[tvdbid=…]` as other media servers write them. For a
+film, TMDB's id or IMDb's, the file's own name read before its folders'; for a
+series, a season or an episode, any of the three, in the folders' names alone: an id
+in an episode's file is the episode's. An id that names nothing leaves the match to
+the title. An item Plex has matched already keeps its match, whatever its folder is
+named since: *Fix Match* lists the work the id names first.
 
 ### A work entered by hand
 
@@ -245,8 +269,27 @@ in Plex puts this provider's record back.
 - **Pictures** are given as absolute addresses, since Plex fetches every picture
   itself: a picture this server keeps is under `AMS_PUBLIC_URL`, or under the host
   Plex called when that is unset.
+- **Theme music**, for a series that has one: a Fan-Kai's, an anime's opening —
+  with [AnimeThemes](sources.md#animethemes) switched on — or the file or the
+  address somebody gave the work on its page. Plex fetches it and keeps it, an MP3
+  or the Ogg file an opening is. Plex's own agent has a theme for most well-known
+  series, from a library Plex opens to its own agent alone: a series matched by
+  this provider that has none here loses it.
 - **Ratings** are IMDb's and TMDB's. Rotten Tomatoes' are not sent: Plex takes
   them as fresh or rotten only.
+
+## Moving a library that is already there
+
+A library made with Plex's own agent can be given this one: in its advanced
+settings, choose the agent, then **Refresh all metadata**. Plex matches every
+series and film again, by its title and year or the id in its folder's name, and
+keeps what is its own: on 1.43.6, what was watched, a rating given, a collection, a
+title edited, a poster chosen, and the day a film or an episode was added. A series'
+own day may move, Plex working it out anew. A series without a theme here loses the
+one it had (above).
+
+An episode this catalogue does not number as Plex did is left as it was. Back up
+Plex's database first, and try it on a library of a few items.
 
 ## When Plex cannot add it
 

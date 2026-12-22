@@ -130,10 +130,17 @@ where
 }
 
 /// Ask the providers for a series by its TVDB id, and store what they say.
-async fn fetch_by_tvdb_id(state: &AppState, tvdb_id: i64) -> Result<Option<MediaItem>> {
-    resolved(ask_by_tvdb_id(state, tvdb_id))
-        .await
-        .with_context(|| format!("tvdb:{tvdb_id} could not be resolved"))
+///
+/// Boxed where it is made, as each of the fetches here is: a client's
+/// request awaits it from under every layer of the server, and inline it
+/// would weigh on the stack of each (see [`crate::jobs::refresh::refresh_one`]).
+fn fetch_by_tvdb_id(state: &AppState, tvdb_id: i64) -> BoxFuture<'_, Result<Option<MediaItem>>> {
+    async move {
+        resolved(ask_by_tvdb_id(state, tvdb_id))
+            .await
+            .with_context(|| format!("tvdb:{tvdb_id} could not be resolved"))
+    }
+    .boxed()
 }
 
 async fn ask_by_tvdb_id(state: &AppState, tvdb_id: i64) -> Result<Option<MediaItem>> {
@@ -276,30 +283,36 @@ pub async fn by_imdb_id(state: &AppState, imdb_id: &str) -> Result<Option<MediaI
 /// no key — the series Wikidata's links file the id beside is fetched by its
 /// TMDB and TheTVDB ids instead, where they know one no series held here
 /// goes by ([`bridge::fetchable`]): nothing else says which series it is.
-async fn fetch_by_imdb_id(state: &AppState, imdb_id: &str) -> Result<Option<MediaItem>> {
-    resolved(async {
-        if state.tmdb.is_configured() {
-            match state.tmdb.find("imdb_id", imdb_id).await {
-                Ok(found) => {
-                    if let Some(summary) = found.tv_results.first() {
-                        return ask_from_tmdb(state, summary.id).await;
+fn fetch_by_imdb_id<'a>(
+    state: &'a AppState,
+    imdb_id: &'a str,
+) -> BoxFuture<'a, Result<Option<MediaItem>>> {
+    async move {
+        resolved(async {
+            if state.tmdb.is_configured() {
+                match state.tmdb.find("imdb_id", imdb_id).await {
+                    Ok(found) => {
+                        if let Some(summary) = found.tv_results.first() {
+                            return ask_from_tmdb(state, summary.id).await;
+                        }
+                    }
+                    Err(e) => {
+                        tracing::warn!(imdb_id, error = %e, "TMDB lookup failed");
+                        providers::went_unanswered(names::TMDB);
                     }
                 }
-                Err(e) => {
-                    tracing::warn!(imdb_id, error = %e, "TMDB lookup failed");
-                    providers::went_unanswered(names::TMDB);
-                }
             }
-        }
 
-        let ids = bridge::fetchable(state, Site::Imdb, imdb_id, MediaKind::Series).await?;
-        if ids.tmdb.is_none() && ids.tvdb.is_none() {
-            return Ok(None);
-        }
-        gather::series(state, ids.tmdb, ids.tvdb).await
-    })
-    .await
-    .with_context(|| format!("imdb:{imdb_id} could not be resolved"))
+            let ids = bridge::fetchable(state, Site::Imdb, imdb_id, MediaKind::Series).await?;
+            if ids.tmdb.is_none() && ids.tvdb.is_none() {
+                return Ok(None);
+            }
+            gather::series(state, ids.tmdb, ids.tvdb).await
+        })
+        .await
+        .with_context(|| format!("imdb:{imdb_id} could not be resolved"))
+    }
+    .boxed()
 }
 
 /// A series by TMDB's id, as Sonarr's `tmdb:` term asks for one: the one
@@ -716,10 +729,13 @@ async fn local_search(state: &AppState, term: &str) -> Result<Vec<MediaItem>> {
 /// Fetch a series known only by its TMDB id.
 ///
 /// Its TVDB id comes from TMDB's own external ids, so Skyhook can be asked too.
-async fn fetch_from_tmdb(state: &AppState, tmdb_id: i64) -> Result<Option<MediaItem>> {
-    resolved(ask_from_tmdb(state, tmdb_id))
-        .await
-        .with_context(|| format!("tmdb:{tmdb_id} could not be resolved"))
+fn fetch_from_tmdb(state: &AppState, tmdb_id: i64) -> BoxFuture<'_, Result<Option<MediaItem>>> {
+    async move {
+        resolved(ask_from_tmdb(state, tmdb_id))
+            .await
+            .with_context(|| format!("tmdb:{tmdb_id} could not be resolved"))
+    }
+    .boxed()
 }
 
 async fn ask_from_tmdb(state: &AppState, tmdb_id: i64) -> Result<Option<MediaItem>> {

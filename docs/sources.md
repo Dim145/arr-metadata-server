@@ -204,7 +204,7 @@ refreshed before this was recorded needs one full refresh first. The same throug
 
 ## Further sources
 
-Seven more, each off until switched on under **Settings → Further sources**.
+Eight more, each off until switched on under **Settings → Further sources**.
 None needs a key.
 
 | Source | Brings | Costs |
@@ -215,6 +215,7 @@ None needs a key.
 | **IMDb** | IMDb's rating, for every work with an IMDb id; with its titles read (`imdb.akas`), the titles a film goes by in each region, which Radarr is given; with its episodes read (`imdb.episodes`), each episode's IMDb id, in its `.nfo` document, and its IMDb rating, on its page | one download a day for the ratings; one a week each for the titles and the episodes |
 | **Fankai** | the Fan-Kai productions — anime recut into films, each as a series with its sagas as seasons — from Fankai's own metadata service | one call per saga, and three more per production fetch |
 | **Wiki Fankai** | for each Fan-Kai, the anime it was cut from and the Fan-Kai that follows it — only while Fankai is on | one call per Fan-Kai fetch |
+| **AnimeThemes** | the theme music of an anime series: the opening it began with | one call per anime fetch, and the sound once, a few megabytes, where [the media store](media.md) keeps the themes |
 | **Wikidata** | the links its items make between the sites' ids (`wikidata.enabled`), which lead an id a client asks by to the work held here under another | eighty-eight short queries a week |
 
 TVmaze's servers take fifteen to twenty seconds, now and then, over what their
@@ -371,6 +372,27 @@ Fan-Kai itself: sharing one would merge it into the anime.
 
 The lists and their last download are shown under the switches, with a button
 to download one now rather than wait for its turn, and every download is a job.
+
+### AnimeThemes
+
+With `animethemes.enabled` on, an anime series is given the opening it began with
+as its theme music, from [AnimeThemes](https://animethemes.moe), a catalogue of the
+openings and endings of anime kept by volunteers. The series is found by the
+MyAnimeList or AniList entry of its first season, never by its title: by the anime
+identifier list, which the switch keeps downloaded, or the entry locked on the work.
+Of its openings the first is taken, in its first version, and a recording free of the
+episode's own sound before one that is not; of an anime with no opening, its first
+ending. Films are given none.
+
+The sound is an Ogg file of a minute and a half, three megabytes or so. Kept by
+[the media store](media.md) when it keeps the themes, else given by AnimeThemes' own
+address, it is played on the work's page, given to Plex as the series' theme, and
+written beside the show by [the export](exports.md) as `theme.ogg`. A theme chosen by
+hand, or an address locked in `themeMusic`, is kept over it.
+
+A series that is no anime has no theme here but one given by hand. Plex's own library
+of themes answers Plex's own agent alone, and the other lists of themes are of links to
+YouTube.
 
 ### TVmaze's index
 
@@ -551,12 +573,15 @@ while it is on; see [The API](api.md#connecting-claude-code-or-open-webui).
   and never scraped from its site.
 - **Fankai** publishes its metadata for its own productions, and is asked about
   one at a time; the Fankai wiki's content is CC BY-SA.
+- **AnimeThemes** is a volunteers' project, for non-commercial use. It is asked
+  one query per anime, under its ninety a minute, and of the sounds it holds the
+  one opening a series is given is fetched, once.
 
 Each source has its own switch, and a source switched off is asked nothing and
 credited nowhere; what it gave while on stays as it is. The further sources are
 settings — `tvmaze.enabled`, `anilist.enabled`, `mal.enabled`, `imdb.enabled`,
 `imdb.akas`, `imdb.episodes`, `tvmaze.index`, `wikidata.enabled`,
-`fankai.enabled` and `fankai.wiki`, under **Settings › Further sources** — as
+`fankai.enabled`, `fankai.wiki` and `animethemes.enabled`, under **Settings › Further sources** — as
 are Skyhook's and Radarr's services (`skyhook.enrich`, `skyhook.fallback`,
 `radarr.enrich`, `radarr.fallback`). TheTVDB and Fanart.tv are on while they
 have a key and `AMS_TVDB_ENABLED` or `AMS_FANART_ENABLED` is not `false`; TMDB

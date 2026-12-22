@@ -334,6 +334,7 @@ export function statusLabel(status: string | undefined, t: Dict): string | undef
  */
 const PROVIDERS: Record<string, string> = {
   anilist: 'AniList',
+  animethemes: 'AnimeThemes',
   fanart: 'Fanart.tv',
   fankai: 'Fankai',
   fankaiwiki: 'Wiki Fankai',

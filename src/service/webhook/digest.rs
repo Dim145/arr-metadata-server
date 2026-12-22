@@ -234,6 +234,7 @@ fn source_name(source: &str) -> &str {
         names::MAL => "MyAnimeList",
         names::FANKAI => "Fankai",
         names::FANKAI_WIKI => "the Fankai wiki",
+        names::ANIMETHEMES => "AnimeThemes",
         other => other,
     }
 }

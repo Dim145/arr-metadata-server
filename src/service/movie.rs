@@ -3,7 +3,10 @@
 use anyhow::Result;
 use bytes::Bytes;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
-use futures::{StreamExt as _, future::join_all};
+use futures::{
+    FutureExt as _, StreamExt as _,
+    future::{BoxFuture, join_all},
+};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -121,42 +124,48 @@ pub async fn by_imdb_id(state: &AppState, imdb_id: &str) -> Result<Option<MediaI
 /// the id beside is fetched by its TMDB id instead, where they know one no
 /// film held here goes by ([`bridge::fetchable`]). TMDB's failure is the
 /// answer still when nothing else found the film.
-async fn fetch_by_imdb_id(state: &AppState, imdb_id: &str) -> Result<Option<MediaItem>> {
-    let asked = match state.tmdb.is_configured() {
-        true => Some(state.tmdb.find("imdb_id", imdb_id).await),
-        false => None,
-    };
-    let (tmdb_id, failed) = match asked {
-        Some(Ok(found)) => (found.movie_results.first().map(|r| r.id), None),
-        Some(Err(e)) => (None, Some(e)),
-        None => (None, None),
-    };
-    let tmdb_id = match tmdb_id {
-        Some(id) => Some(id),
-        None => {
-            bridge::fetchable(state, Site::Imdb, imdb_id, MediaKind::Movie)
-                .await?
-                .tmdb
+fn fetch_by_imdb_id<'a>(
+    state: &'a AppState,
+    imdb_id: &'a str,
+) -> BoxFuture<'a, Result<Option<MediaItem>>> {
+    async move {
+        let asked = match state.tmdb.is_configured() {
+            true => Some(state.tmdb.find("imdb_id", imdb_id).await),
+            false => None,
+        };
+        let (tmdb_id, failed) = match asked {
+            Some(Ok(found)) => (found.movie_results.first().map(|r| r.id), None),
+            Some(Err(e)) => (None, Some(e)),
+            None => (None, None),
+        };
+        let tmdb_id = match tmdb_id {
+            Some(id) => Some(id),
+            None => {
+                bridge::fetchable(state, Site::Imdb, imdb_id, MediaKind::Movie)
+                    .await?
+                    .tmdb
+            }
+        };
+        if tmdb_id.is_none()
+            && let Some(e) = failed
+        {
+            return Err(e);
         }
-    };
-    if tmdb_id.is_none()
-        && let Some(e) = failed
-    {
-        return Err(e);
-    }
 
-    if let Some(item) = gather::movie(state, tmdb_id, Some(imdb_id)).await? {
-        crate::service::collection::keep_for_later(state, &item);
-        return Ok(Some(item));
-    }
+        if let Some(item) = gather::movie(state, tmdb_id, Some(imdb_id)).await? {
+            crate::service::collection::keep_for_later(state, &item);
+            return Ok(Some(item));
+        }
 
-    match from_radarr(state, tmdb_id, Some(imdb_id)).await? {
-        Some(item) => Ok(Some(item)),
-        None => match failed {
-            Some(e) => Err(e),
-            None => Ok(None),
-        },
+        match from_radarr(state, tmdb_id, Some(imdb_id)).await? {
+            Some(item) => Ok(Some(item)),
+            None => match failed {
+                Some(e) => Err(e),
+                None => Ok(None),
+            },
+        }
     }
+    .boxed()
 }
 
 /// A film by TMDB's id, as Radarr's `tmdb:` term asks for one: the one held
@@ -756,15 +765,19 @@ async fn local_search(state: &AppState, term: &str, year: Option<i32>) -> Result
     Ok(items)
 }
 
-async fn fetch_from_tmdb(state: &AppState, tmdb_id: i64) -> Result<Option<MediaItem>> {
-    if let Some(item) = gather::movie(state, Some(tmdb_id), None).await? {
-        // Its collection beside it, when the one kept is due: the film is
-        // answered without waiting for it.
-        crate::service::collection::keep_for_later(state, &item);
-        return Ok(Some(item));
-    }
+/// Boxed where it is made: see `series::fetch_by_tvdb_id`.
+fn fetch_from_tmdb(state: &AppState, tmdb_id: i64) -> BoxFuture<'_, Result<Option<MediaItem>>> {
+    async move {
+        if let Some(item) = gather::movie(state, Some(tmdb_id), None).await? {
+            // Its collection beside it, when the one kept is due: the film is
+            // answered without waiting for it.
+            crate::service::collection::keep_for_later(state, &item);
+            return Ok(Some(item));
+        }
 
-    from_radarr(state, Some(tmdb_id), None).await
+        from_radarr(state, Some(tmdb_id), None).await
+    }
+    .boxed()
 }
 
 /// Radarr's own service, asked alone when nothing else could answer.

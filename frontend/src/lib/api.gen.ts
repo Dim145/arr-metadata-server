@@ -7394,7 +7394,8 @@ export interface components {
             trailerYoutubeId?: string | null;
             /**
              * @description Where the work's theme music is, as its provider keeps it: an address,
-             *     like an image's. Fankai keeps one for every Fan-Kai.
+             *     like an image's. Fankai keeps one for every Fan-Kai, AnimeThemes the
+             *     openings of anime.
              */
             themeMusic?: string | null;
             /**
@@ -8512,11 +8513,18 @@ export interface components {
              */
             parentIndex?: number | null;
             /**
-             * @description The day an episode aired, `YYYY-MM-DD`. Plex sends a file's name
-             *     too, which a provider that does not see the files has no use for.
+             * @description The day an episode aired, `YYYY-MM-DD`.
              * @default null
              */
             date?: string | null;
+            /**
+             * @description Where the item's file is, from its library's folder: the first one
+             *     found, for a series or a season. The one place Plex says the ids a
+             *     person wrote in a folder's name, `{tvdb-81189}`: it reads them for its
+             *     own agents, and for another gives the path alone.
+             * @default null
+             */
+            filename?: string | null;
             /**
              * @description 1 for every likely match, best first — a person choosing one in
              *     Plex's *Fix Match* — rather than the best alone.
@@ -9636,7 +9644,7 @@ export interface components {
         Sources: {
             /**
              * @description `tmdb`, `tvdb`, `fanart`, `tvmaze`, `anilist`, `mal`, `tenrai`, `imdb`, `fankai`,
-             *     `fankaiwiki`: those switched on and able to answer, in that order. `tenrai` stands
+             *     `fankaiwiki`, `animethemes`: those switched on and able to answer, in that order. `tenrai` stands
              *     beside `mal` while MyAnimeList is reached through Tenrai, the mirror that serves
              *     since Jikan's public API closed, so that it is credited for what it serves.
              */

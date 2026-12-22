@@ -156,6 +156,10 @@ impl From<anyhow::Error> for AppError {
             Ok(sql) => return Self::from(sql),
             Err(other) => other,
         };
+        // A work for adults, asked for by whoever may not see one.
+        if e.downcast_ref::<crate::service::ForAdults>().is_some() {
+            return Self::NotFound;
+        }
         // A fetch that found nothing while a source that could have resolved
         // the work did not answer: not a 404, which the client would act on.
         if e.downcast_ref::<crate::providers::Unanswered>().is_some() {

@@ -10,9 +10,10 @@ use crate::{
     config::Config,
     db::{Db, repo},
     providers::{
-        anilist::AnilistClient, fanart::FanartClient, fankai::FankaiClient,
-        fankai_wiki::FankaiWikiClient, mal::MalClient, radarr::RadarrMetadataClient,
-        skyhook::SkyhookClient, tmdb::TmdbClient, tvdb::TvdbClient, tvmaze::TvmazeClient,
+        anilist::AnilistClient, animethemes::AnimeThemesClient, fanart::FanartClient,
+        fankai::FankaiClient, fankai_wiki::FankaiWikiClient, mal::MalClient,
+        radarr::RadarrMetadataClient, skyhook::SkyhookClient, tmdb::TmdbClient, tvdb::TvdbClient,
+        tvmaze::TvmazeClient,
     },
     settings::{Scope, Store},
 };
@@ -153,6 +154,7 @@ pub struct Inner {
     pub mal: MalClient,
     pub fankai: FankaiClient,
     pub fankai_wiki: FankaiWikiClient,
+    pub animethemes: AnimeThemesClient,
     pub limiter: Limiter,
     /// Who may call the address-guarded surfaces, as the database holds it.
     ///
@@ -291,6 +293,7 @@ impl AppState {
         let mal = MalClient::new(keyed_http, &config.mal);
         let fankai = FankaiClient::new(http.clone(), &config.fankai, &config.tmdb.language);
         let fankai_wiki = FankaiWikiClient::new(http.clone(), &config.fankai_wiki);
+        let animethemes = AnimeThemesClient::new(http.clone(), &config.animethemes);
 
         if config.fanart.enabled && !fanart.is_configured() {
             tracing::info!("no Fanart.tv key configured; artwork enrichment is off");
@@ -347,6 +350,7 @@ impl AppState {
             mal,
             fankai,
             fankai_wiki,
+            animethemes,
             limiter,
             instance,
             accounts: tokio::sync::Mutex::new(()),
@@ -443,6 +447,7 @@ impl AppState {
                 ("wikidata.enabled", "false".to_string()),
                 ("fankai.enabled", cfg.fankai.enabled.to_string()),
                 ("fankai.wiki", cfg.fankai_wiki.enabled.to_string()),
+                ("animethemes.enabled", cfg.animethemes.enabled.to_string()),
                 ("keys.maxPerUser", DEFAULT_KEYS_PER_USER.to_string()),
                 // The one variable the site's opening came from, until it was
                 // a setting.
@@ -1201,6 +1206,7 @@ fn configured_hosts(config: &Config) -> std::collections::HashSet<String> {
         &config.mal.tenrai_upstream,
         &config.fankai.upstream,
         &config.fankai_wiki.upstream,
+        &config.animethemes.upstream,
         &config.imdb.datasets,
         &config.anime_mapping.url,
         &config.wikidata.endpoint,

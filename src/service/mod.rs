@@ -588,6 +588,10 @@ pub(crate) async fn persist_as(
         held = Some((watched, locked));
     }
 
+    if held.is_none() && item.is_adult && SPARING.try_with(|()| ()).is_ok() {
+        return Err(ForAdults.into());
+    }
+
     crate::merge::drop_own_title(&mut item);
 
     item.refreshed_at = Some(crate::db::now());
@@ -833,6 +837,36 @@ pub async fn previewing<F: std::future::Future>(work: F) -> (F::Output, Vec<NewC
             },
         )
         .await
+}
+
+tokio::task_local! {
+    /// Set over a fetch made for a caller who may not see works for adults:
+    /// see [`unless_adult`].
+    static SPARING: ();
+}
+
+/// What a fetch made through [`unless_adult`] comes to when the work it
+/// found is for adults: nothing, for whoever asked, and nothing kept.
+#[derive(Debug)]
+pub struct ForAdults;
+
+impl std::fmt::Display for ForAdults {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the work is for adults, and was not kept for a caller who may not see it")
+    }
+}
+
+impl std::error::Error for ForAdults {}
+
+/// Run `work` — a fetch, for a caller who may not see works for adults — so
+/// that one the catalogue does not hold yet, and which the sources say is for
+/// adults, is not kept: it is [`ForAdults`] then, which a client is answered
+/// as not found. A work held already is refreshed as ever.
+///
+/// Handed to it on the heap already: a fetch is the whole fan-out of a
+/// refresh.
+pub async fn unless_adult<T>(work: futures::future::BoxFuture<'_, T>) -> T {
+    SPARING.scope((), work).await
 }
 
 /// Whether what runs now is only a preview, and nothing of the work is to be
@@ -2023,6 +2057,7 @@ mod testing {
             &mut config.mal.tenrai_upstream,
             &mut config.fankai.upstream,
             &mut config.fankai_wiki.upstream,
+            &mut config.animethemes.upstream,
             &mut config.imdb.datasets,
             &mut config.anime_mapping.url,
         ] {

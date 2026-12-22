@@ -30,6 +30,10 @@ use axum::{
     extract::{Path, Query, State},
     http::{HeaderMap, header},
 };
+use futures::{
+    FutureExt as _,
+    future::{self, BoxFuture},
+};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -240,17 +244,7 @@ async fn matches(
         ),
     };
 
-    let found = match asked.kind {
-        Some(1) => matcher.films().await?,
-        Some(2) => matcher.shows().await?,
-        Some(3) => matcher.season().await?,
-        Some(4) => matcher.episode().await?,
-        _ => {
-            return Err(AppError::BadRequest(
-                "`type` is 1 for a film, 2 for a series, 3 for a season, 4 for an episode".into(),
-            ));
-        }
-    };
+    let found = matcher.found().await?;
     let total = found.len();
     Ok(Json(plex::container(found, 0, total)))
 }
@@ -623,7 +617,15 @@ impl Page {
 /// and fetched again, or fetched and kept when the catalogue does not hold
 /// it yet. `None` when nothing has it, or what it names is not of the kind
 /// the key says.
-async fn work(state: &AppState, key: &Key) -> AppResult<Option<MediaItem>> {
+///
+/// On the heap, built here and not where it is awaited: a fetch is the whole
+/// fan-out of a refresh, and a match reaches it from deep enough that, laid
+/// inline in each of the callers, it overflowed a debug build's threads.
+fn work<'a>(state: &'a AppState, key: &'a Key) -> BoxFuture<'a, AppResult<Option<MediaItem>>> {
+    resolved(state, key).boxed()
+}
+
+async fn resolved(state: &AppState, key: &Key) -> AppResult<Option<MediaItem>> {
     let film = matches!(key, Key::Movie(_));
     let item = match (film, key.work()) {
         (_, Work::Held(id)) => service::load(state, id).await?,
@@ -730,6 +732,20 @@ struct Matcher<'a> {
 }
 
 impl Matcher<'_> {
+    /// What Plex asks for, by its type; on the heap, as [`work`] is.
+    fn found(&self) -> BoxFuture<'_, AppResult<Vec<PlexMetadata>>> {
+        match self.asked.kind {
+            Some(1) => self.films().boxed(),
+            Some(2) => self.shows().boxed(),
+            Some(3) => self.season().boxed(),
+            Some(4) => self.episode().boxed(),
+            _ => future::ready(Err(AppError::BadRequest(
+                "`type` is 1 for a film, 2 for a series, 3 for a season, 4 for an episode".into(),
+            )))
+            .boxed(),
+        }
+    }
+
     fn manual(&self) -> bool {
         self.asked.manual.unwrap_or(false)
     }
@@ -738,29 +754,32 @@ impl Matcher<'_> {
         self.adult || !item.is_adult
     }
 
-    /// The work a key names, as a match may reach it. For a caller who may
-    /// see works for adults, as every surface resolves one: held, or fetched
-    /// and kept. For one who may not, only a work the catalogue holds already
-    /// and may show them, told by the flag it is held with — before anything
-    /// is asked of a provider, a refresh included. One not held yet is not
-    /// fetched for them: what came back could be a work they may not see,
-    /// kept for nobody. Plex asks for the work it chose by its key afterwards,
-    /// and that one is fetched as any other is.
+    /// The work a key names, as a match may reach it: as every surface
+    /// resolves one, held, or fetched and kept. For a caller who may not see
+    /// works for adults, one held as such is passed over on the flag it is
+    /// held with, before anything is asked of a provider, a refresh included;
+    /// and one not held yet is fetched, and kept only when it turns out not
+    /// to be one ([`service::unless_adult`]): kept, it would be for nobody.
     async fn reach(&self, key: &Key) -> AppResult<Option<MediaItem>> {
         if !self.adult {
             let kind = match key {
                 Key::Movie(_) => MediaKind::Movie,
                 _ => MediaKind::Series,
             };
-            match held_as(self.state, kind, key.work()).await? {
-                Some(held) if self.may_see(&held) => {}
-                _ => return Ok(None),
+            if held_as(self.state, kind, key.work())
+                .await?
+                .is_some_and(|held| !self.may_see(&held))
+            {
+                return Ok(None);
             }
+            return match service::unless_adult(work(self.state, key)).await {
+                // A refresh due may yet find it is for adults.
+                Ok(found) => Ok(found.filter(|item| self.may_see(item))),
+                Err(AppError::NotFound) => Ok(None),
+                Err(e) => Err(e),
+            };
         }
-        // A refresh due may yet find it is for adults.
-        Ok(work(self.state, key)
-            .await?
-            .filter(|item| self.may_see(item)))
+        work(self.state, key).await
     }
 
     /// The year Plex gives, when it is a year.
@@ -771,10 +790,36 @@ impl Matcher<'_> {
             .filter(|year| (1800..=3000).contains(year))
     }
 
-    /// A film: by an id Plex gave, else by its title and year.
+    /// A film: by an id Plex gave, or one its file or its folder is named
+    /// with, else by its title and year. Asked for every likely one, the
+    /// film an id names comes first, and those of the title after it.
     async fn films(&self) -> AppResult<Vec<PlexMetadata>> {
-        let hints = hints(own_or_named(self.asked));
-        for hint in &hints {
+        let hints = hints(own_or_named(self.asked), self.asked.film_ids());
+        let by_id = self.film_by(&hints).await?;
+        if !self.manual()
+            && let Some((item, work)) = by_id
+        {
+            return Ok(vec![self.film(item, &work)]);
+        }
+
+        let Some(title) = self.title() else {
+            return match by_id {
+                Some((item, work)) => Ok(vec![self.film(item, &work)]),
+                None => self.nothing_named(&hints, "a film is matched by its title or an id"),
+            };
+        };
+        let found = self
+            .by_title(MediaKind::Movie, &title, self.year(), self.manual())
+            .await?;
+        Ok(first_then(by_id, found)
+            .into_iter()
+            .map(|(item, work)| self.film(item, &work))
+            .collect())
+    }
+
+    /// The film the first of these ids that names one does.
+    async fn film_by(&self, hints: &[Hint]) -> AppResult<Option<(MediaItem, Work)>> {
+        for hint in hints {
             let key = match hint {
                 Hint::Own(key @ Key::Movie(_)) => key.clone(),
                 Hint::Tmdb(id) => Key::Movie(Work::Tmdb(*id)),
@@ -787,23 +832,15 @@ impl Matcher<'_> {
                     Hint::Own(key) => key.work().clone(),
                     _ => Work::of(&item),
                 };
-                return Ok(vec![self.film(item, &work)]);
+                return Ok(Some((item, work)));
             }
         }
+        Ok(None)
+    }
 
-        let Some(title) = self.asked.title.as_deref() else {
-            return self.nothing_named(&hints, "a film is matched by its title or an id");
-        };
-        let found = self
-            .by_title(MediaKind::Movie, title, self.year(), self.manual())
-            .await?;
-        Ok(found
-            .into_iter()
-            .map(|item| {
-                let work = Work::of(&item);
-                self.film(item, &work)
-            })
-            .collect())
+    /// The title Plex gives, without an id left in it.
+    fn title(&self) -> Option<String> {
+        self.asked.title.as_deref().map(plex::without_ids)
     }
 
     fn film(&self, mut item: MediaItem, work: &Work) -> PlexMetadata {
@@ -816,25 +853,32 @@ impl Matcher<'_> {
         plex::movie(&item, work, &self.asking.drawn())
     }
 
-    /// A series: by an id Plex gave, else by its title and year. The one
-    /// match comes with its seasons when Plex asks for them and the
-    /// catalogue holds the series.
+    /// A series: by an id Plex gave, or one its folder is named with, else
+    /// by its title and year. The one match comes with its seasons when Plex
+    /// asks for them and the catalogue holds the series. Asked for every
+    /// likely one, the series an id names comes first.
     async fn shows(&self) -> AppResult<Vec<PlexMetadata>> {
-        let hints = hints(own_or_named(self.asked));
-        if let Some((item, work)) = self.series_by(&hints).await? {
+        let hints = hints(own_or_named(self.asked), self.asked.series_ids());
+        let by_id = self.series_by(&hints).await?;
+        if !self.manual()
+            && let Some((item, work)) = by_id
+        {
             return Ok(vec![self.show(item, &work, self.wants_children()).await?]);
         }
 
-        let Some(title) = self.asked.title.as_deref() else {
-            return self.nothing_named(&hints, "a series is matched by its title or an id");
+        let Some(title) = self.title() else {
+            return match by_id {
+                Some((item, work)) => Ok(vec![self.show(item, &work, false).await?]),
+                None => self.nothing_named(&hints, "a series is matched by its title or an id"),
+            };
         };
         let found = self
-            .by_title(MediaKind::Series, title, self.year(), self.manual())
+            .by_title(MediaKind::Series, &title, self.year(), self.manual())
             .await?;
+        let found = first_then(by_id, found);
         let alone = found.len() == 1 && self.wants_children();
         let mut drawn = Vec::with_capacity(found.len());
-        for item in found {
-            let work = Work::of(&item);
+        for (item, work) in found {
             drawn.push(self.show(item, &work, alone).await?);
         }
         Ok(drawn)
@@ -892,6 +936,7 @@ impl Matcher<'_> {
                 .filter(|guid| Key::from_guid(guid).is_some())
                 .chain(self.asked.parent_guid.iter().map(String::as_str))
                 .chain(self.asked.parent_guids.iter().map(String::as_str)),
+            self.asked.series_ids(),
         );
         let own = own_place(&hints);
         let number = match own {
@@ -940,6 +985,7 @@ impl Matcher<'_> {
             own_keys
                 .chain(self.asked.grandparent_guid.iter().map(String::as_str))
                 .chain(self.asked.grandparent_guids.iter().map(String::as_str)),
+            self.asked.series_ids(),
         );
         let own = own_place(&hints);
         let Some((mut item, work)) = self
@@ -996,10 +1042,10 @@ impl Matcher<'_> {
     }
 
     /// The series a season or an episode belongs to, whole: by the key or
-    /// the ids Plex gave for it, else by its title — fetched and kept if the
-    /// catalogue does not hold it yet, as one asked for by id is, since its
-    /// seasons are what is matched; for a caller who may not see works for
-    /// adults, only one the catalogue holds ([`Self::reach`]).
+    /// the ids Plex gave for it, or those its folder is named with, else by
+    /// its name ([`Self::series_named`]) — fetched and kept if the catalogue
+    /// does not hold it yet, as one asked for by id is, since its seasons are
+    /// what is matched.
     async fn series_of(
         &self,
         hints: &[Hint],
@@ -1008,16 +1054,7 @@ impl Matcher<'_> {
         if let Some(found) = self.series_by(hints).await? {
             return Ok(Some(found));
         }
-        let Some(title) = title else {
-            return Ok(None);
-        };
-        // A season's year is not its series': the title alone.
-        let Some(found) = self
-            .by_title(MediaKind::Series, title, None, false)
-            .await?
-            .into_iter()
-            .next()
-        else {
+        let Some(found) = self.series_named(title).await? else {
             return Ok(None);
         };
         let named = Work::of(&found);
@@ -1025,6 +1062,47 @@ impl Matcher<'_> {
             .reach(&Key::Show(named.clone()))
             .await?
             .map(|item| (item, named)))
+    }
+
+    /// The one series the name of a season's, or an episode's, can mean, of
+    /// those the catalogue holds and those the search finds: the title Plex
+    /// gives, or its folder's name where Plex gives none. Never one that only
+    /// resembles it, nor the first of two that go by it: a season left
+    /// unmatched shows in Plex, and one given to another series does not.
+    ///
+    /// The year that tells two of a name apart is the one written beside the
+    /// name, there or on the folder, `Battlestar Galactica (2003)`: the one
+    /// Plex sends with a season is the season's.
+    async fn series_named(&self, title: Option<&str>) -> AppResult<Option<MediaItem>> {
+        let folder = self.asked.series_folder().map(plex::without_ids);
+        let Some(said) = title.map(plex::without_ids).or_else(|| folder.clone()) else {
+            return Ok(None);
+        };
+        let (name, year) = plex::dated(&said);
+        let year = year.or_else(|| folder.as_deref().and_then(|folder| plex::dated(folder).1));
+        // With the year too: TheTVDB has it in the names of some series.
+        let wanted = [slug::slugify(name), slug::slugify(&said)];
+
+        let mut held = self.catalogue(MediaKind::Series, name).await?;
+        if year.is_some()
+            && let Some(at) = settled(&held, &wanted, year)
+        {
+            return Ok(Some(held.swap_remove(at)));
+        }
+        // Without a year, one held says nothing of another of its name.
+        let searched = match ids::classify(name) {
+            ids::TermLookup::Text(_) => series::search(self.state, name).await?,
+            _ => Vec::new(),
+        };
+        for item in searched {
+            if item.kind == MediaKind::Series
+                && self.may_see(&item)
+                && !held.iter().any(|other| same_work(other, &item))
+            {
+                held.push(item);
+            }
+        }
+        Ok(settled(&held, &wanted, year).map(|at| held.swap_remove(at)))
     }
 
     /// A series by the first of Plex's ids that names one.
@@ -1069,9 +1147,8 @@ impl Matcher<'_> {
         }
 
         // A title that names an id — `tmdb:603` — is a lookup, which fetches
-        // and keeps the work it names: for a caller who may not see works for
-        // adults it is not made, as an id Plex gives is not followed for them
-        // ([`Self::reach`]).
+        // and keeps the work it names, whatever it is: for a caller who may
+        // not see works for adults it is not made.
         let names_an_id = !matches!(ids::classify(title), ids::TermLookup::Text(_));
         let searched = if names_an_id && !self.adult {
             Vec::new()
@@ -1154,11 +1231,13 @@ fn own_or_named(asked: &PlexMatchRequest) -> Vec<&str> {
         .collect()
 }
 
-/// The ids Plex gave that this provider reads, in the order given: each
-/// once, and no more than [`MOST_HINTS`] of them.
-fn hints<'a>(guids: impl IntoIterator<Item = &'a str>) -> Vec<Hint> {
+/// The ids Plex gave that this provider reads, in the order given, then
+/// those `written` in the names of the file and its folders: each once, and
+/// no more than [`MOST_HINTS`] of them. Plex's own lead: the GUID of an item
+/// matched before is what a person may have chosen for it since.
+fn hints<'a>(guids: impl IntoIterator<Item = &'a str>, written: Vec<Hint>) -> Vec<Hint> {
     let mut kept: Vec<Hint> = Vec::with_capacity(MOST_HINTS);
-    for hint in guids.into_iter().filter_map(Hint::parse) {
+    for hint in guids.into_iter().filter_map(Hint::parse).chain(written) {
         if kept.len() == MOST_HINTS {
             break;
         }
@@ -1190,6 +1269,62 @@ fn aired_on<'l, 'a>(
             .then_some((laid, *number, episode.as_ref()))
         })
     })
+}
+
+/// The work an id named, then those found by the title, but that one.
+fn first_then(first: Option<(MediaItem, Work)>, rest: Vec<MediaItem>) -> Vec<(MediaItem, Work)> {
+    let mut listed: Vec<(MediaItem, Work)> = first.into_iter().collect();
+    for item in rest {
+        let work = Work::of(&item);
+        if !listed
+            .iter()
+            .any(|(other, named)| *named == work || same_work(other, &item))
+        {
+            listed.push((item, work));
+        }
+    }
+    listed
+}
+
+/// Whether two are one work, by an id they share: the search lists one the
+/// catalogue holds under TMDB's id alone.
+fn same_work(a: &MediaItem, b: &MediaItem) -> bool {
+    fn shared<T: PartialEq>(a: Option<&T>, b: Option<&T>) -> bool {
+        a.is_some() && a == b
+    }
+    let (a, b) = (&a.external_ids, &b.external_ids);
+    shared(a.tmdb.as_ref(), b.tmdb.as_ref())
+        || shared(a.tvdb.as_ref(), b.tvdb.as_ref())
+        || shared(a.imdb.as_ref(), b.imdb.as_ref())
+        || shared(a.fankai.as_ref(), b.fankai.as_ref())
+}
+
+/// The one work a name can only mean: the one that goes by it, of a year
+/// that fits. Of several, the one of the very year, and of those the one it
+/// is the title of, before one it is a translation or another title of.
+/// None where that leaves two.
+fn settled(items: &[MediaItem], wanted: &[String], year: Option<i32>) -> Option<usize> {
+    let mut left: Vec<usize> = (0..items.len())
+        .filter(|&at| {
+            wanted.iter().any(|wanted| named(&items[at], wanted)) && year_fits(year, items[at].year)
+        })
+        .collect();
+    let its_title = |item: &MediaItem| {
+        std::iter::once(item.title.as_str())
+            .chain(item.original_title.as_deref())
+            .any(|title| wanted.contains(&slug::slugify(title)))
+    };
+    let of_the_year = |item: &MediaItem| year.is_some() && item.year == year;
+    let narrower: [&dyn Fn(&MediaItem) -> bool; 2] = [&of_the_year, &its_title];
+    for keeps in narrower {
+        if left.len() > 1 && left.iter().any(|&at| keeps(&items[at])) {
+            left.retain(|&at| keeps(&items[at]));
+        }
+    }
+    match left[..] {
+        [at] => Some(at),
+        _ => None,
+    }
 }
 
 /// The one named exactly so, of a year that fits: the one of the very
@@ -1849,6 +1984,7 @@ mod tests {
             ]
             .into_iter()
             .chain(many.iter().map(String::as_str)),
+            vec![Hint::Tvdb(81189)],
         );
         assert_eq!(tried.len(), MOST_HINTS);
         assert_eq!(tried[0], Hint::Imdb("tt0133093".into()));
@@ -1862,28 +1998,225 @@ mod tests {
                 .count(),
             1
         );
+        // Those a folder is named with, after Plex's own.
+        assert_eq!(
+            hints(["tmdb://603"], vec![Hint::Tvdb(81189), Hint::Tmdb(603)]),
+            [Hint::Tmdb(603), Hint::Tvdb(81189)]
+        );
     }
 
-    /// TMDB as a stand-in answers it: a film for adults, 999, and nothing
-    /// else.
-    fn tmdb_with_a_film_for_adults(
-        asked: &crate::api::relay::testing::Asked,
-    ) -> (StatusCode, Value) {
-        if asked.path == "/3/movie/999" {
-            let mut film: Value =
-                serde_json::from_str(include_str!("../providers/tmdb/fixtures/movie.json"))
-                    .expect("the fixture");
-            film["id"] = json!(999);
-            film["adult"] = json!(true);
-            film["imdb_id"] = json!("tt0999999");
-            film["title"] = json!("Not for everyone");
-            return (StatusCode::OK, film);
-        }
-        (StatusCode::NOT_FOUND, json!({ "status_code": 34 }))
+    /// The other series of the name, of 1996, which the catalogue lists
+    /// first.
+    async fn kenshin_of_1996(state: &AppState) {
+        let mut work = MediaItem::empty(MediaKind::Series);
+        work.title = "Rurouni Kenshin".into();
+        work.slug = "rurouni-kenshin".into();
+        work.year = Some(1996);
+        work.first_aired = Some("1996-01-10".into());
+        work.popularity = Some(900.0);
+        work.external_ids = ExternalIds {
+            tvdb: Some(70863),
+            tmdb: Some(210),
+            ..Default::default()
+        };
+        let mut season = blank_season(1);
+        // What a provider says of it: an upsert writes no other.
+        season.is_manual = false;
+        work.seasons = vec![season];
+        let mut episode = blank_episode(1, 1);
+        episode.is_manual = false;
+        episode.title = "Episode of 1996".into();
+        work.episodes = vec![episode];
+        store(state, &work).await;
     }
 
     #[tokio::test]
-    async fn a_work_for_adults_is_neither_fetched_nor_kept_for_a_caller_who_may_not_see_it() {
+    async fn an_id_a_folder_is_named_with_names_the_work() {
+        let state = server().await;
+        the_matrix(&state).await;
+        kenshin(&state).await;
+        kenshin_of_1996(&state).await;
+        let folder = "Rurouni Kenshin {tvdb-416802}/Season 01/Rurouni Kenshin - S01E01.mkv";
+
+        // As Plex asks: the title alone, and the path.
+        for (named, guid) in [
+            ("{tvdb-416802}", "show-tvdb-416802"),
+            ("{tmdb-210}", "show-tvdb-70863"),
+        ] {
+            let path = format!("Rurouni Kenshin {named}/Season 01/Rurouni Kenshin - S01E01.mkv");
+            let found = matched(
+                &state,
+                json!({ "type": 2, "title": "Rurouni Kenshin", "filename": path }),
+            )
+            .await;
+            assert_eq!(found["size"], 1, "{found}");
+            assert_eq!(found["Metadata"][0]["ratingKey"], guid, "{named}");
+        }
+        // Its seasons and its episodes the same.
+        let found = matched(
+            &state,
+            json!({ "type": 3, "parentTitle": "Rurouni Kenshin", "index": 1, "filename": folder }),
+        )
+        .await;
+        assert_eq!(found["Metadata"][0]["ratingKey"], "season-tvdb-416802-s1");
+        let found = matched(
+            &state,
+            json!({ "type": 4, "grandparentTitle": "Rurouni Kenshin", "parentIndex": 1,
+                    "index": 1, "filename": folder }),
+        )
+        .await;
+        assert_eq!(found["Metadata"][0]["title"], "Episode 1001");
+
+        // What Plex knows the item by already comes before the folder.
+        let found = matched(
+            &state,
+            json!({ "type": 2, "guid": "tvdb://70863", "filename": folder }),
+        )
+        .await;
+        assert_eq!(found["Metadata"][0]["ratingKey"], "show-tvdb-70863");
+
+        // Asked for every likely one, it comes first, and the others after.
+        let found = matched(
+            &state,
+            json!({ "type": 2, "title": "Rurouni Kenshin", "manual": 1, "filename": folder }),
+        )
+        .await;
+        let listed: Vec<&str> = found["Metadata"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|m| m["ratingKey"].as_str())
+            .collect();
+        assert_eq!(listed, ["show-tvdb-416802", "show-tvdb-70863"]);
+
+        // A film, by its file or its folder.
+        for path in [
+            "Whatever {tmdb-603}/film.mkv",
+            "Whatever/film {imdb-tt0133093}.mkv",
+        ] {
+            let found = matched(
+                &state,
+                json!({ "type": 1, "title": "Whatever", "filename": path }),
+            )
+            .await;
+            assert_eq!(
+                found["Metadata"][0]["ratingKey"], "movie-tmdb-603",
+                "{path}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_season_is_given_to_the_one_series_of_its_name_or_to_none() {
+        let state = server().await;
+        kenshin(&state).await;
+        let season = |title: &'static str, filename: &'static str| {
+            let state = state.clone();
+            async move {
+                let asked =
+                    json!({ "type": 3, "parentTitle": title, "index": 1, "filename": filename });
+                let found = matched(&state, asked).await;
+                found["Metadata"][0]["ratingKey"]
+                    .as_str()
+                    .map(str::to_string)
+            }
+        };
+        let of_2023 = Some("season-tvdb-416802-s1".to_string());
+
+        // The one that goes by the name, in any language it is held in, the
+        // id Plex left in it or not.
+        assert_eq!(season("Rurouni Kenshin", "").await, of_2023);
+        assert_eq!(season("Kenshin le vagabond", "").await, of_2023);
+        assert_eq!(season("Rurouni Kenshin {Tvdb 1}", "").await, of_2023);
+        // Not one that resembles it, which the search finds as well.
+        assert_eq!(season("Kenshin", "").await, None);
+        assert_eq!(season("Rurouni", "").await, None);
+
+        // Two of the name: neither, but by the year beside it.
+        kenshin_of_1996(&state).await;
+        assert_eq!(season("Rurouni Kenshin", "").await, None);
+        assert_eq!(season("Rurouni Kenshin (2023)", "").await, of_2023);
+        assert_eq!(
+            season("Rurouni Kenshin", "Rurouni Kenshin (2023)/Season 01/1.mkv").await,
+            of_2023
+        );
+        assert_eq!(
+            season("Rurouni Kenshin", "Rurouni Kenshin (1996)/Season 01/1.mkv").await,
+            Some("season-tvdb-70863-s1".to_string())
+        );
+        assert_eq!(season("Rurouni Kenshin (2010)", "").await, None);
+        // An episode's the same, and one with nothing but its folder.
+        let found = matched(
+            &state,
+            json!({ "type": 4, "grandparentTitle": "Rurouni Kenshin", "parentIndex": 1, "index": 1 }),
+        )
+        .await;
+        assert_eq!(found["size"], 0, "{found}");
+        let found = matched(
+            &state,
+            json!({ "type": 3, "index": 1, "filename": "Rurouni Kenshin (2023)/Season 01/1.mkv" }),
+        )
+        .await;
+        assert_eq!(found["Metadata"][0]["ratingKey"], "season-tvdb-416802-s1");
+    }
+
+    #[test]
+    fn of_two_of_a_name_the_one_it_is_the_title_of() {
+        let titled = |title: &str, also: Option<&str>, year: i32| {
+            let mut work = MediaItem::empty(MediaKind::Series);
+            work.title = title.into();
+            work.year = Some(year);
+            work.translations = also
+                .map(|title| Translation {
+                    language: "eng".into(),
+                    title: Some(title.into()),
+                    overview: None,
+                    tagline: None,
+                    is_manual: false,
+                })
+                .into_iter()
+                .collect();
+            work
+        };
+        let wanted = ["the-returned".to_string()];
+        let both = [
+            titled("Les Revenants", Some("The Returned"), 2012),
+            titled("The Returned", None, 2015),
+        ];
+        assert_eq!(settled(&both, &wanted, None), Some(1));
+        assert_eq!(settled(&both, &wanted, Some(2012)), Some(0));
+        assert_eq!(settled(&both, &wanted, Some(1999)), None);
+        let twice = [
+            titled("The Returned", None, 2014),
+            titled("The Returned", None, 2015),
+        ];
+        assert_eq!(settled(&twice, &wanted, None), None);
+        assert_eq!(settled(&twice, &wanted, Some(2015)), Some(1));
+        assert_eq!(settled(&[], &wanted, None), None);
+    }
+
+    /// TMDB as a stand-in answers it: a film for adults, 999, one that is
+    /// not, 605, and nothing else.
+    fn tmdb_with_a_film_for_adults(
+        asked: &crate::api::relay::testing::Asked,
+    ) -> (StatusCode, Value) {
+        let (id, adult, title) = match asked.path.as_str() {
+            "/3/movie/999" => (999, true, "Not for everyone"),
+            "/3/movie/605" => (605, false, "For everyone"),
+            _ => return (StatusCode::NOT_FOUND, json!({ "status_code": 34 })),
+        };
+        let mut film: Value =
+            serde_json::from_str(include_str!("../providers/tmdb/fixtures/movie.json"))
+                .expect("the fixture");
+        film["id"] = json!(id);
+        film["adult"] = json!(adult);
+        film["imdb_id"] = json!(format!("tt0999{id}"));
+        film["title"] = json!(title);
+        (StatusCode::OK, film)
+    }
+
+    #[tokio::test]
+    async fn a_work_for_adults_is_not_kept_for_a_caller_who_may_not_see_it() {
         use crate::api::relay::testing::{self, StandIn};
 
         let stand_in = StandIn::start(tmdb_with_a_film_for_adults).await;
@@ -1897,12 +2230,30 @@ mod tests {
             }
         };
 
-        // Adult titles hidden: an id Plex gives for a work not held is not
-        // followed — TMDB is asked nothing, and nothing is kept.
+        // Adult titles hidden: the id of a work not held is followed, since
+        // nothing else says what it is, and one for adults is not kept.
         let found = matched(&state, json!({ "type": 1, "guid": "tmdb://999" })).await;
         assert_eq!(found["size"], 0, "{found}");
-        assert!(stand_in.asked_at("/3/movie/999").is_empty());
         assert!(held("999").await.is_none());
+        let found = matched(
+            &state,
+            json!({ "type": 1, "title": "tmdb:1", "filename": "Any {tmdb-999}/Any.mkv" }),
+        )
+        .await;
+        assert_eq!(found["size"], 0, "{found}");
+        assert!(held("999").await.is_none());
+        // Any other is, from Plex or from the name of its folder.
+        let found = matched(
+            &state,
+            json!({ "type": 1, "title": "tmdb:1", "filename": "Any {tmdb-605}/Any.mkv" }),
+        )
+        .await;
+        assert_eq!(
+            found["Metadata"][0]["ratingKey"], "movie-tmdb-605",
+            "{found}"
+        );
+        assert!(held("605").await.is_some());
+        let asked_hidden = stand_in.asked_at("/3/movie/999").len();
 
         // Held already, and for adults: passed over on the flag it is held
         // with, never refreshed for this caller.
@@ -1935,7 +2286,7 @@ mod tests {
         )
         .await;
         assert_eq!(found["size"], 1, "{found}");
-        assert_eq!(stand_in.asked_at("/3/movie/999").len(), 1);
+        assert_eq!(stand_in.asked_at("/3/movie/999").len(), asked_hidden + 1);
         assert!(held("999").await.is_some());
     }
 

@@ -30,7 +30,8 @@
 //! Jellyfin reads any `<thumb>` it does not know as the work's poster.
 //!
 //! Cast headshots go in `.actors/`, and the theme beside the show as
-//! `theme.mp3`, where both programs and Jellyfin look for them.
+//! `theme.mp3` — or under the extension of the sound it is — where both
+//! programs and Jellyfin look for them.
 
 use std::{
     collections::HashSet,
@@ -164,11 +165,12 @@ pub fn plan(item: &MediaItem) -> Vec<Download> {
     }
 
     // The theme, where one is known. `theme.mp3` beside the show's documents is
-    // what Plex's local assets, Jellyfin and Kodi's theme add-ons play.
+    // what Plex's local assets, Jellyfin and Kodi's theme add-ons play; the
+    // last two play a `theme.ogg` as well, which an opening of AnimeThemes' is.
     if item.kind == MediaKind::Series
         && let Some(url) = item.theme_music.as_deref().filter(|u| !u.trim().is_empty())
     {
-        let path = format!("{folder}/theme.mp3");
+        let path = format!("{folder}/theme.{}", sound_extension(url));
         if taken.insert(path.clone()) {
             downloads.push(Download {
                 path,
@@ -270,6 +272,17 @@ fn extension(url: &str) -> &str {
         Some(ext) if ext == "webp" => "webp",
         _ => "jpg",
     }
+}
+
+/// The extension of a theme, from its address: `mp3` where the address says
+/// none a sound goes by.
+fn sound_extension(url: &str) -> &'static str {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    let said = path.rsplit('.').next().unwrap_or_default();
+    ["ogg", "flac", "m4a", "wav", "aac"]
+        .into_iter()
+        .find(|ext| said.eq_ignore_ascii_case(ext))
+        .unwrap_or("mp3")
 }
 
 /// Fetch one picture and write it, unless it is already there — and give it
@@ -390,7 +403,12 @@ async fn fetch_primary(
 
 /// What a planned file is: the theme a sound, everything else a picture.
 fn kind_of(download: &Download) -> Kind {
-    if download.path.ends_with("/theme.mp3") {
+    if download
+        .path
+        .rsplit('/')
+        .next()
+        .is_some_and(|name| name.starts_with("theme."))
+    {
         Kind::Audio
     } else {
         Kind::Image
@@ -591,6 +609,27 @@ mod tests {
         assert!(resolve(root, "series/x/poster.jpg").is_ok());
         assert!(resolve(root, "series/../../etc/passwd").is_err());
         assert!(resolve(root, "series//poster.jpg").is_err());
+    }
+
+    #[test]
+    fn a_theme_keeps_the_extension_of_its_sound() {
+        let mut item = series();
+        for (url, name) in [
+            ("https://a.animethemes.moe/CowboyBebop-OP1.ogg", "theme.ogg"),
+            ("https://x.invalid/media/abc.flac?v=1", "theme.flac"),
+            ("https://x.invalid/media/abc.MP3", "theme.mp3"),
+            // One that says nothing of the kind it is, or that it is none.
+            (
+                "https://metadata.fankai.fr/series/12/theme?t=1",
+                "theme.mp3",
+            ),
+            ("https://x.invalid/theme.php", "theme.mp3"),
+        ] {
+            item.theme_music = Some(url.into());
+            let planned = plan(&item);
+            assert_eq!(planned[0].path, format!("series/breaking-bad-2008/{name}"));
+            assert_eq!(kind_of(&planned[0]), Kind::Audio);
+        }
     }
 
     #[test]

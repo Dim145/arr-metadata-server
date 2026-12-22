@@ -435,10 +435,15 @@ pub struct PlexMatchRequest {
     /// An episode's season.
     #[serde(deserialize_with = "lenient_number")]
     pub parent_index: Option<i64>,
-    /// The day an episode aired, `YYYY-MM-DD`. Plex sends a file's name
-    /// too, which a provider that does not see the files has no use for.
+    /// The day an episode aired, `YYYY-MM-DD`.
     #[serde(deserialize_with = "lenient_text")]
     pub date: Option<String>,
+    /// Where the item's file is, from its library's folder: the first one
+    /// found, for a series or a season. The one place Plex says the ids a
+    /// person wrote in a folder's name, `{tvdb-81189}`: it reads them for its
+    /// own agents, and for another gives the path alone.
+    #[serde(deserialize_with = "lenient_text")]
+    pub filename: Option<String>,
     /// 1 for every likely match, best first — a person choosing one in
     /// Plex's *Fix Match* — rather than the best alone.
     #[serde(deserialize_with = "lenient_flag")]
@@ -451,6 +456,145 @@ pub struct PlexMatchRequest {
     /// documentation spells it `episodeOrdering` in one place too.
     #[serde(alias = "episodeOrdering", deserialize_with = "lenient_text")]
     pub episode_order: Option<String>,
+}
+
+impl PlexMatchRequest {
+    /// The names along the file's path: its folders, outermost first, and
+    /// its own last. A Plex on Windows writes them with its own separator.
+    fn path(&self) -> Vec<&str> {
+        self.filename
+            .as_deref()
+            .unwrap_or_default()
+            .split(['/', '\\'])
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .collect()
+    }
+
+    /// The ids written in a film's path: its file's name first, then its
+    /// folders', the nearest first — the folder of a collection is above
+    /// its films'.
+    pub fn film_ids(&self) -> Vec<Hint> {
+        self.path().into_iter().rev().flat_map(ids_in).collect()
+    }
+
+    /// The ids written in the folders of a series, the series' own before a
+    /// season's. Not those of the file itself, which are an episode's, but
+    /// for a file that is in no folder.
+    pub fn series_ids(&self) -> Vec<Hint> {
+        let path = self.path();
+        let folders = match path.split_last() {
+            Some((_, folders)) if !folders.is_empty() => folders,
+            _ => &path[..],
+        };
+        folders.iter().copied().flat_map(ids_in).collect()
+    }
+
+    /// The name of the series' folder: the one the file is in, or the one
+    /// above where that one is a season's.
+    pub fn series_folder(&self) -> Option<&str> {
+        let path = self.path();
+        let (_, folders) = path.split_last()?;
+        match folders {
+            [.., series, last] if is_season(last) => Some(series),
+            [.., last] => Some(last),
+            [] => None,
+        }
+    }
+}
+
+/// Whether a folder is named as a season's: `Season 01`, `Specials`, `S1`,
+/// or in one of the languages Plex's own scanner reads them in.
+fn is_season(folder: &str) -> bool {
+    let folder = folder.to_lowercase();
+    let word = folder
+        .trim_end_matches(|c: char| c.is_ascii_digit())
+        .trim_end_matches([' ', '.', '_', '-']);
+    let numbered = word.len() < folder.len();
+    matches!(word, "specials" | "extras")
+        || (numbered
+            && matches!(
+                word,
+                "" | "s" | "season" | "series" | "saison" | "staffel" | "temporada" | "stagione"
+            ))
+}
+
+/// What stands between brackets in a name, and where, its brackets in.
+fn bracketed(name: &str) -> Vec<(std::ops::Range<usize>, &str)> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(open) = name[from..].find(['{', '[']).map(|at| from + at) {
+        let close = if name[open..].starts_with('{') {
+            '}'
+        } else {
+            ']'
+        };
+        let Some(end) = name[open..].find(close).map(|at| open + at) else {
+            from = open + 1;
+            continue;
+        };
+        found.push((open..end + 1, &name[open + 1..end]));
+        from = end + 1;
+    }
+    found
+}
+
+/// An id as a name carries it between brackets: `tvdb-81189`, `tmdb-603`,
+/// `imdb-tt0133093`, as Plex has them written — `tvdbid-81189` and
+/// `tvdbid=81189` too, the way other media servers do, and `Tvdb 81189`,
+/// which is what some versions of Plex leave of one in a title.
+fn tagged(inside: &str) -> Option<Hint> {
+    let (source, id) = inside.trim().split_once(['-', '=', ':', ' '])?;
+    let source = source.to_ascii_lowercase();
+    let source = source.strip_suffix("id").unwrap_or(&source);
+    match source {
+        "imdb" | "tmdb" | "tvdb" => Hint::of(source, id.trim()),
+        _ => None,
+    }
+}
+
+/// The ids a folder or a file is named with, in the order written.
+pub fn ids_in(name: &str) -> Vec<Hint> {
+    bracketed(name)
+        .into_iter()
+        .filter_map(|(_, inside)| tagged(inside))
+        .collect()
+}
+
+/// A title without the ids left in it, `Accel World {tvdb-378609}`: what a
+/// work is searched by. As it was, where nothing else is left.
+pub fn without_ids(title: &str) -> String {
+    let mut kept = String::with_capacity(title.len());
+    let mut from = 0;
+    for (at, inside) in bracketed(title) {
+        if tagged(inside).is_some() {
+            kept.push_str(&title[from..at.start]);
+            from = at.end;
+        }
+    }
+    kept.push_str(&title[from..]);
+    let kept = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    if kept.is_empty() {
+        title.trim().to_string()
+    } else {
+        kept
+    }
+}
+
+/// A title, and the year it ends with between brackets, `Firefly (2002)`.
+/// A title that is a year, *1923*, has none.
+pub fn dated(title: &str) -> (&str, Option<i32>) {
+    let title = title.trim();
+    let year = title
+        .strip_suffix(')')
+        .and_then(|rest| rest.rsplit_once('('))
+        .filter(|(name, year)| !name.trim().is_empty() && year.len() == 4)
+        .and_then(|(name, year)| Some((name.trim(), positive(year)?)))
+        .filter(|(_, year)| (1800..=3000).contains(year));
+    match year {
+        Some((name, year)) => (name, i32::try_from(year).ok()),
+        None => (title, None),
+    }
 }
 
 fn lenient_number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<i64>, D::Error> {
@@ -786,8 +930,12 @@ impl Hint {
         }
         let (scheme, rest) = guid.split_once("://")?;
         let source = scheme.rsplit('.').next()?.to_ascii_lowercase();
-        let id = rest.split(['?', '/']).next()?.trim();
-        match source.as_str() {
+        Self::of(&source, rest.split(['?', '/']).next()?.trim())
+    }
+
+    /// An id of a source Plex names, in lower case.
+    fn of(source: &str, id: &str) -> Option<Self> {
+        match source {
             "imdb" => normalize_imdb_id(id).map(Self::Imdb),
             "tmdb" | "themoviedb" => positive(id).map(Self::Tmdb),
             "tvdb" | "thetvdb" => positive(id).map(Self::Tvdb),
@@ -2390,5 +2538,94 @@ mod tests {
         assert_eq!(read.include_children, Some(true));
         assert_eq!(read.episode_order.as_deref(), Some("dvd"));
         assert_eq!(read.index, None);
+        assert_eq!(read.filename, None);
+    }
+
+    fn at(filename: &str) -> PlexMatchRequest {
+        PlexMatchRequest {
+            filename: Some(filename.into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_ids_a_name_carries_are_read_as_plex_and_the_others_have_them_written() {
+        for (name, id) in [
+            ("Accel World {tvdb-378609}", Hint::Tvdb(378609)),
+            ("Accel World {Tvdb 378609}", Hint::Tvdb(378609)),
+            ("The Matrix (1999) {tmdb-603}", Hint::Tmdb(603)),
+            (
+                "{imdb-tt0133093} The Matrix",
+                Hint::Imdb("tt0133093".into()),
+            ),
+            ("Firefly [tvdbid-78874]", Hint::Tvdb(78874)),
+            ("Firefly [tvdbid=78874]", Hint::Tvdb(78874)),
+        ] {
+            assert_eq!(ids_in(name), [id], "{name}");
+        }
+        assert_eq!(
+            ids_in("The Matrix [1080p] {edition-Director's Cut} {imdb-tt0133093} {tmdb-603}"),
+            [Hint::Imdb("tt0133093".into()), Hint::Tmdb(603)]
+        );
+        for name in [
+            "Accel World - 01 [1080p]",
+            "tvdb-378609",
+            "Accel World {tvdb-}",
+            "Accel World {tvdb-abc}",
+            "Accel World {tvdb-378609",
+            "Accel World {anidb-1234}",
+            "[tvdb] {",
+        ] {
+            assert_eq!(ids_in(name), [], "{name}");
+        }
+    }
+
+    #[test]
+    fn a_path_gives_the_ids_of_what_it_leads_to() {
+        // The series' folder's, and never the file's: an episode's.
+        let read = at("Accel World {tvdb-378609}/Season 1/Accel World S01E01 {tvdb-4242}.mkv");
+        assert_eq!(read.series_ids(), [Hint::Tvdb(378609)]);
+        assert_eq!(read.series_folder(), Some("Accel World {tvdb-378609}"));
+        // As a Plex on Windows writes a path.
+        let read = at(r"Accel World {tvdb-378609}\Accel World - 01 [1080p].mkv");
+        assert_eq!(read.series_ids(), [Hint::Tvdb(378609)]);
+        assert_eq!(read.series_folder(), Some("Accel World {tvdb-378609}"));
+        // In no folder, the file's own name is all there is.
+        let read = at("Accel World {tvdb-378609} - S01E01.mkv");
+        assert_eq!(read.series_ids(), [Hint::Tvdb(378609)]);
+        assert_eq!(read.series_folder(), None);
+        // A film's own before those of the folder of its collection.
+        let read = at("The Matrix Collection {tmdb-2344}/The Matrix {tmdb-603}/The Matrix.mkv");
+        assert_eq!(read.film_ids(), [Hint::Tmdb(603), Hint::Tmdb(2344)]);
+        // The library's folder before the series', as Plex's documentation
+        // has it; a series named as a season would be.
+        assert_eq!(
+            at("TV Shows/Adventure Time/Adventure Time S08E01.mp4").series_folder(),
+            Some("Adventure Time")
+        );
+        assert_eq!(at("24/Season 01/24 S01E01.mkv").series_folder(), Some("24"));
+        assert_eq!(at("24/24 S01E01.mkv").series_folder(), Some("24"));
+        assert_eq!(
+            at("Firefly/Specials/Firefly S00E01.mkv").series_folder(),
+            Some("Firefly")
+        );
+        assert_eq!(PlexMatchRequest::default().series_ids(), []);
+        assert_eq!(PlexMatchRequest::default().series_folder(), None);
+    }
+
+    #[test]
+    fn a_title_is_read_without_its_ids_and_its_year() {
+        assert_eq!(without_ids("Accel World {Tvdb 378609}"), "Accel World");
+        assert_eq!(
+            without_ids("The Office {tvdb-73244} (US)"),
+            "The Office (US)"
+        );
+        assert_eq!(without_ids("[Oshi no Ko]"), "[Oshi no Ko]");
+        assert_eq!(without_ids("{tvdb-378609}"), "{tvdb-378609}");
+        assert_eq!(dated("Firefly (2002)"), ("Firefly", Some(2002)));
+        assert_eq!(dated("1923 (2022)"), ("1923", Some(2022)));
+        assert_eq!(dated("1923"), ("1923", None));
+        assert_eq!(dated("The Office (US)"), ("The Office (US)", None));
+        assert_eq!(dated("(2002)"), ("(2002)", None));
     }
 }

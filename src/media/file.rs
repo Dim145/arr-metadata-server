@@ -91,7 +91,8 @@ fn sniff(bytes: &[u8], wanted: Option<Kind>) -> Result<(&'static str, &'static s
         "image/gif" => "gif",
         "image/avif" => "avif",
         "audio/mpeg" => "mp3",
-        "audio/ogg" => "ogg",
+        // The sniffer tells Opus in an Ogg file from Vorbis; the file is Ogg.
+        "audio/ogg" | "audio/opus" => "ogg",
         "audio/x-flac" | "audio/flac" => "flac",
         // An M4A is an MP4 box: the sniffer calls some of them video.
         "audio/m4a" | "audio/mp4" | "video/mp4" if wanted != Some(Kind::Image) => "m4a",
@@ -972,6 +973,8 @@ mod tests {
         for sound in [
             &b"ID3\x03\0\0\0\0\0\0"[..],
             b"OggS\0\x02\0\0\0\0\0\0",
+            // Opus, as AnimeThemes' openings are: its header names it.
+            b"OggS\0\x02\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x01\x13OpusHead\x01\x02",
             b"fLaC\0\0\0\x22",
             b"RIFF\x24\0\0\0WAVEfmt ",
             b"\0\0\0\x20ftypM4A \0\0\0\0",

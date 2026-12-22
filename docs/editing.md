@@ -567,8 +567,8 @@ away. Every note written or taken away is in the audit trail as `editorial.updat
 When several sources describe a work, the first with a value gives it, and the next fill in
 what it lacks. That order is the setting `sources.priority`: the providers by name, most
 trusted first, separated by commas —
-`tmdb,tvdb,skyhook,radarr,fanart,tvmaze,anilist,mal,fankai,fankaiwiki` by default. A provider
-left out comes after the rest. The setting refuses a name it does not know and a name given
+`tmdb,tvdb,skyhook,radarr,fanart,tvmaze,anilist,mal,fankai,fankaiwiki,animethemes` by default.
+A provider left out comes after the rest. The setting refuses a name it does not know and a name given
 twice. The numbering providers (TheTVDB, Skyhook) still lead the episode list whatever the
 order says, and an authority (AniList and MyAnimeList, for a studio) still replaces the rest;
 see [Whose episode numbering wins](sources.md#whose-episode-numbering-wins).

@@ -339,6 +339,10 @@ async fn health(
                 on: state.flag("fankai.enabled", false) && state.flag("fankai.wiki", false),
             },
             Source {
+                name: "animethemes",
+                on: state.flag("animethemes.enabled", false),
+            },
+            Source {
                 name: "skyhook",
                 on: state.flag("skyhook.fallback", false) || state.flag("skyhook.enrich", false),
             },

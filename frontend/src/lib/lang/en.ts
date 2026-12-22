@@ -1905,7 +1905,7 @@ export const en = {
       people: 'The cast’s photographs',
       peopleHint: 'One per person, and a work names dozens: the largest share of what is kept.',
       audio: 'The themes',
-      audioHint: 'A Fan-Kai’s theme music, a few megabytes each.',
+      audioHint: 'The theme music of a Fan-Kai or of an anime, a few megabytes each.',
       webp: 'WebP copies for the pages',
       webpHint:
         'Each picture copied at the widths a page draws it, as it is stored or as a page first asks: a card’s copy weighs a tenth of the picture. Off, the pages are given the pictures themselves, whole.',
@@ -2148,6 +2148,7 @@ export const en = {
           fanart: 'A key per project, and credit where its pictures are shown.',
           imdb: 'Datasets for personal, non-commercial use, with the sentence IMDb asks for on every page.',
           fankai: 'Fankai’s metadata, for its own productions, asked about one at a time; the wiki’s content is CC BY-SA.',
+          animethemes: 'A volunteers’ project, for non-commercial use: one query per anime, and the sound of one opening each.',
           skyhook: 'Sonarr’s own service, republishing TheTVDB, whose terms apply to what it carries.',
           radarr: 'Radarr’s own service, republishing TMDB, whose terms apply to what it carries.',
           wikidata: 'Data under CC0, free to reuse; its query service is asked one query at a time, by a client that names itself, as Wikimedia’s policy wants.',
@@ -4207,6 +4208,7 @@ export const en = {
       'imdb.regions': 'Regions whose titles Radarr is given',
       'fankai.enabled': 'Fankai, for Fan-Kai recuts',
       'fankai.wiki': 'The Fankai wiki, for the original anime',
+      'animethemes.enabled': 'AnimeThemes, for the theme music of anime',
       'keys.maxPerUser': 'Keys per member',
       'site.access': 'Who comes into the site',
       'registration.mode': 'Who may sign up',
@@ -4280,6 +4282,7 @@ export const en = {
       'imdb.regions': 'Two-letter codes — FR, BE, CA — or IMDb’s own: XWW is the world, in English. Set for a key or an address, it is that Radarr’s own. Not set, the country of the language a Radarr is answered in: fr-FR gives it the French titles.',
       'fankai.enabled': 'The Fan-Kai productions, from Fankai’s own metadata service: each recut anime as a series, its sagas as seasons and its films as episodes, numbered the way Fankai names its files — S02E08 is the eighth film overall, in the second saga. Found by title, or by ‘fankai:’ followed by an id, and fetched only when asked for. Sonarr is handed an id of this server’s own, TheTVDB having none for them. No key; Fankai is credited on every page. Switched off, what was fetched stays as it is.',
       'fankai.wiki': 'Each Fan-Kai’s page on the Fankai community’s wiki, fan-kai.fandom.com: the AniList and MyAnimeList entries it was cut from, and the Fan-Kai that follows it. A Fan-Kai’s page then leads to its anime, and the anime’s page — once Sonarr holds it — to its Fan-Kai. One call per Fan-Kai fetch, and only while Fankai is on; with AniList on, the anime’s title, year and poster come from there. No key; its content is CC BY-SA and credited on every page.',
+      'animethemes.enabled': 'The theme music of anime series: the opening each began with, found by the MyAnimeList or AniList entry of its first season, which Plex and a work’s page then play. One call per fetch of an anime, and the sound once, a few megabytes, where the media store keeps the themes. No key. A series that is no anime has none there: give it one by hand, on its page.',
       'keys.maxPerUser': 'How many API keys a member or an editor may make for themselves. At 1, each has their own key and regenerates it; at 0, only administrators make keys. Administrators, and the server’s own keys, are not counted.',
       'mcp.enabled':
         'Agents such as Claude Code read the catalogue at /mcp, with a key of the MCP scope. Off, /mcp answers 503. On, agents — large language models — are handed TMDB’s data with the rest, which TMDB’s API terms speak to (§1.C, §2.A). The address and a key are on Keys & network.',

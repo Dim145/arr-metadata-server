@@ -1709,7 +1709,11 @@ def phase_plex(R, stack):
         season_ours = provider_json("/library/metadata/season-tvdb-81189-s1")
         expect(season.get("title") == season_ours["title"], f"season title {season.get('title')!r}, served {season_ours['title']!r}")
         expect(season.get("summary") == season_ours.get("summary"), "the season's summary is not the catalogue's")
-        episodes = plex_get(base, f"/library/metadata/{season.get('ratingKey')}/children").findall("Video")
+        episodes = eventually(
+            lambda: plex_get(base, f"/library/metadata/{season.get('ratingKey')}/children").findall("Video"),
+            # Listed bare first, and filled after the scan is said to be over.
+            lambda found: len(found) == 2 and all(e.get("summary") and e.get("thumb") for e in found),
+        )
         expect(len(episodes) == 2, f"Plex lists {len(episodes)} episodes")
         for episode in episodes:
             number = episode.get("index")
@@ -1844,6 +1848,80 @@ def phase_plex(R, stack):
         named = [g.get("id") for g in node.findall("Guid")]
         expect(not named, f"Plex lists the ids {named} for a film nothing elsewhere names")
         R.note(f"plex: {node.get('title')} ({node.get('year')})")
+    # ── The ids in the names of the folders, and a series' theme music ──
+    # Plex reads the ids for its own agents alone and gives another provider
+    # the path. By title, each of these is another work: the American Office,
+    # the Solaris of 1972.
+    native.call("PUT", "/settings/server/-", {"key": "animethemes.enabled", "value": "true"})
+    named = {}
+    with R.check("plex: a series and a film are matched by the id their folder is named with"):
+        sections = {s.get("title"): s for s in plex_get(base, "/library/sections").findall("Directory")}
+        wanted = 0
+        for title, kind, scanner, location in (
+            ("Series by id AMS", "2", "Plex TV Series", "/media/By id/TV Shows"),
+            ("Films by id AMS", "1", "Plex Movie", "/media/By id/Movies"),
+        ):
+            if title not in sections:
+                wanted += 1
+                plex_post(base, "/library/sections", {
+                    "name": title, "type": kind, "scanner": scanner, "agent": PLEX_IDENTIFIER,
+                    "metadataAgentProviderGroupId": group_id, "language": "en-US", "location": location,
+                })
+        sections = {s.get("title"): s for s in plex_wait_scan(base, len(sections) + wanted)}
+        for title, tag, count in (("Series by id AMS", "Directory", 2), ("Films by id AMS", "Video", 1)):
+            found = eventually(
+                lambda: plex_get(base, f"/library/sections/{sections[title].get('key')}/all").findall(tag),
+                lambda found: len(found) == count and all(f.get("guid", "").startswith(PLEX_IDENTIFIER) for f in found),
+            )
+            named.update({f.get("guid", "").rsplit("/", 1)[-1]: f.get("ratingKey") for f in found})
+        expect(set(named) == {"show-tvdb-78107", "show-tvdb-76885", "movie-tmdb-2103"}, f"Plex matched {sorted(named)}")
+    with R.check("plex: an anime's opening is the theme Plex plays for it"):
+        key = named.get("show-tvdb-76885")
+        if not key:
+            raise Skipped("the anime was not matched")
+        ours = eventually(lambda: provider_json("/library/metadata/show-tvdb-76885").get("theme"), bool)
+        if not ours:
+            raise Skipped("AnimeThemes gave no opening")
+        http("PUT", f"{base}/library/metadata/{key}/refresh", raw=True)
+        show = eventually(
+            lambda: plex_get(base, f"/library/metadata/{key}").find("Directory"),
+            lambda show: show.get("theme"),
+        )
+        expect(show.get("theme"), "Plex kept no theme")
+        sound = http("GET", base + show.get("theme"), raw=True, timeout=60)
+        expect(sound[:4] == b"OggS" and len(sound) > 100_000, f"the theme is not the opening ({len(sound)} bytes, {sound[:4]!r})")
+        R.note(f"plex: the theme of Cowboy Bebop: {len(sound)} bytes, from {ours}")
+    # ── A library made with Plex's own agent, given this one ──
+    with R.check("plex: a library moved from Plex's own agent keeps what was watched, each item under this provider"):
+        sections = {s.get("title"): s for s in plex_get(base, "/library/sections").findall("Directory")}
+        if "Moved AMS" in sections:
+            raise Skipped("the library was moved by an earlier run")
+        plex_post(base, "/library/sections", {
+            "name": "Moved AMS", "type": "2", "scanner": "Plex TV Series", "agent": "tv.plex.agents.series",
+            "language": "en-US", "location": "/media/TV Shows",
+        })
+        sections = {s.get("title"): s for s in plex_wait_scan(base, len(sections) + 1)}
+        key = sections["Moved AMS"].get("key")
+
+        def episodes(scheme):
+            return eventually(
+                lambda: plex_get(base, f"/library/sections/{key}/all?type=4").findall("Video"),
+                lambda found: len(found) == 2 and all(e.get("guid", "").startswith(scheme) for e in found),
+            )
+
+        before = episodes("plex://")
+        if not all(e.get("guid", "").startswith("plex://") for e in before):
+            raise Skipped("Plex's own agent matched nothing")
+        seen = next(e for e in before if e.get("index") == "2")
+        plex_get(base, f"/:/scrobble?identifier=com.plexapp.plugins.library&key={seen.get('ratingKey')}")
+        plex_put(base, f"/library/sections/{key}", {
+            "name": "Moved AMS", "agent": PLEX_IDENTIFIER, "metadataAgentProviderGroupId": group_id, "language": "en-US",
+        })
+        plex_get(base, f"/library/sections/{key}/refresh?force=1")
+        after = {e.get("index"): e for e in episodes(PLEX_IDENTIFIER)}
+        for number in ("1", "2"):
+            expect(after[number].get("guid") == f"{PLEX_IDENTIFIER}://episode/episode-tvdb-81189-s1e{number}", f"episode {number} is {after[number].get('guid')!r}")
+        expect(after["2"].get("viewCount") == "1" and not after["1"].get("viewCount"), "what was watched did not follow")
     with R.check("plex: this server counted the calls Plex made, and refused none"):
         apis = {a["api"]: a for a in native.call("GET", "/admin/access")["apis"]}
         served = apis["plex"]["served"] - served_before

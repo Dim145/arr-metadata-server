@@ -283,6 +283,14 @@ const GROUPS: &[Group] = &[
                  fetch, and only while `fankai.enabled` is on. Its content is CC BY-SA, credited \
                  on every page.",
             ),
+            seeded(
+                "animethemes.enabled",
+                &["AMS_ANIMETHEMES_ENABLED"],
+                "The theme music of the anime series, from AnimeThemes: the opening each began \
+                 with, found by the MyAnimeList or AniList entry of its first season. One call \
+                 per fetch of an anime, and the sound itself, a few megabytes, once, where the \
+                 media store keeps the themes. A series that is no anime has none there.",
+            ),
         ],
     },
     Group {
@@ -681,7 +689,7 @@ const GROUPS: &[Group] = &[
             ),
             set(
                 "media.audio",
-                "The themes: a Fan-Kai's, a few megabytes each.",
+                "The themes: a Fan-Kai's, an anime's opening, a few megabytes each.",
             ),
             set(
                 "media.webp",

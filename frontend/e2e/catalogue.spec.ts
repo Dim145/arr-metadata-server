@@ -480,6 +480,7 @@ test.describe('credits', () => {
     imdb: 'IMDb',
     fankai: 'Fankai',
     fankaiwiki: 'Wiki Fankai',
+    animethemes: 'AnimeThemes',
   }
 
   test('name every source that is switched on, and only those', async ({ page, request }) => {

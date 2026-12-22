@@ -352,7 +352,8 @@ too. None of the three is named in a document: Kodi reads them from the files, a
 Jellyfin takes any `<thumb>` it does not know for the work's poster. Each episode has a document of its own, as Kodi 22 requires: a file
 holding several `<episodedetails>` is no longer read.
 
-Cast photographs go in `.actors/`, and a Fan-Kai's theme beside the show as `theme.mp3`.
+Cast photographs go in `.actors/`, and the theme of a Fan-Kai beside the show as `theme.mp3`,
+an anime's as `theme.ogg`, which Plex does not read there.
 The pictures are fetched as the media store fetches them, since the addresses are
 whatever somebody who may edit put on a work: never from this machine, a cloud's
 metadata service or another address only the server can reach, every redirect judged

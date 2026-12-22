@@ -2119,6 +2119,7 @@ pub(crate) mod testing {
             &mut config.mal.tenrai_upstream,
             &mut config.fankai.upstream,
             &mut config.fankai_wiki.upstream,
+            &mut config.animethemes.upstream,
             &mut config.imdb.datasets,
             &mut config.anime_mapping.url,
         ] {
