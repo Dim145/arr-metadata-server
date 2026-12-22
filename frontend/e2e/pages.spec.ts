@@ -263,7 +263,10 @@ test.describe('a person', () => {
       await expect(page.getByText(/^(biography|biographie)$/i)).toBeVisible()
     }
     if (person.details.birthday) {
-      await expect(page.getByText(/^(born |née? le |né·e le )/i)).toBeVisible()
+      // The line of the list under the name: a biography may begin so too,
+      // "Born in the North Jersey region…", and the person changes with the days.
+      const vitals = page.getByRole('listitem')
+      await expect(vitals.filter({ hasText: /^(born |née? le |né·e le )\d/i })).toBeVisible()
     }
     if (person.details.imdbId) {
       await expect(
@@ -297,11 +300,13 @@ test.describe('a person, read in French', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(credit!.personName)
     // The participle agreed: "Née" for a woman, "Né" for a man, the inclusive
     // "Né·e" where TMDB says non-binary or nothing.
-    const born = gender === 1 ? /^Née le / : gender === 2 ? /^Né le / : /^Né·e le /
-    await expect(page.getByText(born)).toBeVisible()
+    // On the lines under the name: a biography may well begin so too.
+    const vitals = page.getByRole('listitem')
+    const born = gender === 1 ? /^Née le \d/ : gender === 2 ? /^Né le \d/ : /^Né·e le \d/
+    await expect(vitals.filter({ hasText: born })).toBeVisible()
     if (person.details.knownFor) {
       const known = gender === 1 ? /^Connue pour / : gender === 2 ? /^Connu pour / : /^Connu·e pour /
-      await expect(page.getByText(known)).toBeVisible()
+      await expect(vitals.filter({ hasText: known })).toBeVisible()
     }
     if (person.details.biography) {
       // A paragraph to a line, not one run of text; a title TMDB wrote *so*
