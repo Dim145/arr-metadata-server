@@ -133,6 +133,9 @@ test.describe('the way in', () => {
       await them.goto('/login')
       await them.getByRole('link', { name: /ask for one|en demander un/i }).click()
       await them.waitForURL('**/register')
+      // The address changes before the page does: until its code has come, the
+      // sign-in form is still there, with a username and a password of its own.
+      await expect(them.getByRole('heading', { name: /join the catalogue|rejoindre le catalogue/i })).toBeVisible()
       await them.getByLabel(/^(username|identifiant)$/i).fill(username)
       await them.getByLabel(/^(password|mot de passe)$/i).fill('an-e2e-password-long-enough')
       await them.getByRole('button', { name: /create my account|créer mon compte/i }).click()
