@@ -7,6 +7,8 @@ may change what the API or the configuration means, and says so here.
 
 ## [Unreleased]
 
+## [0.18.0] — 2026-12-23
+
 ### Added
 
 - **Plex is told when a work changes here**: a third connection beside
@@ -3420,7 +3422,8 @@ and arm64.
 - End-to-end checks against a real Sonarr, against two instances, and a
   Playwright suite over the whole interface.
 
-[Unreleased]: https://github.com/Dim145/arr-metadata-server/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/Dim145/arr-metadata-server/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/Dim145/arr-metadata-server/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/Dim145/arr-metadata-server/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/Dim145/arr-metadata-server/compare/v0.15.4...v0.16.0
 [0.15.4]: https://github.com/Dim145/arr-metadata-server/compare/v0.15.3...v0.15.4
