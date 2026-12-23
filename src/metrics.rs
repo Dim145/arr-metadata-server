@@ -31,7 +31,7 @@ pub const SURFACES: [&str; 12] = [
 ];
 
 /// The providers asked upstream, in the order they are counted.
-pub const PROVIDERS: [&str; 13] = [
+pub const PROVIDERS: [&str; 14] = [
     "tmdb",
     "tvdb",
     "tvmaze",
@@ -43,6 +43,9 @@ pub const PROVIDERS: [&str; 13] = [
     "fankai",
     "fankaiwiki",
     "animethemes",
+    // Plex's theme library, asked upstream; the `plex` surface is the
+    // provider Plex Media Server calls here.
+    "plex",
     // Sonarr's scene-mapping list and TheXEM's names, read to add titles.
     "sonarr_services",
     "thexem",
@@ -284,7 +287,8 @@ pub fn relay_stale(relay: &str, from_database: bool) {
 
 /// Count an answer a relay gave itself, from the catalogue, in its
 /// service's shape, without asking the service (`*.relayMode =
-/// local-first`). Nothing is counted under a relay this does not know.
+/// local-first` or `local-only`). Nothing is counted under a relay this does
+/// not know.
 pub fn relay_local(relay: &str) {
     if let Some(index) = RELAYS.iter().position(|r| *r == relay) {
         REGISTRY.relay_local[index].fetch_add(1, Relaxed);

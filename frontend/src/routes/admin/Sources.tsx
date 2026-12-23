@@ -49,6 +49,8 @@ const TERMS: { id: string; name?: string; url?: string }[] = [
   { id: 'fanart', url: 'https://fanart.tv/' },
   { id: 'imdb', url: 'https://data.imdb.com/non-commercial-datasets/' },
   { id: 'fankai', url: 'https://fankai.fr' },
+  { id: 'animethemes', url: 'https://animethemes.moe' },
+  { id: 'plex', url: 'https://www.plex.tv/about/privacy-legal/' },
   { id: 'skyhook' },
   { id: 'radarr' },
   { id: 'wikidata', url: 'https://www.wikidata.org/wiki/Wikidata:Licensing' },

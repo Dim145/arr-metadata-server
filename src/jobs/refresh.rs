@@ -449,19 +449,29 @@ pub async fn run(state: AppState) {
         // and it used to skip all of this, so an operator who switched it off
         // got a rate limiter whose per-address map grew until the process died
         // and an audit table that was never pruned again.
-
-        // Expired sessions accumulate otherwise; this is as good a moment as any.
-        if let Err(e) = repo::user::purge_expired_sessions(&state.db).await {
-            tracing::warn!(error = %e, "could not purge expired sessions");
-        }
-
-        prune_audit(&state).await;
-        prune_changes(&state).await;
-        prune_relay_documents(&state).await;
-        prune_jobs(&state).await;
-        prune_callers(&state).await;
-        prune_nobodys(&state).await;
+        keep_house(&state).await;
     }
+}
+
+/// What the leader lets go of at each tick, whatever the refreshes do:
+/// sessions that ended, and what the audit trail, the works' journals, the
+/// jobs and the callers hold past their keeping.
+///
+/// Not the reference lists the relays keep (`relay_document`): few, small,
+/// each written over when its service answers it again — and all a relay
+/// that asks nobody has to answer with, whatever their age
+/// (`api::relay::reference_kept`).
+async fn keep_house(state: &AppState) {
+    // Expired sessions accumulate otherwise; this is as good a moment as any.
+    if let Err(e) = repo::user::purge_expired_sessions(&state.db).await {
+        tracing::warn!(error = %e, "could not purge expired sessions");
+    }
+
+    prune_audit(state).await;
+    prune_changes(state).await;
+    prune_jobs(state).await;
+    prune_callers(state).await;
+    prune_nobodys(state).await;
 }
 
 pub fn interval(state: &AppState) -> Duration {
@@ -988,21 +998,6 @@ async fn prune_changes(state: &AppState) {
     }
 }
 
-/// Drop the reference lists the relays keep past six months, as TMDB's terms
-/// ask of anything kept: a read already passes them by, and a write purges
-/// as it goes, but a relay nobody calls any more would keep its rows.
-async fn prune_relay_documents(state: &AppState) {
-    let cutoff = repo::relay_document::cutoff();
-    match repo::relay_document::purge(&state.db, &cutoff).await {
-        Ok(0) => {}
-        Ok(removed) => tracing::info!(
-            removed,
-            "deleted the relays' reference lists past six months"
-        ),
-        Err(e) => tracing::warn!(error = %e, "could not delete the relays' old reference lists"),
-    }
-}
-
 /// A timestamp that many days ago, or `None` if there is no such date.
 ///
 /// `AMS_AUDIT_RETENTION_DAYS` is an operator-supplied `u32` and chrono panics
@@ -1403,6 +1398,7 @@ mod tests {
             &mut config.fankai.upstream,
             &mut config.fankai_wiki.upstream,
             &mut config.animethemes.upstream,
+            &mut config.plex_themes.upstream,
             &mut config.imdb.datasets,
             &mut config.anime_mapping.url,
         ] {
@@ -2285,6 +2281,64 @@ mod tests {
         assert!(untouched.companies.is_empty() && untouched.videos.is_empty());
         assert!(untouched.characters.is_empty());
         assert!(untouched.credits.iter().all(|c| c.department.is_none()));
+    }
+
+    #[tokio::test]
+    async fn the_housekeeping_leaves_the_relays_reference_lists_whatever_their_age() {
+        use crate::db::repo::relay_document::{self, Document, KEEP_DAYS};
+
+        let state = server("http://127.0.0.1:9").await;
+        // TheTVDB's languages and TMDB's configuration, as each answered
+        // them more than a year ago: this server has asked nobody since.
+        let old = crate::db::to_rfc3339(Utc::now() - TimeDelta::days(2 * KEEP_DAYS + 40));
+        for (relay, key, body) in [
+            (
+                "tvdb",
+                "tvdb.test:/v4/languages",
+                r#"{"status":"success","data":[{"id":"fra"}]}"#,
+            ),
+            (
+                "tmdb",
+                "tmdb.test:/3/configuration",
+                r#"{"images":{"base_url":"x"}}"#,
+            ),
+        ] {
+            relay_document::write(
+                &state.db,
+                relay,
+                key,
+                &Document {
+                    content_type: "application/json".into(),
+                    body: body.into(),
+                    fetched_at: old.clone(),
+                },
+            )
+            .await
+            .expect("kept");
+        }
+
+        keep_house(&state).await;
+
+        // What a relay that asks nobody answers with: still there.
+        for (service, key, path) in [
+            (
+                crate::api::relay::Service::Tvdb,
+                "tvdb.test:/v4/languages",
+                "/v4/languages",
+            ),
+            (
+                crate::api::relay::Service::Tmdb,
+                "tmdb.test:/3/configuration",
+                "/3/configuration",
+            ),
+        ] {
+            assert!(
+                crate::api::relay::reference_kept(&state, service, key, path)
+                    .await
+                    .is_some(),
+                "{path}"
+            );
+        }
     }
 }
 

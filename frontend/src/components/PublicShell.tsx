@@ -675,6 +675,7 @@ const HOMES: Record<string, string> = {
   fankai: 'https://fankai.fr',
   fankaiwiki: 'https://fan-kai.fandom.com/fr/',
   animethemes: 'https://animethemes.moe',
+  plex: 'https://www.plex.tv',
 }
 
 /** The licence TVmaze publishes its data under, which its credit names. */

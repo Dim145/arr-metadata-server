@@ -1303,14 +1303,16 @@ export const en = {
       // What each relay answers itself, from the catalogue, before asking its service.
       relayMode: {
         title: 'What the relays answer themselves',
-        lead: 'Whether a relay asks its service for everything, or answers the works this server holds from the catalogue, in the service’s own shape.',
+        lead: 'Whether a relay asks its service for everything, answers the works this server holds from the catalogue, in the service’s own shape, or answers from the catalogue alone and never asks the service.',
         label: (relay: string) => `What the ${relay} answers itself`,
-        options: { relay: 'Ask the service', 'local-first': 'The catalogue first' },
+        options: { relay: 'Ask the service', 'local-first': 'The catalogue first', 'local-only': 'The catalogue alone' },
         consequence: {
           relay: (service: string) =>
             `Everything is asked of ${service}, and the locks are written into its answers. A work entered by hand here is unknown to ${service}’s clients.`,
           'local-first': (service: string) =>
             `A work this server holds — corrected, entered by hand, or one ${service} knows nothing of — is answered from the catalogue, in ${service}’s shape, without asking ${service} and without its key; a search lists the catalogue’s works first. Anything else is asked of ${service}, as before.`,
+          'local-only': (service: string) =>
+            `${service} is never asked, for running offline or once ${service} is gone: a work this server holds is answered from the catalogue, anything else is ${service}’s own “not found”, a search or a list holds the catalogue’s works alone, and what belongs to an account is refused here.`,
         },
         answers: {
           tmdb: 'Films and series, their seasons and episodes, a collection one of whose films is held, a find by one of their ids, the first page of a search. Where to watch, reviews and the like are still TMDB’s, asked through the relay where TMDB knows the work.',
@@ -1718,9 +1720,9 @@ export const en = {
       confirm: 'Flush the cache',
       keep: 'Keep',
     },
-    arrNav: 'Sonarr & Radarr',
+    arrNav: 'Sonarr, Radarr & Plex',
     arrPage: {
-      lead: 'Your own Sonarr and Radarr, reached the other way: told at once when a work changes here, rather than at their next refresh twelve hours on, and read to fill the catalogue before they are pointed at this server.',
+      lead: 'Your own Sonarr and Radarr, reached the other way: told at once when a work changes here, rather than at their next refresh twelve hours on, and read to fill the catalogue before they are pointed at this server. Your Plex Media Server too, when its libraries take their metadata here: asked to refresh the item that changed.',
       connectionHint:
         'The address it answers at, as this server reaches it — with its URL base if it has one — and its API key, from Settings › General in Sonarr or Radarr. A private network and this machine are reached; a redirect to another origin — another scheme, host or port — is not followed.',
       address: 'Address',
@@ -1734,6 +1736,23 @@ export const en = {
       keyMoved:
         'This is not the address the key kept was given for: type its key again. A key kept goes to the scheme, host and port it was given with, and to no other.',
       keyTypeInstead: 'Type a key instead',
+      plexHint:
+        'The address your Plex Media Server answers at, as this server reaches it — http://plex:32400 on a private network — and its token. Only the libraries whose agent is this server’s provider are looked at, and Plex is only ever asked to refresh an item: nothing is scanned, matched, edited or deleted there.',
+      token: 'Token',
+      tokenSet: 'A token is kept',
+      tokenRemoved: 'Removed when saved',
+      tokenKeep: 'Keep the one kept',
+      tokenHint: 'Written once and never shown again. Plex puts it at the end of the address an item’s “View XML” opens: X-Plex-Token.',
+      tokenMoved:
+        'This is not the address the token kept was given for: type its token again. A token kept goes to the scheme, host and port it was given with, and to no other.',
+      tokenTypeInstead: 'Type a token instead',
+      plexLibraries: (titles: string[]) =>
+        plural(titles.length, {
+          one: `One library takes its metadata from this server, and is told of a change: ${titles.join(', ')}.`,
+          other: `${titles.length} libraries take their metadata from this server, and are told of a change: ${titles.join(', ')}.`,
+        }),
+      plexNoLibrary:
+        'None of its libraries takes its metadata from this server yet: there is nothing to tell it of. Choose this server’s provider as the agent of a library first.',
       ready: 'Connected',
       notReady: 'Not connected',
       test: 'Test',
@@ -1746,8 +1765,8 @@ export const en = {
       saved: 'Saved.',
       push: 'Tell them of a change',
       pushHint:
-        'A lock put on a work, one of its seasons or episodes, changed or taken off; an edit of its seasons or episodes; a sync; a refresh that changed what it is served as: Sonarr (for a series) or Radarr (for a film) is asked to read the work again, ten seconds after the last change — one command for a burst of them. Off, they find out at their own next refresh.',
-      pushNeeds: 'Connect Sonarr or Radarr first: there is nobody to tell yet.',
+        'A lock put on a work, one of its seasons or episodes, changed or taken off; an edit of its seasons or episodes; a sync; a refresh that changed what it is served as: Sonarr (for a series) or Radarr (for a film) is asked to read the work again, ten seconds after the last change — one command for a burst of them. Plex, when it is connected, is asked to refresh the series or the film in each of its libraries that takes its metadata here. Off, they find out at their own next refresh.',
+      pushNeeds: 'Connect Sonarr, Radarr or Plex first: there is nobody to tell yet.',
       waiting: (n: number) => plural(n, { one: 'One work waits to be told of.', other: `${n} works wait to be told of.` }),
       seed: 'Fill the catalogue from their library',
       seedLead:
@@ -1763,7 +1782,7 @@ export const en = {
       tasks: 'On the Tasks page',
       sent: 'Told lately',
       sentEmpty: 'Nothing told yet',
-      sentEmptyHint: 'With telling on, every work changed here appears once its Sonarr or Radarr has been asked to read it again.',
+      sentEmptyHint: 'With telling on, every work changed here appears once its Sonarr or Radarr has been asked to read it again, or Plex to refresh it.',
       colWhen: 'When',
       colWork: 'Work',
       colTo: 'To',
@@ -1905,7 +1924,7 @@ export const en = {
       people: 'The cast’s photographs',
       peopleHint: 'One per person, and a work names dozens: the largest share of what is kept.',
       audio: 'The themes',
-      audioHint: 'The theme music of a Fan-Kai or of an anime, a few megabytes each.',
+      audioHint: 'The theme music of a Fan-Kai, of an anime, or of a series from Plex’s theme library: a few megabytes each.',
       webp: 'WebP copies for the pages',
       webpHint:
         'Each picture copied at the widths a page draws it, as it is stored or as a page first asks: a card’s copy weighs a tenth of the picture. Off, the pages are given the pictures themselves, whole.',
@@ -2149,6 +2168,7 @@ export const en = {
           imdb: 'Datasets for personal, non-commercial use, with the sentence IMDb asks for on every page.',
           fankai: 'Fankai’s metadata, for its own productions, asked about one at a time; the wiki’s content is CC BY-SA.',
           animethemes: 'A volunteers’ project, for non-commercial use: one query per anime, and the sound of one opening each.',
+          plex: 'Plex’s own service, asked with the operator’s Plex account, under Plex’s terms: one lookup per series, and the half minute of theme it has for it, kept once. Not documented by Plex, which may change it or close it.',
           skyhook: 'Sonarr’s own service, republishing TheTVDB, whose terms apply to what it carries.',
           radarr: 'Radarr’s own service, republishing TMDB, whose terms apply to what it carries.',
           wikidata: 'Data under CC0, free to reuse; its query service is asked one query at a time, by a client that names itself, as Wikimedia’s policy wants.',
@@ -2278,6 +2298,9 @@ export const en = {
         actions: 'Actions of the audit trail',
         unknown: (names: string) => `Also kept, unknown here and left as they are: ${names}.`,
         fact: {
+          'item.season_added': 'A series gained a season',
+          'item.status_changed': 'A work’s status changed',
+          'item.date_moved': 'A date to come moved',
           'backup.completed': 'An archive of the server was made',
           'backup.failed': 'An archive of the server could not be made',
           'refresh.failed': 'A work’s refresh failed',
@@ -2286,6 +2309,9 @@ export const en = {
           'numbering.fallback': 'TMDB numbers a series TheTVDB stopped answering for',
         } as Record<string, string>,
         factHint: {
+          'item.season_added': 'When a refresh brings a season the series did not have — the specials aside — with its name, its episodes known and the day it starts.',
+          'item.status_changed': 'When a refresh changes it: a series ended, a film came out. Not what a lock holds.',
+          'item.date_moved': 'When a refresh moves the day an episode or a film to come is due, or gives one its day: one message per work, the days already past left alone.',
           'backup.completed': 'By the schedule, by somebody, or before a restore: its name, its size, where it is kept.',
           'backup.failed': 'With what went wrong: a schedule that stopped making archives is otherwise found out the day one is needed.',
           'refresh.failed': 'Once, when a work starts failing — not at each try while it goes on.',
@@ -3694,7 +3720,7 @@ export const en = {
         media_off: 'No media store is configured: set AMS_MEDIA_STORAGE.',
         no_authority: 'No clients’ door with a certificate issued here: set AMS_CLIENTS_BIND, without AMS_CLIENTS_TLS_CERT.',
         updates_off: 'Switched off: turn on “Check for a newer version” in the settings.',
-        arr_off: 'Neither Sonarr nor Radarr is connected: connect one on the Sonarr & Radarr page.',
+        arr_off: 'Neither Sonarr nor Radarr is connected: connect one on the Sonarr, Radarr & Plex page.',
         avif_off: 'Switched off: turn on “AVIF copies at night” on the Media page.',
         no_rules: 'No import rule is switched on: write one on the Lists page.',
       } as Record<string, string>,
@@ -4175,7 +4201,7 @@ export const en = {
       access: 'Opening & APIs',
       webhooks: 'Webhooks',
       order: 'Order of the sources',
-      arr: 'Sonarr & Radarr',
+      arr: 'Sonarr, Radarr & Plex',
       backup: 'Backups',
       errors: 'Error reports',
       other: 'Everything else',
@@ -4209,6 +4235,7 @@ export const en = {
       'fankai.enabled': 'Fankai, for Fan-Kai recuts',
       'fankai.wiki': 'The Fankai wiki, for the original anime',
       'animethemes.enabled': 'AnimeThemes, for the theme music of anime',
+      'plex.themes': 'Plex’s theme library, for the theme music of series',
       'keys.maxPerUser': 'Keys per member',
       'site.access': 'Who comes into the site',
       'registration.mode': 'Who may sign up',
@@ -4278,11 +4305,12 @@ export const en = {
       'tvmaze.index': 'TVmaze’s index of every series it lists, read through weekly — a few hundred pages the first time, at TVmaze’s pace, then only the series changed since — and kept whole: Sonarr’s search still finds a series, under its TheTVDB id, when the providers do not answer, and its weight goes into the popularity worked out here for a work TMDB gives none. Its data is CC BY-SA, credited on every page while this is on.',
       'wikidata.enabled': 'Wikidata’s links between the sites’ ids — IMDb, TMDB, TheTVDB, TVmaze, AniList, MyAnimeList, AniDB — read through weekly by one query for each site to Wikidata’s query service, and kept in the database — a million links, some thirty-six megabytes in SQLite, a hundred in PostgreSQL: an id a client asks by leads to the work held here under another — TMDB’s find, TheTVDB’s search by an id elsewhere, Sonarr’s imdb: and tmdb: terms — and to the ids TMDB or TheTVDB are asked by when TMDB does not answer, without asking anybody. It only ever finds ids; the links read before stay until a reading completes. Its data is CC0.',
       'anilist.relayMode':
-        'relay asks AniList for everything and writes the locks into its answers. local-first answers a query about the anime this server holds — entries by AniList’s or MyAnimeList’s ids, a work or one of its seasons or cours, a page of them, their airing schedules — from the catalogue, in AniList’s shape, corrections and works entered by hand included, without asking AniList; and asks AniList for the rest — a search by text, anything of an account or asked with somebody’s own token always. Also on Opening & APIs.',
+        'relay asks AniList for everything and writes the locks into its answers. local-first answers a query about the anime this server holds — entries by AniList’s or MyAnimeList’s ids, a work or one of its seasons or cours, a page of them, their airing schedules — from the catalogue, in AniList’s shape, corrections and works entered by hand included, without asking AniList; and asks AniList for the rest — a search by text, anything of an account or asked with somebody’s own token always. local-only never asks AniList: the same queries are answered the same way, an entry held nowhere here is AniList’s own “Not Found.”, a search or a page holds the entries held here alone, and a mutation or anything of an account is refused. Also on Opening & APIs.',
       'imdb.regions': 'Two-letter codes — FR, BE, CA — or IMDb’s own: XWW is the world, in English. Set for a key or an address, it is that Radarr’s own. Not set, the country of the language a Radarr is answered in: fr-FR gives it the French titles.',
       'fankai.enabled': 'The Fan-Kai productions, from Fankai’s own metadata service: each recut anime as a series, its sagas as seasons and its films as episodes, numbered the way Fankai names its files — S02E08 is the eighth film overall, in the second saga. Found by title, or by ‘fankai:’ followed by an id, and fetched only when asked for. Sonarr is handed an id of this server’s own, TheTVDB having none for them. No key; Fankai is credited on every page. Switched off, what was fetched stays as it is.',
       'fankai.wiki': 'Each Fan-Kai’s page on the Fankai community’s wiki, fan-kai.fandom.com: the AniList and MyAnimeList entries it was cut from, and the Fan-Kai that follows it. A Fan-Kai’s page then leads to its anime, and the anime’s page — once Sonarr holds it — to its Fan-Kai. One call per Fan-Kai fetch, and only while Fankai is on; with AniList on, the anime’s title, year and poster come from there. No key; its content is CC BY-SA and credited on every page.',
       'animethemes.enabled': 'The theme music of anime series: the opening each began with, found by the MyAnimeList or AniList entry of its first season, which Plex and a work’s page then play. One call per fetch of an anime, and the sound once, a few megabytes, where the media store keeps the themes. No key. A series that is no anime has none there: give it one by hand, on its page.',
+      'plex.themes': 'The theme music of series, from Plex’s own theme library: half a minute of MP3 for about six series in ten, which Plex and a work’s page then play. Asked of Plex’s online service — never of a Plex Media Server — with the Plex account token given in AMS_PLEX_TOKEN, which is sent nowhere else and shown nowhere. It needs that token, and a media store that keeps the themes: the address Plex gives is signed and expires, so the sound is fetched once and kept. Without either, nothing is asked, and the Sources page shows it off. One lookup per series, remembered thirty days. A theme given by hand, by Fankai or by AnimeThemes comes first; a film has none.',
       'keys.maxPerUser': 'How many API keys a member or an editor may make for themselves. At 1, each has their own key and regenerates it; at 0, only administrators make keys. Administrators, and the server’s own keys, are not counted.',
       'mcp.enabled':
         'Agents such as Claude Code read the catalogue at /mcp, with a key of the MCP scope. Off, /mcp answers 503. On, agents — large language models — are handed TMDB’s data with the rest, which TMDB’s API terms speak to (§1.C, §2.A). The address and a key are on Keys & network.',
@@ -4293,9 +4321,9 @@ export const en = {
       'tmdb.images':
         'The image server the TMDB relay’s /3/configuration names. TMDB’s own, or this server’s, /tmdb-images/…, which Jellyfin, Kodi, Kometa and Emby then fetch the pictures from — only with the media store on and AMS_PUBLIC_URL set; without either, TMDB’s. Seerr and Yamtrack load theirs in the reader’s browser, from TMDB, either way. Also on Opening & APIs.',
       'tmdb.relayMode':
-        'relay asks TMDB for everything and writes the locks into its answers. local-first answers a film or a series this server holds — its seasons and episodes, its collection, a find by one of its ids — from the catalogue, in TMDB’s shape, corrections and works entered by hand included, without asking TMDB and without its key; puts the catalogue’s works first in a search; and asks TMDB for the rest. Also on Opening & APIs.',
+        'relay asks TMDB for everything and writes the locks into its answers. local-first answers a film or a series this server holds — its seasons and episodes, its collection, a find by one of its ids — from the catalogue, in TMDB’s shape, corrections and works entered by hand included, without asking TMDB and without its key; puts the catalogue’s works first in a search; and asks TMDB for the rest. local-only never asks TMDB: the same works are answered the same way, anything else is TMDB’s own “not found”, a search or a list holds the catalogue’s works alone, and what belongs to an account is refused. Also on Opening & APIs.',
       'tvdb.relayMode':
-        'relay asks TheTVDB for everything and writes the locks into its answers. local-first answers a series or a film this server holds — its record and its characters, its episodes in any order, its seasons and episodes — from the catalogue, in TheTVDB’s shape, without asking TheTVDB and without its key; puts the catalogue’s works first in a search; and asks TheTVDB for the rest. Also on Opening & APIs.',
+        'relay asks TheTVDB for everything and writes the locks into its answers. local-first answers a series or a film this server holds — its record and its characters, its episodes in any order, its seasons and episodes — from the catalogue, in TheTVDB’s shape, without asking TheTVDB and without its key; puts the catalogue’s works first in a search; and asks TheTVDB for the rest. local-only never asks TheTVDB, not even to sign in: the same works are answered the same way, anything else is TheTVDB’s own “not found”, a search holds the catalogue’s works alone, and a user’s own pages are refused. Also on Opening & APIs.',
       'refresh.enabled': 'Stored works are fetched again on a schedule as what is known about them ages.',
       'refresh.intervalSeconds': 'In seconds. A minute at the least, a week at the most.',
       'refresh.batchSize': 'How many works are re-fetched each time the scheduler wakes.',
@@ -4339,10 +4367,13 @@ export const en = {
       'tmdb.images.server': 'From this server',
       'tmdb.relayMode.relay': 'Ask TMDB',
       'tmdb.relayMode.local-first': 'The catalogue first',
+      'tmdb.relayMode.local-only': 'The catalogue alone',
       'tvdb.relayMode.relay': 'Ask TheTVDB',
       'tvdb.relayMode.local-first': 'The catalogue first',
+      'tvdb.relayMode.local-only': 'The catalogue alone',
       'anilist.relayMode.relay': 'Ask AniList',
       'anilist.relayMode.local-first': 'The catalogue first',
+      'anilist.relayMode.local-only': 'The catalogue alone',
     },
     inherited: 'Inherited',
     inheritedHint: 'Following the server’s answer.',

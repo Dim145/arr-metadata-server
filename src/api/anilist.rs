@@ -198,6 +198,12 @@ fn loop_refused() -> AppError {
 ///
 /// Only reached by the name `graphql.anilist.co`, on the clients' door: the
 /// interface's door serves its own page at this path.
+///
+/// Where AniList is never asked (`anilist.relayMode = local-only`), every
+/// answer is this server's: an entry held here in AniList's shape, AniList's
+/// own 404 `Not Found.` for any other, the entries held here alone in a
+/// search or a page, and a 403 for a mutation or for anything of an account.
+/// A token of somebody's own goes nowhere.
 #[utoipa::path(
     post, path = "/", tag = TAG,
     operation_id = "anilist_relay",
@@ -233,20 +239,32 @@ pub async fn relay(State(state): State<AppState>, request: Request) -> AppResult
         .filter(|_| !relay::authorization_carries_key_issued_here(&parts.headers))
         .and_then(|_| parts.headers.get(header::AUTHORIZATION).cloned());
 
+    let mode = relay::mode(&state, relay::Service::Anilist);
+    // Shown what is for adults as Sonarr and Radarr are, by the policy of
+    // the key or the address rule it came with.
+    let adult = || {
+        parts.extensions.get::<Identity>().map_or_else(
+            || state.adult_for_arr(None, None),
+            |identity| state.adult_for_arr(identity.client_id(), identity.peer_id()),
+        )
+    };
+
+    // AniList is never asked where an administrator chose so
+    // (`anilist.relayMode = local-only`): every query is answered from this
+    // catalogue, or refused here. A token of somebody's own goes nowhere —
+    // the query is answered as anybody's.
+    if mode.alone() {
+        return Ok(here::alone(&state, &parts, &body, adult()).await);
+    }
+
     // The works this server holds, answered by this server itself in
     // AniList's shape where an administrator chose so (`anilist.relayMode =
     // local-first`): AniList is not asked. Never a query signed with
     // somebody's own token, which is theirs to ask AniList; and anything
     // else — a work held nowhere here, a document that asks for more than
     // an entry held here — goes on to AniList whole.
-    if theirs.is_none() && relay::local_first(&state, relay::Service::Anilist) {
-        // Shown what is for adults as Sonarr and Radarr are, by the policy
-        // of the key or the address rule it came with.
-        let adult = parts.extensions.get::<Identity>().map_or_else(
-            || state.adult_for_arr(None, None),
-            |identity| state.adult_for_arr(identity.client_id(), identity.peer_id()),
-        );
-        match here::answer(&state, &parts, &body, adult).await {
+    if theirs.is_none() && mode.answers_here() {
+        match here::answer(&state, &parts, &body, adult(), false).await {
             Ok(Some(answer)) => return Ok(answer),
             Ok(None) => {}
             // What could not be read here is AniList's to answer: never an
@@ -1275,6 +1293,15 @@ mod here {
         Genres,
         Media(Asked),
         Page(Box<PageAsked>),
+        /// Where AniList is never asked: an entry asked by a text searched
+        /// for — the first of these that is held here.
+        Sought(Vec<Asked>),
+        /// Where AniList is never asked: a list this server keeps nothing
+        /// of, empty.
+        Nothing,
+        /// Where AniList is never asked: anything else, held nowhere here —
+        /// AniList's own "Not Found.".
+        Missing,
     }
 
     /// A page asked: which, how many a page holds, and what it lists.
@@ -1282,37 +1309,66 @@ mod here {
         page: i64,
         per_page: i64,
         lists: Lists,
+        /// The entries the catalogue found by the text the page searches
+        /// by, where it names none by an id and AniList is never asked.
+        sought: Vec<Asked>,
     }
 
     enum Lists {
         Media(Box<Listing>),
         Schedules(Box<Scheduling>),
+        /// Where AniList is never asked: what this server lists nothing of —
+        /// people, users, a list narrowed by what only AniList keeps.
+        Nothing,
     }
 
     impl PageAsked {
         /// Read off a root `Page` field: `pageInfo` and one field that lists,
-        /// `media` or `airingSchedules`, as answered here.
-        fn of<'p, 'a>(prepared: &'p Prepared<'a>, field: &Field<'p, 'a>) -> Option<Self> {
+        /// `media` or `airingSchedules`, as answered here. Where AniList is
+        /// never asked (`alone`), a list asked in a way not answered here,
+        /// or of anything else, is one that lists nothing.
+        fn of<'p, 'a>(
+            prepared: &'p Prepared<'a>,
+            field: &Field<'p, 'a>,
+            alone: bool,
+        ) -> Option<Self> {
             let (page, per_page) = shape::page_of_page(&field.arguments).ok()?;
             let mut lists = None;
             for asked in prepared.collect("Page", &field.selections).ok()? {
                 match asked.name {
                     "pageInfo" | "__typename" => {}
                     "media" if lists.is_none() => {
-                        lists = Some(Lists::Media(Box::new(Listing::of(&asked.arguments)?)));
+                        let listing = if alone {
+                            Listing::alone(&asked.arguments)
+                        } else {
+                            Listing::of(&asked.arguments)
+                        };
+                        lists = Some(match listing {
+                            Some(listing) => Lists::Media(Box::new(listing)),
+                            None if alone => Lists::Nothing,
+                            None => return None,
+                        });
                     }
                     "airingSchedules" if lists.is_none() => {
-                        lists = Some(Lists::Schedules(Box::new(Scheduling::of(
-                            &asked.arguments,
-                        )?)));
+                        lists = Some(match Scheduling::of(&asked.arguments) {
+                            Some(scheduling) => Lists::Schedules(Box::new(scheduling)),
+                            None if alone => Lists::Nothing,
+                            None => return None,
+                        });
                     }
+                    _ if alone && lists.is_none() => lists = Some(Lists::Nothing),
                     _ => return None,
                 }
             }
             let asked = Self {
                 page,
                 per_page,
-                lists: lists?,
+                lists: match lists {
+                    Some(lists) => lists,
+                    None if alone => Lists::Nothing,
+                    None => return None,
+                },
+                sought: Vec::new(),
             };
             // Drawn from more entries than one answer holds: AniList's.
             (asked.named() <= MOST_ENTRIES).then_some(asked)
@@ -1324,6 +1380,18 @@ mod here {
             match &self.lists {
                 Lists::Media(listing) => listing.anilist.len().max(listing.mal.len()),
                 Lists::Schedules(scheduling) => scheduling.media.len(),
+                Lists::Nothing => 0,
+            }
+        }
+
+        /// The text its entries are searched by, where it names none by an
+        /// id: read only where AniList is never asked.
+        fn search(&self) -> Option<String> {
+            match &self.lists {
+                Lists::Media(listing) if listing.anilist.is_empty() && listing.mal.is_empty() => {
+                    listing.search.clone()
+                }
+                _ => None,
             }
         }
 
@@ -1336,26 +1404,143 @@ mod here {
                     .copied()
                     .map(Asked::anilist)
                     .collect(),
-                Lists::Media(listing) => listing.mal.iter().copied().map(Asked::mal).collect(),
+                Lists::Media(listing) if !listing.mal.is_empty() => {
+                    listing.mal.iter().copied().map(Asked::mal).collect()
+                }
+                Lists::Media(_) => self.sought.clone(),
                 Lists::Schedules(scheduling) => scheduling
                     .media
                     .iter()
                     .copied()
                     .map(Asked::anilist)
                     .collect(),
+                Lists::Nothing => Vec::new(),
+            }
+        }
+    }
+
+    /// The text a root `Media` field searches its entry by, where AniList is
+    /// never asked: `search`, beside `type` and an order at the most — an
+    /// anime's, or nothing here answers it.
+    fn sought_by(arguments: &Arguments) -> Option<String> {
+        arguments.only(&["search", "type", "sort"]).ok()?;
+        if arguments
+            .name("type")
+            .ok()?
+            .is_some_and(|kind| kind != "ANIME")
+        {
+            return None;
+        }
+        arguments
+            .name("search")
+            .ok()?
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(String::from)
+    }
+
+    /// The most works a text searched for is answered from.
+    const MOST_SOUGHT: i64 = 20;
+
+    /// The entries of AniList's the works the catalogue finds by `text` are
+    /// answered under, the best match first: each entry the anime identifier
+    /// list splits a work into, else the one the work is. By the text's
+    /// letters alone — nothing is looked up to forgive a misspelling — and
+    /// nothing is asked of AniList.
+    async fn sought(
+        state: &AppState,
+        text: &str,
+        adult: bool,
+        now: DateTime<Utc>,
+    ) -> AppResult<Vec<Asked>> {
+        let query = repo::item::Query {
+            term: Some(text.to_string()),
+            sort: repo::item::Sort::Relevance,
+            tolerance: Some(Vec::new()),
+            limit: MOST_SOUGHT,
+            include_adult: adult,
+            ..Default::default()
+        };
+        let mut entries: Vec<Asked> = Vec::new();
+        for found in repo::item::search(&state.db, &query).await? {
+            let Some(item) = service::load(state, &found.id).await? else {
+                continue;
+            };
+            let placed: Vec<i64> = cour::try_of_work(state, &item, now)
+                .await?
+                .iter()
+                .filter(|cour| cour.span.is_some())
+                .filter_map(|cour| cour.anilist)
+                .collect();
+            let ids = if placed.is_empty() {
+                ids::for_anilist(&item.id, item.is_manual, &item.external_ids)
+                    .into_iter()
+                    .collect()
+            } else {
+                placed
+            };
+            for id in ids {
+                let entry = Asked::anilist(id);
+                if !entries.contains(&entry) {
+                    entries.push(entry);
+                }
+            }
+            if entries.len() >= MOST_ENTRIES {
+                break;
+            }
+        }
+        entries.truncate(MOST_ENTRIES);
+        Ok(entries)
+    }
+
+    /// The answer this server gives where AniList is never asked
+    /// (`anilist.relayMode = local-only`), whatever is asked: [`answer`]'s,
+    /// which leaves nothing to AniList then; and where the catalogue could
+    /// not be read, an error in AniList's shape rather than an entry written
+    /// short.
+    pub async fn alone(state: &AppState, parts: &Parts, body: &Bytes, adult: bool) -> Response {
+        match answer(state, parts, body, adult, true).await {
+            Ok(Some(answer)) => answer,
+            Ok(None) => refused(state, 500, "this query could not be answered"),
+            Err(e) => {
+                tracing::warn!(
+                    error = format_args!("{e:#}"),
+                    "could not answer an AniList query here, and AniList is not asked"
+                );
+                refused(state, 500, "the catalogue could not be read")
             }
         }
     }
 
     /// The answer this server gives itself, or none for AniList to give.
+    ///
+    /// Never none where AniList is not asked at all (`alone`): an entry held
+    /// nowhere here is AniList's own "Not Found.", its field null; a page
+    /// lists the entries held here alone, found by their ids or by the text
+    /// searched for, and nothing where it asks what only AniList keeps; a
+    /// list this server keeps nothing of is empty; and a mutation, a query
+    /// about somebody or a document past what is read here is refused in
+    /// AniList's shape, in this server's words. What only AniList or an
+    /// account could answer of an entry is answered without a null where
+    /// AniList's schema has none ([`Projection::lenient`]): what an account
+    /// holds — `isFavourite` and its like — as AniList answers anybody,
+    /// `false`; a tag or a studio kept without AniList's id for it left
+    /// out of a list asked with ids; and null only what the schema lets be
+    /// null.
     pub async fn answer(
         state: &AppState,
         parts: &Parts,
         body: &Bytes,
         adult: bool,
+        alone: bool,
     ) -> AppResult<Option<Response>> {
+        // What is AniList's to answer — or, where it is never asked, what
+        // this server says of it instead.
+        let left = |status: u16, why: &str| -> AppResult<Option<Response>> {
+            Ok(alone.then(|| refused(state, status, why)))
+        };
         if body.len() > MOST_READ || parts.uri.query().is_some_and(|q| q.len() > MOST_READ) {
-            return Ok(None);
+            return left(413, "a request is read up to 64 KiB");
         }
         let request = if body.is_empty() {
             parts.uri.query().and_then(Request::from_query)
@@ -1363,30 +1548,44 @@ mod here {
             Request::from_body(body)
         };
         let Some(request) = request else {
-            return Ok(None);
+            return left(400, "no GraphQL query was read in the request");
         };
-        if super::is_personal(&request.query)
-            || super::names(&request.query)
+        if super::is_personal(&request.query) {
+            return left(
+                403,
+                "what belongs to an account of AniList's is not answered",
+            );
+        }
+        // What only an account answers of an entry: AniList's to say, and
+        // what it says to anybody where it is never asked.
+        if !alone
+            && super::names(&request.query)
                 .iter()
                 .any(|(_, name)| ACCOUNT.contains(name))
         {
             return Ok(None);
         }
-        let Ok(prepared) = Prepared::new(
+        let prepared = match Prepared::new(
             &request.query,
             &request.variables,
             request.operation_name.as_deref(),
-        ) else {
-            return Ok(None);
+        ) {
+            Ok(prepared) => prepared,
+            // Refused as AniList refuses a document it cannot read.
+            Err(error) if alone => return Ok(Some(failed(&[error], None))),
+            Err(_) => return Ok(None),
         };
         if prepared.kind() != OperationKind::Query {
-            return Ok(None);
+            return left(403, "nothing is changed at AniList");
         }
-        let Ok(fields) = prepared.root_fields() else {
-            return Ok(None);
+        let fields = match prepared.root_fields() {
+            Ok(fields) => fields,
+            Err(error) if alone => return Ok(Some(failed(&[error], None))),
+            Err(_) => return Ok(None),
         };
 
         // What each field at the root asks, and every entry they name.
+        let now = Utc::now();
         let mut roots = Vec::with_capacity(fields.len());
         let mut wanted: Vec<Asked> = Vec::new();
         let mut seen: HashSet<Asked> = HashSet::new();
@@ -1396,18 +1595,35 @@ mod here {
                 "GenreCollection" if field.arguments.names_given().next().is_none() => Root::Genres,
                 "Media" => match asked(&field.arguments) {
                     Some(entry) => Root::Media(entry),
+                    None if alone => match sought_by(&field.arguments) {
+                        Some(text) => Root::Sought(sought(state, &text, adult, now).await?),
+                        None => Root::Missing,
+                    },
                     None => return Ok(None),
                 },
-                "Page" => match PageAsked::of(&prepared, field) {
-                    Some(page) => Root::Page(Box::new(page)),
-                    None => return Ok(None),
+                "Page" => match PageAsked::of(&prepared, field, alone) {
+                    Some(mut page) => {
+                        if let Some(text) = page.search() {
+                            page.sought = sought(state, &text, adult, now).await?;
+                        }
+                        Root::Page(Box::new(page))
+                    }
+                    None => {
+                        return left(
+                            400,
+                            "a page is read with one list, drawn from fifty ids at the most",
+                        );
+                    }
                 },
+                "MediaTagCollection" | "ExternalLinkSourceCollection" if alone => Root::Nothing,
+                _ if alone => Root::Missing,
                 _ => return Ok(None),
             };
             let named = match &root {
                 Root::Media(entry) => vec![*entry],
                 Root::Page(page) => page.entries(),
-                Root::TypeName | Root::Genres => Vec::new(),
+                Root::Sought(entries) => entries.clone(),
+                Root::TypeName | Root::Genres | Root::Nothing | Root::Missing => Vec::new(),
             };
             for entry in named {
                 if seen.insert(entry) {
@@ -1415,16 +1631,16 @@ mod here {
                 }
             }
             if wanted.len() > MOST_ENTRIES {
-                return Ok(None);
+                return left(400, "one answer holds fifty entries at the most");
             }
             roots.push(root);
         }
-        if roots.iter().all(|root| matches!(root, Root::TypeName)) {
+        if !alone && roots.iter().all(|root| matches!(root, Root::TypeName)) {
             return Ok(None);
         }
-        let now = Utc::now();
         let mut held = Held {
             adult,
+            alone,
             ..Held::default()
         };
         // Every entry found before any work is read: one held nowhere here
@@ -1433,7 +1649,7 @@ mod here {
             return Ok(None);
         }
         for entry in &wanted {
-            if held.find(state, *entry, now).await?.is_none() {
+            if held.find(state, *entry, now).await?.is_none() && !alone {
                 return Ok(None);
             }
         }
@@ -1443,19 +1659,33 @@ mod here {
             .collect();
         let written: Vec<Written<'_>> = entries.iter().map(Written::of).collect();
         let place = |entry: &Asked| held.by_asked.get(entry).copied().flatten();
-        let projection = Projection::new(&prepared);
+        let projection = if alone {
+            Projection::new(&prepared).lenient()
+        } else {
+            Projection::new(&prepared)
+        };
         let mut data = Map::new();
+        let mut errors: Vec<graphql::Error> = Vec::new();
         for (field, root) in fields.iter().zip(&roots) {
-            let resolved = match root {
+            // None for an entry held nowhere here, where AniList is never
+            // asked.
+            let resolved: Option<Resolved<'_>> = match root {
                 Root::TypeName => {
                     data.insert(field.key.to_string(), Value::String("Query".into()));
                     continue;
                 }
-                Root::Genres => Resolved::Value(json!(shape::GENRES)),
+                Root::Genres => Some(Resolved::Value(json!(shape::GENRES))),
+                Root::Nothing => Some(Resolved::List(Vec::new())),
+                Root::Missing => None,
                 Root::Media(entry) => match place(entry) {
-                    Some(at) => Resolved::object(shape::media(&written[at])),
+                    Some(at) => Some(Resolved::object(shape::media(&written[at]))),
+                    None if alone => None,
                     None => return Ok(None),
                 },
+                Root::Sought(found) => found
+                    .iter()
+                    .find_map(&place)
+                    .map(|at| Resolved::object(shape::media(&written[at]))),
                 Root::Page(page) => {
                     // Each entry once, as the ids name them.
                     let mut drawn: Vec<usize> = Vec::new();
@@ -1467,20 +1697,30 @@ mod here {
                                     drawn.push(at);
                                 }
                             }
+                            // Held nowhere here: not on the page.
+                            None if alone => {}
                             None => return Ok(None),
                         }
                     }
-                    match &page.lists {
+                    Some(match &page.lists {
                         Lists::Media(listing) => {
                             let mut listed: Vec<&Written<'_>> = Vec::new();
                             for at in drawn {
                                 match listing.keeps(&written[at]) {
                                     Some(true) => listed.push(&written[at]),
                                     Some(false) => {}
+                                    // What a filter asks of it is not known
+                                    // here: not on the page.
+                                    None if alone => {}
                                     None => return Ok(None),
                                 }
                             }
-                            listing.order(&mut listed);
+                            // Found by a text, they stay as the catalogue
+                            // found them, the best match first, unless
+                            // another order is asked.
+                            if page.sought.is_empty() || listing.sorts() {
+                                listing.order(&mut listed);
+                            }
                             let total = listed.len();
                             Resolved::object(shape::page(
                                 total,
@@ -1492,9 +1732,11 @@ mod here {
                         Lists::Schedules(scheduling) => {
                             // Two episodes under one id would be one to a
                             // client, whichever of them the page shows.
-                            if !shape::distinct(
-                                drawn.iter().flat_map(|&at| entries[at].schedule.iter()),
-                            ) {
+                            if !alone
+                                && !shape::distinct(
+                                    drawn.iter().flat_map(|&at| entries[at].schedule.iter()),
+                                )
+                            {
                                 return Ok(None);
                             }
                             let mut airings: Vec<(&Written<'_>, Airing)> = drawn
@@ -1510,8 +1752,20 @@ mod here {
                                 Listed::Schedules(airings),
                             ))
                         }
-                    }
+                        Lists::Nothing => Resolved::object(shape::page(
+                            0,
+                            page.page,
+                            page.per_page,
+                            Listed::Nothing,
+                        )),
+                    })
                 }
+            };
+            let Some(resolved) = resolved else {
+                // AniList's own answer for an entry that does not exist.
+                errors.push(graphql::Error::not_found(field.at));
+                data.insert(field.key.to_string(), Value::Null);
+                continue;
             };
             match projection.complete(field, resolved) {
                 Ok(value) => {
@@ -1519,17 +1773,45 @@ mod here {
                 }
                 // Refused as AniList refuses it: the document asks what
                 // AniList's schema does not have.
-                Err(Failure::Invalid(error)) => {
-                    let errors = [error];
-                    return Ok(Some(respond(
-                        graphql::status(&errors),
-                        &graphql::body(&errors, None),
-                    )));
+                Err(Failure::Invalid(error)) => return Ok(Some(failed(&[error], None))),
+                Err(Failure::Unanswerable) => {
+                    return left(400, "the query asks for more than one answer holds");
                 }
-                Err(Failure::Unanswerable) => return Ok(None),
             }
         }
+        if !errors.is_empty() {
+            return Ok(Some(failed(&errors, Some(data))));
+        }
         Ok(Some(respond(200, &json!({ "data": data }))))
+    }
+
+    /// An answer with errors, as AniList writes one: `data` null, or each
+    /// field with what it could be given.
+    fn failed(errors: &[graphql::Error], data: Option<Map<String, Value>>) -> Response {
+        respond(graphql::status(errors), &graphql::body(errors, data))
+    }
+
+    /// What this server says of what it does not answer where AniList is
+    /// never asked: an error in AniList's shape, in this server's words,
+    /// naming the server and the setting. Marked as this server's own
+    /// refusal, and not counted among its answers.
+    fn refused(state: &AppState, status: u16, why: &str) -> Response {
+        let this = match state.config.server.public_url.as_deref() {
+            Some(url) => format!("arr-metadata-server {} at {url}", env!("CARGO_PKG_VERSION")),
+            None => format!("arr-metadata-server {}", env!("CARGO_PKG_VERSION")),
+        };
+        let error = graphql::Error::refused(
+            status,
+            format!(
+                "{this} answers for graphql.anilist.co from its own catalogue alone \
+                 (anilist.relayMode = local-only): {why}"
+            ),
+        );
+        let mut response = written(status, &graphql::body(&[error], None));
+        response
+            .extensions_mut()
+            .insert(crate::api::relay::RefusedHere);
+        response
     }
 
     /// An answer written here: AniList's type of answer, with no age — it is
@@ -1537,6 +1819,10 @@ mod here {
     fn respond(status: u16, document: &Value) -> Response {
         crate::metrics::relay_local("anilist");
         tracing::debug!(status, "answered here in AniList's shape");
+        written(status, document)
+    }
+
+    fn written(status: u16, document: &Value) -> Response {
         let body = serde_json::to_vec(document).unwrap_or_default();
         let status = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
         let mut response = (status, body).into_response();
@@ -1579,6 +1865,9 @@ mod here {
     struct Held {
         /// Whether the client may be shown what is for adults.
         adult: bool,
+        /// Whether AniList is never asked: an entry held nowhere here is
+        /// then left out, rather than the whole document left to AniList.
+        alone: bool,
         works: Vec<Work>,
         by_media: HashMap<String, usize>,
         found: Vec<Found>,
@@ -1679,6 +1968,9 @@ mod here {
                     (None, None) => None,
                 };
                 let Some(place) = place else {
+                    if self.alone {
+                        continue;
+                    }
                     return Ok(false);
                 };
                 self.places.insert(*asked, place);
@@ -1978,7 +2270,10 @@ mod tests {
     };
 
     use super::*;
-    use crate::domain::MediaKind;
+    use crate::{
+        domain::MediaKind,
+        graphql::{Field, Prepared},
+    };
     use serde_json::json;
 
     #[test]
@@ -3383,6 +3678,28 @@ mod tests {
     /// `mal` — six weekly episodes from twenty days ago, the fourth tomorrow,
     /// and AniList's own document of it as the work's last refresh kept it.
     async fn hold(state: &AppState, title: &str, anilist: i64, mal: i64) -> MediaItem {
+        // As the AniList source kept an entry before it asked for the ids
+        // of its tags and of every studio.
+        let kept = json!({ "data": { "Media": {
+            "id": anilist, "idMal": mal, "format": "TV",
+            "title": { "romaji": format!("{title} (romaji)"), "english": null, "native": "原題" },
+            "synonyms": [], "description": "AniList's own words.", "genres": ["Drama"],
+            "tags": [{ "name": "Isekai", "rank": 90, "isMediaSpoiler": false, "isGeneralSpoiler": false }],
+            "studios": { "nodes": [{ "name": "Madhouse" }] },
+            "isAdult": false, "coverImage": { "extraLarge": "https://s4.anilist.co/x.jpg" },
+            "startDate": { "year": 2026 }, "relations": { "edges": [] }
+        }}});
+        hold_with(state, title, anilist, mal, &kept).await
+    }
+
+    /// [`hold`], with `kept` for AniList's own document of the entry.
+    async fn hold_with(
+        state: &AppState,
+        title: &str,
+        anilist: i64,
+        mal: i64,
+        kept: &Value,
+    ) -> MediaItem {
         use chrono::{TimeDelta, Utc};
 
         let mut item = MediaItem::empty(MediaKind::Series);
@@ -3416,15 +3733,6 @@ mod tests {
         )
         .await
         .expect("stored");
-        let kept = json!({ "data": { "Media": {
-            "id": anilist, "idMal": mal, "format": "TV",
-            "title": { "romaji": format!("{title} (romaji)"), "english": null, "native": "原題" },
-            "synonyms": [], "description": "AniList's own words.", "genres": ["Drama"],
-            "tags": [{ "name": "Isekai", "rank": 90, "isMediaSpoiler": false, "isGeneralSpoiler": false }],
-            "studios": { "nodes": [{ "name": "Madhouse" }] },
-            "isAdult": false, "coverImage": { "extraLarge": "https://s4.anilist.co/x.jpg" },
-            "startDate": { "year": 2026 }, "relations": { "edges": [] }
-        }}});
         repo::snapshot::put(&state.db, &item.id, "anilist", &kept.to_string(), None)
             .await
             .unwrap();
@@ -3982,7 +4290,7 @@ mod tests {
             .body(())
             .unwrap()
             .into_parts();
-        let answer = here::answer(state, &parts, &body, false)
+        let answer = here::answer(state, &parts, &body, false, false)
             .await
             .expect("read")?;
         Some(serde_json::from_str(&text(answer).await).unwrap())
@@ -4139,7 +4447,11 @@ mod tests {
             .body(())
             .unwrap()
             .into_parts();
-        assert!(here::answer(&state, &parts, &body, false).await.is_err());
+        assert!(
+            here::answer(&state, &parts, &body, false, false)
+                .await
+                .is_err()
+        );
     }
 
     #[test]
@@ -4150,5 +4462,725 @@ mod tests {
         assert!(is_personal(
             "{ Media(id: 1, search: \"\"\" \\\"\"\" \"\"\") { id } Viewer { id } }"
         ));
+    }
+
+    // ─── the catalogue alone: `anilist.relayMode = local-only` ─────────────
+
+    /// This server answering for AniList alone, AniList's stand-in counting
+    /// what it is asked — nothing, as each test ends on.
+    async fn alone() -> (AppState, Arc<AtomicUsize>) {
+        let (at, asked_anilist) = stand_in(vec![reply("200 OK", ANILISTS)]).await;
+        let state = server(&at).await;
+        crate::api::relay::testing::choose(&state, "anilist.relayMode", "local-only").await;
+        (state, asked_anilist)
+    }
+
+    /// `anilist.relayMode` is read at each request: chosen between two, it
+    /// is the mode the second is answered in — no restart, and nothing kept
+    /// of the mode the request before was answered in.
+    #[tokio::test]
+    async fn a_mode_chosen_between_two_requests_is_the_one_the_next_is_answered_in() {
+        use crate::api::relay::testing::choose;
+
+        let (at, asked_anilist) = stand_in(vec![reply("200 OK", ANILISTS)]).await;
+        let state = server(&at).await;
+        hold(
+            &state,
+            "A work the AniList relay answers in the mode of the moment L7",
+            9_911_071,
+            9_911_571,
+        )
+        .await;
+        let query = "{ Media(id: 9911071) { id title { romaji } } }";
+
+        // As it starts, AniList is asked, and its answer handed on.
+        let theirs = asked(&state, query, json!({}), None).await;
+        assert_eq!(theirs.status(), StatusCode::OK);
+        let theirs = json_of(theirs).await;
+        assert_eq!(theirs["data"]["Media"]["title"]["romaji"], "AniList's");
+        assert_eq!(asked_anilist.load(Ordering::SeqCst), 1);
+
+        // The catalogue alone, chosen now: the very next request, the same
+        // query, is answered here — and not with AniList's answer, asked
+        // for again or kept from a moment ago.
+        choose(&state, "anilist.relayMode", "local-only").await;
+        let alone = asked(&state, query, json!({}), None).await;
+        assert_eq!(alone.status(), StatusCode::OK);
+        let alone = json_of(alone).await;
+        assert_eq!(alone["data"]["Media"]["id"], 9_911_071, "{alone}");
+        assert_ne!(alone, theirs);
+        // What is held nowhere here is AniList's own "not found".
+        let missing = asked(&state, "{ Media(id: 9911079) { id } }", json!({}), None).await;
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        assert_eq!(asked_anilist.load(Ordering::SeqCst), 1, "AniList was asked");
+
+        // Handed back to AniList: it is asked at the next request.
+        choose(&state, "anilist.relayMode", "relay").await;
+        let theirs = asked(&state, "{ Media(id: 9911079) { id } }", json!({}), None).await;
+        assert_eq!(theirs.status(), StatusCode::OK);
+        assert_eq!(json_of(theirs).await["data"]["Media"]["id"], 1);
+        assert_eq!(asked_anilist.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn alone_an_entry_held_here_is_answered_as_the_catalogue_first_answers_it() {
+        let (state, asked_anilist) = alone().await;
+        hold(
+            &state,
+            "A work the AniList relay answers alone L1",
+            9_911_001,
+            9_911_501,
+        )
+        .await;
+        let query = "query ($id: Int) { Media(id: $id, type: ANIME) { id idMal \
+                     title { romaji english userPreferred } status episodes \
+                     nextAiringEpisode { episode } studios(isMain: true) { nodes { name } } } }";
+
+        let before = answered_here();
+        let answer = asked(&state, query, json!({ "id": 9_911_001 }), None).await;
+        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(
+            answer.headers().get(header::CONTENT_TYPE).unwrap(),
+            "application/json"
+        );
+        assert!(answer.headers().get(header::AGE).is_none());
+        let alone = json_of(answer).await;
+        assert_eq!(alone["data"]["Media"]["id"], json!(9_911_001));
+        assert_eq!(alone["data"]["Media"]["idMal"], json!(9_911_501));
+        assert_eq!(
+            alone["data"]["Media"]["title"]["english"],
+            json!("A work the AniList relay answers alone L1")
+        );
+        assert!(answered_here() > before, "counted apart");
+
+        // Exactly what the catalogue first answers of it.
+        crate::api::relay::testing::choose(&state, "anilist.relayMode", "local-first").await;
+        let first = asked(&state, query, json!({ "id": 9_911_001 }), None).await;
+        assert_eq!(first.status(), StatusCode::OK);
+        assert_eq!(json_of(first).await, alone);
+        assert_eq!(asked_anilist.load(Ordering::SeqCst), 0);
+
+        // Signed with somebody's own token, the catalogue first leaves it to
+        // AniList; alone, it is answered as anybody's, and the token goes
+        // nowhere.
+        crate::api::relay::testing::choose(&state, "anilist.relayMode", "local-only").await;
+        let signed = asked(
+            &state,
+            query,
+            json!({ "id": 9_911_001 }),
+            Some("their-anilist-token"),
+        )
+        .await;
+        assert_eq!(signed.status(), StatusCode::OK);
+        assert_eq!(json_of(signed).await, alone);
+
+        // What only AniList or an account could say of the entry is
+        // answered beside what is held, and never with a null where
+        // AniList's schema has none: not a favourite, as AniList answers
+        // anybody; and a tag kept without AniList's id for it is left out
+        // of the list asked with ids, and there where its name is asked.
+        let partly = asked(
+            &state,
+            "{ Media(id: 9911001) { id isFavourite isFavouriteBlocked modNotes \
+             tags { id name } named: tags { name } \
+             studios { nodes { id name isAnimationStudio isFavourite } } \
+             main: studios { nodes { name isAnimationStudio isFavourite } } } }",
+            json!({}),
+            None,
+        )
+        .await;
+        assert_eq!(partly.status(), StatusCode::OK);
+        assert_eq!(
+            json_of(partly).await,
+            json!({ "data": { "Media": {
+                "id": 9_911_001, "isFavourite": false, "isFavouriteBlocked": false,
+                "modNotes": null,
+                "tags": [], "named": [{ "name": "Isekai" }],
+                "studios": { "nodes": [] },
+                "main": { "nodes": [{
+                    "name": "Madhouse", "isAnimationStudio": true, "isFavourite": false
+                }] }
+            }}})
+        );
+
+        // In the address, as a GET.
+        let get = axum::http::Request::builder()
+            .method(Method::GET)
+            .uri("/?query=%7B%20Media(id%3A%209911001)%20%7B%20id%20%7D%20%7D")
+            .header(header::HOST, "graphql.anilist.co")
+            .body(Body::empty())
+            .unwrap();
+        let get = relay(State(state.clone()), get).await.unwrap();
+        assert_eq!(
+            json_of(get).await,
+            json!({ "data": { "Media": { "id": 9_911_001 } } })
+        );
+        assert_eq!(
+            asked_anilist.load(Ordering::SeqCst),
+            0,
+            "AniList never asked"
+        );
+    }
+
+    #[tokio::test]
+    async fn alone_an_entry_held_nowhere_here_is_anilists_own_not_found() {
+        let (state, asked_anilist) = alone().await;
+        hold(&state, "A work held beside none L2", 9_911_011, 9_911_511).await;
+
+        // As AniList answered `{ Media(id: 999999999) { id } }` on 2
+        // November 2026 (`src/wire/fixtures/anilist/errors.json`).
+        let recorded: Value =
+            serde_json::from_str(include_str!("../wire/fixtures/anilist/errors.json")).unwrap();
+        let theirs = &recorded["not-found"];
+        let missing = asked(&state, theirs["query"].as_str().unwrap(), json!({}), None).await;
+        assert_eq!(
+            u64::from(missing.status().as_u16()),
+            theirs["status"].as_u64().unwrap()
+        );
+        assert_eq!(json_of(missing).await, theirs["body"]);
+
+        // One held, one not: each field with what it could be given.
+        let both = asked(
+            &state,
+            "{ a: Media(id: 9911011) { id } b: Media(id: 9911019) { id } }",
+            json!({}),
+            None,
+        )
+        .await;
+        assert_eq!(both.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            json_of(both).await,
+            json!({
+                "errors": [{ "message": "Not Found.", "status": 404,
+                             "locations": [{ "line": 1, "column": 32 }] }],
+                "data": { "a": { "id": 9_911_011 }, "b": null }
+            })
+        );
+
+        // Asked in a way nothing here answers, or of what is held nowhere
+        // here: not found, as AniList says of what it does not have.
+        for (query, field) in [
+            ("{ Media(id: 9911011, type: MANGA) { id } }", "Media"),
+            ("{ Media(idMal: 9911519, type: ANIME) { id } }", "Media"),
+            ("{ Character(id: 9911012) { id } }", "Character"),
+            ("{ Staff(id: 9911013) { id } }", "Staff"),
+            ("{ Studio(id: 9911014) { id } }", "Studio"),
+        ] {
+            let answer = asked(&state, query, json!({}), None).await;
+            assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{query}");
+            let document = json_of(answer).await;
+            assert_eq!(
+                document["errors"][0]["message"],
+                json!("Not Found."),
+                "{query}"
+            );
+            assert_eq!(document["data"][field], Value::Null, "{query}");
+        }
+        assert_eq!(
+            asked_anilist.load(Ordering::SeqCst),
+            0,
+            "AniList never asked"
+        );
+    }
+
+    #[tokio::test]
+    async fn alone_a_search_and_a_page_hold_the_entries_held_here_alone() {
+        let (state, asked_anilist) = alone().await;
+        let held = hold(
+            &state,
+            "Quelque anime introuvable ailleurs L3",
+            9_911_021,
+            9_911_521,
+        )
+        .await;
+        crate::service::listing::after_write(&state, &held.id).await;
+
+        // A text searched for: the catalogue's own search.
+        let page = asked(
+            &state,
+            "query ($search: String) { Page(page: 1, perPage: 10) { \
+             pageInfo { total currentPage lastPage hasNextPage perPage } \
+             media(search: $search, type: ANIME, sort: SEARCH_MATCH) { id title { english } } } }",
+            json!({ "search": "anime introuvable ailleurs" }),
+            None,
+        )
+        .await;
+        assert_eq!(page.status(), StatusCode::OK);
+        assert_eq!(
+            json_of(page).await,
+            json!({ "data": { "Page": {
+                "pageInfo": { "total": 1, "currentPage": 1, "lastPage": 1,
+                              "hasNextPage": false, "perPage": 10 },
+                "media": [{ "id": 9_911_021,
+                            "title": { "english": "Quelque anime introuvable ailleurs L3" } }]
+            }}})
+        );
+        let one = asked(
+            &state,
+            "{ Media(search: \"anime introuvable ailleurs\", type: ANIME) { id } }",
+            json!({}),
+            None,
+        )
+        .await;
+        assert_eq!(
+            json_of(one).await,
+            json!({ "data": { "Media": { "id": 9_911_021 } } })
+        );
+
+        // Nothing matches: an empty page, and no entry.
+        let none = asked(
+            &state,
+            "{ Page { pageInfo { total hasNextPage } media(search: \"zzqx rien de tel\") { id } } }",
+            json!({}),
+            None,
+        )
+        .await;
+        assert_eq!(none.status(), StatusCode::OK);
+        assert_eq!(
+            json_of(none).await,
+            json!({ "data": { "Page": {
+                "pageInfo": { "total": 0, "hasNextPage": false }, "media": []
+            }}})
+        );
+        let none = asked(
+            &state,
+            "{ Media(search: \"zzqx rien de tel\") { id } }",
+            json!({}),
+            None,
+        )
+        .await;
+        assert_eq!(none.status(), StatusCode::NOT_FOUND);
+        assert_eq!(json_of(none).await["data"]["Media"], Value::Null);
+
+        // A page of ids: those held here, the others left out.
+        let some = asked(
+            &state,
+            "{ Page { pageInfo { total } media(id_in: [9911021, 9911029]) { id } } }",
+            json!({}),
+            None,
+        )
+        .await;
+        assert_eq!(
+            json_of(some).await,
+            json!({ "data": { "Page": {
+                "pageInfo": { "total": 1 }, "media": [{ "id": 9_911_021 }]
+            }}})
+        );
+
+        // What this server lists nothing of — a season's chart, a filter on
+        // what only AniList keeps, people, a calendar of everything: an
+        // empty page of AniList's shape.
+        for (query, list) in [
+            (
+                "{ Page { pageInfo { total } media(season: FALL, seasonYear: 2026, type: ANIME) { id } } }",
+                "media",
+            ),
+            (
+                "{ Page { pageInfo { total } media(tag: \"Isekai\", search: \"anime\") { id } } }",
+                "media",
+            ),
+            (
+                "{ Page { pageInfo { total } characters(search: \"Quelque\") { id } } }",
+                "characters",
+            ),
+            (
+                "{ Page { pageInfo { total } airingSchedules(airingAt_greater: 0) { id } } }",
+                "airingSchedules",
+            ),
+        ] {
+            let answer = asked(&state, query, json!({}), None).await;
+            assert_eq!(answer.status(), StatusCode::OK, "{query}");
+            assert_eq!(
+                json_of(answer).await,
+                json!({ "data": { "Page": { "pageInfo": { "total": 0 }, list: [] } } }),
+                "{query}"
+            );
+        }
+        assert_eq!(
+            asked_anilist.load(Ordering::SeqCst),
+            0,
+            "AniList never asked"
+        );
+    }
+
+    #[tokio::test]
+    async fn alone_the_collections_are_written_here_and_what_is_an_accounts_is_refused() {
+        let (state, asked_anilist) = alone().await;
+        hold(
+            &state,
+            "A work held beside refusals L4",
+            9_911_031,
+            9_911_531,
+        )
+        .await;
+
+        // AniList's genres, as this server keeps them; its tags, of which it
+        // keeps none: the smallest list.
+        let genres = json_of(asked(&state, "{ GenreCollection }", json!({}), None).await).await;
+        assert!(
+            genres["data"]["GenreCollection"]
+                .as_array()
+                .expect("the genres")
+                .contains(&json!("Action")),
+            "{genres}"
+        );
+        let tags = asked(
+            &state,
+            "{ MediaTagCollection { id name category } }",
+            json!({}),
+            None,
+        )
+        .await;
+        assert_eq!(tags.status(), StatusCode::OK);
+        assert_eq!(
+            json_of(tags).await,
+            json!({ "data": { "MediaTagCollection": [] } })
+        );
+
+        // What changes something, or is somebody's: refused here, in
+        // AniList's shape and in this server's words, and never relayed.
+        for (query, token) in [
+            (
+                "mutation { SaveMediaListEntry(mediaId: 9911031, status: CURRENT) { id } }",
+                Some("their-anilist-token"),
+            ),
+            (
+                "mutation { ToggleFavourite(animeId: 9911031) { anime { nodes { id } } } }",
+                None,
+            ),
+            ("{ Viewer { id name } }", Some("their-anilist-token")),
+            ("{ Media(id: 9911031) { id } Viewer { id } }", None),
+            (
+                "{ Media(id: 9911031) { id mediaListEntry { status } } }",
+                None,
+            ),
+            (
+                "{ MediaListCollection(userName: \"somebody\", type: ANIME) { lists { name } } }",
+                None,
+            ),
+            ("{ User(name: \"somebody\") { id } }", None),
+        ] {
+            let refused = asked(&state, query, json!({}), token).await;
+            assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{query}");
+            assert!(
+                refused
+                    .extensions()
+                    .get::<crate::api::relay::RefusedHere>()
+                    .is_some(),
+                "{query}"
+            );
+            let document = json_of(refused).await;
+            assert_eq!(document["data"], Value::Null, "{query}");
+            assert_eq!(document["errors"][0]["status"], json!(403), "{query}");
+            let message = document["errors"][0]["message"].as_str().unwrap();
+            assert!(
+                message.contains("anilist.relayMode = local-only"),
+                "{message}"
+            );
+        }
+
+        // A document AniList would not run is refused as AniList refuses it.
+        let recorded: Value =
+            serde_json::from_str(include_str!("../wire/fixtures/anilist/errors.json")).unwrap();
+        let unread = asked(
+            &state,
+            recorded["syntax"]["query"].as_str().unwrap(),
+            json!({}),
+            None,
+        )
+        .await;
+        assert_eq!(unread.status(), StatusCode::BAD_REQUEST);
+        let unread = json_of(unread).await;
+        assert_eq!(unread["data"], Value::Null);
+        assert_eq!(unread["errors"][0]["status"], json!(400));
+        let unknown = asked(&state, "{ Media(id: 9911031) { idd } }", json!({}), None).await;
+        assert_eq!(unknown.status(), StatusCode::BAD_REQUEST);
+        let unknown = json_of(unknown).await;
+        assert!(
+            unknown["errors"][0]["message"]
+                .as_str()
+                .unwrap()
+                .starts_with("Cannot query field \"idd\" on type \"Media\"."),
+            "{unknown}"
+        );
+        assert_eq!(
+            asked_anilist.load(Ordering::SeqCst),
+            0,
+            "AniList never asked"
+        );
+    }
+
+    /// AniList's schema as last introspected for the types its readers
+    /// read (`scripts/watch/snapshots/anilist.json`): the type of each
+    /// field, under `Type.field`.
+    fn schema() -> Map<String, Value> {
+        let snapshot: Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scripts/watch/snapshots/anilist.json"
+        )))
+        .expect("the snapshot");
+        snapshot["schema"].as_object().expect("its schema").clone()
+    }
+
+    /// The operations a file of recorded queries holds, each with the
+    /// fragments it spreads: its comments dropped, its definitions told
+    /// apart where their braces close.
+    fn operations(recorded: &str) -> Vec<String> {
+        let text = recorded
+            .lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut definitions: Vec<&str> = Vec::new();
+        let (mut deep, mut from) = (0_usize, 0_usize);
+        for (at, letter) in text.char_indices() {
+            match letter {
+                '{' => deep += 1,
+                '}' => {
+                    deep -= 1;
+                    if deep == 0 {
+                        definitions.push(text[from..=at].trim());
+                        from = at + 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let (fragments, operations): (Vec<&str>, Vec<&str>) = definitions
+            .into_iter()
+            .partition(|definition| definition.starts_with("fragment "));
+        operations
+            .into_iter()
+            .map(|operation| {
+                let mut whole = operation.to_string();
+                for fragment in &fragments {
+                    let name = fragment.split_whitespace().nth(1).unwrap_or_default();
+                    if operation.contains(&format!("...{name}")) {
+                        whole.push('\n');
+                        whole.push_str(fragment);
+                    }
+                }
+                whole
+            })
+            .collect()
+    }
+
+    /// Where `answered` — what `fields` asked of an object of AniList's
+    /// type `on` — holds a null AniList's schema declares none for, or a
+    /// null among the elements of a list: each by its path, into `found`.
+    fn forbidden_nulls<'p, 'a>(
+        schema: &Map<String, Value>,
+        prepared: &'p Prepared<'a>,
+        on: &str,
+        fields: &[Field<'p, 'a>],
+        answered: &Map<String, Value>,
+        path: &str,
+        found: &mut Vec<String>,
+    ) {
+        fn of_value<'p, 'a>(
+            schema: &Map<String, Value>,
+            prepared: &'p Prepared<'a>,
+            declared: &str,
+            field: &Field<'p, 'a>,
+            value: &Value,
+            path: &str,
+            found: &mut Vec<String>,
+        ) {
+            let (inner, required) = match declared.strip_suffix('!') {
+                Some(inner) => (inner, true),
+                None => (declared, false),
+            };
+            if value.is_null() {
+                if required {
+                    found.push(format!("{path}: null for {declared}"));
+                }
+                return;
+            }
+            if let Some(element) = inner.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                let items = value.as_array().unwrap_or_else(|| panic!("{path}: a list"));
+                for (at, item) in items.iter().enumerate() {
+                    let path = format!("{path}[{at}]");
+                    if item.is_null() {
+                        found.push(format!("{path}: null among {declared}"));
+                    }
+                    of_value(schema, prepared, element, field, item, &path, found);
+                }
+            } else if let Value::Object(object) = value {
+                let below = prepared
+                    .collect(inner, &field.selections)
+                    .unwrap_or_else(|error| panic!("{path}: {error:?}"));
+                forbidden_nulls(schema, prepared, inner, &below, object, path, found);
+            }
+        }
+
+        for field in fields {
+            if field.name == "__typename" {
+                continue;
+            }
+            let path = format!("{path}.{}", field.key);
+            let declared = schema
+                .get(&format!("{on}.{}", field.name))
+                .and_then(Value::as_str)
+                .unwrap_or_else(|| panic!("{path}: the snapshot has no {on}.{}", field.name));
+            let value = answered
+                .get(field.key)
+                .unwrap_or_else(|| panic!("{path}: asked and not answered"));
+            of_value(schema, prepared, declared, field, value, &path, found);
+        }
+    }
+
+    #[tokio::test]
+    async fn alone_every_recorded_reader_query_is_answered_with_no_null_anilists_schema_forbids() {
+        let (state, asked_anilist) = alone().await;
+        // One entry as the AniList source keeps it now — every tag and every
+        // studio with AniList's id for it, a studio that does not animate,
+        // an entry it is related to — and one kept before the source asked
+        // for those ids.
+        let now = json!({ "data": { "Media": {
+            "id": 9_911_041, "idMal": 9_911_541, "format": "TV",
+            "title": { "romaji": "Lecteurs d'AniList L5 (romaji)", "english": null, "native": "原題" },
+            "synonyms": ["L5"], "description": "AniList's own words.", "genres": ["Drama"],
+            "averageScore": 81, "popularity": 1234,
+            "stats": { "scoreDistribution": [{ "score": 80, "amount": 12 }] },
+            "tags": [
+                { "id": 244, "name": "Isekai", "rank": 90, "category": "Setting-Universe",
+                  "isMediaSpoiler": false, "isGeneralSpoiler": false },
+                { "id": 82, "name": "Male Protagonist", "rank": 70, "category": "Cast-Main Cast",
+                  "isMediaSpoiler": false, "isGeneralSpoiler": false }
+            ],
+            "studios": { "edges": [
+                { "isMain": true, "node": { "id": 11, "name": "Madhouse", "isAnimationStudio": true } },
+                { "isMain": false, "node": { "id": 6145, "name": "Pony Canyon", "isAnimationStudio": false } }
+            ] },
+            "isAdult": false, "coverImage": { "extraLarge": "https://s4.anilist.co/x.jpg" },
+            "startDate": { "year": 2026 }, "characters": { "edges": [] },
+            "relations": { "edges": [{ "relationType": "SEQUEL", "node": {
+                "id": 9_911_049, "idMal": 9_911_549, "type": "ANIME", "format": "TV",
+                "isAdult": false, "title": { "romaji": "Lecteurs d'AniList L5 II" },
+                "startDate": { "year": 2027 }, "coverImage": { "large": "https://s4.anilist.co/y.jpg" }
+            } }] }
+        }}});
+        let held_now = hold_with(
+            &state,
+            "Lecteurs d'AniList maintenant L5",
+            9_911_041,
+            9_911_541,
+            &now,
+        )
+        .await;
+        let held_before = hold(
+            &state,
+            "Lecteurs d'AniList autrefois L5",
+            9_911_042,
+            9_911_542,
+        )
+        .await;
+        for held in [&held_now, &held_before] {
+            crate::service::listing::after_write(&state, &held.id).await;
+        }
+
+        let schema = schema();
+        let readers =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/watch/anilist-readers");
+        let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&readers)
+            .expect("the recorded readers")
+            .map(|entry| entry.expect("a file").path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "graphql"))
+            .collect();
+        files.sort();
+        assert!(files.len() >= 7, "{files:?}");
+
+        let mut found: Vec<String> = Vec::new();
+        // How each query was answered, by its status.
+        let mut answered: HashMap<u16, usize> = HashMap::new();
+        for file in &files {
+            let reader = file
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .unwrap_or("");
+            let recorded = std::fs::read_to_string(file).expect("read");
+            let operations = operations(&recorded);
+            assert!(!operations.is_empty(), "{reader}");
+            for (nth, operation) in operations.iter().enumerate() {
+                for (id, mal, words) in [
+                    (9_911_041, 9_911_541, "Lecteurs d'AniList maintenant"),
+                    (9_911_042, 9_911_542, "Lecteurs d'AniList autrefois"),
+                ] {
+                    let variables = json!({
+                        "id": id, "idMal": mal, "query": words, "search": words,
+                        "page": 1, "user": "somebody", "season": "FALL", "year": 2026,
+                    });
+                    let at = format!("{reader} #{nth} of {id}");
+                    let answer = asked(&state, operation, variables.clone(), None).await;
+                    let status = answer.status().as_u16();
+                    *answered.entry(status).or_default() += 1;
+                    let document = json_of(answer).await;
+                    // Answered, not found here, or somebody's: never a
+                    // document this server could not read or lay out.
+                    assert!(
+                        matches!(status, 200 | 403 | 404),
+                        "{at}: {status} {document}\n{operation}"
+                    );
+                    let Some(data) = document["data"].as_object() else {
+                        assert_eq!(status, 403, "{at}: {document}");
+                        continue;
+                    };
+                    let prepared = Prepared::new(
+                        operation,
+                        variables.as_object().expect("the variables"),
+                        None,
+                    )
+                    .unwrap_or_else(|error| panic!("{at}: {error:?}"));
+                    let fields = prepared
+                        .root_fields()
+                        .unwrap_or_else(|error| panic!("{at}: {error:?}"));
+                    forbidden_nulls(&schema, &prepared, "Query", &fields, data, &at, &mut found);
+                }
+            }
+        }
+        assert!(found.is_empty(), "{found:#?}");
+        assert!(
+            answered.get(&200).copied().unwrap_or(0) >= 10,
+            "{answered:?}"
+        );
+
+        // Jellyfin's query for an entry — the one a typed client fails
+        // whole on a null `Int!` — with every tag and studio by its id, for
+        // the entry kept with them; and with none, never a null one, for
+        // the entry kept before.
+        let jellyfin = std::fs::read_to_string(readers.join("jellyfin-anilist.graphql"))
+            .expect("Jellyfin's queries");
+        let entry = operations(&jellyfin)
+            .into_iter()
+            .find(|operation| operation.contains("Media(id: $id, type: ANIME)"))
+            .expect("its query for an entry");
+        let with = json_of(asked(&state, &entry, json!({ "id": 9_911_041 }), None).await).await;
+        assert_eq!(
+            with["data"]["Media"]["tags"],
+            json!([
+                { "id": 244, "name": "Isekai", "rank": 90, "category": "Setting-Universe",
+                  "isMediaSpoiler": false },
+                { "id": 82, "name": "Male Protagonist", "rank": 70,
+                  "category": "Cast-Main Cast", "isMediaSpoiler": false }
+            ])
+        );
+        assert_eq!(
+            with["data"]["Media"]["studios"]["edges"],
+            json!([
+                { "node": { "id": 11, "name": "Madhouse", "isAnimationStudio": true },
+                  "isMain": true },
+                { "node": { "id": 6145, "name": "Pony Canyon", "isAnimationStudio": false },
+                  "isMain": false }
+            ])
+        );
+        let without = json_of(asked(&state, &entry, json!({ "id": 9_911_042 }), None).await).await;
+        assert_eq!(without["data"]["Media"]["id"], json!(9_911_042));
+        assert_eq!(without["data"]["Media"]["tags"], json!([]));
+        assert_eq!(without["data"]["Media"]["studios"]["edges"], json!([]));
+        assert_eq!(
+            asked_anilist.load(Ordering::SeqCst),
+            0,
+            "AniList never asked"
+        );
     }
 }

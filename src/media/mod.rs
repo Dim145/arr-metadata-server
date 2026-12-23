@@ -468,8 +468,13 @@ impl Media {
     /// seasons', its episodes' stills, its cast's photographs, its
     /// characters' pictures and their voices' portraits, its relations'
     /// posters, its companies' logos and its theme.
+    ///
+    /// A theme of Plex's library that no copy is kept of is taken from the
+    /// work as it is served ([`without_unanswering_theme`]), with a store or
+    /// without one.
     pub fn localize(&self, item: &mut MediaItem) {
         if !self.is_on() {
+            without_unanswering_theme(&mut item.theme_music);
             return;
         }
         for credited in &mut item.companies {
@@ -499,6 +504,8 @@ impl Media {
             self.localize_optional(&mut relation.image);
         }
         self.localize_optional(&mut item.theme_music);
+        // Still Plex's address: the store holds no copy of it.
+        without_unanswering_theme(&mut item.theme_music);
         // What a person hid, as the editor shows it to be given back.
         for image in &mut item.hidden.images {
             self.localize_url(&mut image.url);
@@ -566,11 +573,17 @@ impl Media {
     /// A work as a client elsewhere reads it: every copy kept is addressed
     /// by a path only this server's own pages can follow, so each is given
     /// as [`Self::for_elsewhere`] has it.
+    ///
+    /// Its theme, when it is one of Plex's library, is given as the copy
+    /// kept under the public URL or not at all: with none set, the
+    /// provider's address is all there would be to give, and that one
+    /// answers nobody ([`without_unanswering_theme`]).
     pub fn for_clients(&self, item: &mut MediaItem) {
         // What this server's own pages are told of its pictures, by their
         // paths here: nothing a client elsewhere reads.
         item.pictures.clear();
         if !self.is_on() {
+            without_unanswering_theme(&mut item.theme_music);
             return;
         }
         let back_optional = |url: &mut Option<String>| {
@@ -610,6 +623,7 @@ impl Media {
             back_optional(&mut credited.company.logo);
         }
         back_optional(&mut item.theme_music);
+        without_unanswering_theme(&mut item.theme_music);
     }
 
     /// Rewrite an address that stands alone — a card's poster, a
@@ -755,6 +769,22 @@ impl Media {
                 tracing::warn!(id = %item.id, error = %e, "could not put the work's media in line")
             }
         }
+    }
+}
+
+/// Take from a work the theme nobody could play: one of Plex's library by
+/// the address a work keeps it under, without Plex's signature, which
+/// answers 403 to whoever asks. The copy in the media store is its only
+/// sound — a store that was emptied, reset or turned off, or a client that
+/// is given the providers' addresses for want of a public URL, leaves no
+/// theme to give, until the series' next refresh keeps it again. Called on
+/// a theme once it points at the copy kept, when one is.
+pub fn without_unanswering_theme(theme: &mut Option<String>) {
+    if theme
+        .as_deref()
+        .is_some_and(crate::providers::plex::is_unsigned_theme)
+    {
+        *theme = None;
     }
 }
 
@@ -1114,6 +1144,94 @@ mod tests {
             public.for_elsewhere("https://r/c.jpg").as_deref(),
             Some("https://r/c.jpg")
         );
+    }
+
+    /// A theme of Plex's library is the copy kept of it or nothing: the
+    /// address a work keeps it under answers 403 without Plex's signature,
+    /// and is handed to nobody — not by a store that no longer holds the
+    /// sound, not by one turned off, and not to a client given the
+    /// providers' addresses for want of a public URL.
+    #[test]
+    fn a_plex_theme_the_store_does_not_hold_is_no_theme_for_anybody() {
+        const PLEX: &str = "https://tvthemes.plexapp.com/5d9c086c46115600200aa2fe.mp3";
+        const SOUND: &str = "cb7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad.mp3";
+        let themed = |theme: &str| {
+            let mut item = MediaItem::empty(MediaKind::Series);
+            item.theme_music = Some(theme.into());
+            item
+        };
+
+        // Held, and a public URL: the copy, for this server's pages and for
+        // a client elsewhere.
+        let public = media(Some("https://ams.example"));
+        public.remember(PLEX, SOUND, Thumb::None, "audio/mpeg");
+        let mut item = themed(PLEX);
+        public.localize(&mut item);
+        assert_eq!(
+            item.theme_music.as_deref(),
+            Some(&*format!("/media/{SOUND}"))
+        );
+        public.for_clients(&mut item);
+        assert_eq!(
+            item.theme_music.as_deref(),
+            Some(&*format!("https://ams.example/media/{SOUND}"))
+        );
+
+        // The store emptied: no theme, for either.
+        public.forget(PLEX);
+        let mut item = themed(PLEX);
+        public.localize(&mut item);
+        assert_eq!(item.theme_music, None);
+        let mut item = themed(PLEX);
+        public.for_clients(&mut item);
+        assert_eq!(item.theme_music, None);
+
+        // Held, and no public URL: this server's pages play the copy; a
+        // client elsewhere would be given Plex's address back, and is given
+        // none.
+        let private = media(None);
+        private.remember(PLEX, SOUND, Thumb::None, "audio/mpeg");
+        let mut item = themed(PLEX);
+        private.localize(&mut item);
+        assert_eq!(
+            item.theme_music.as_deref(),
+            Some(&*format!("/media/{SOUND}"))
+        );
+        private.for_clients(&mut item);
+        assert_eq!(item.theme_music, None);
+
+        // No store at all.
+        let off = Media::open(
+            &config::Media {
+                storage: config::MediaStorage::Off,
+                dir: crate::testing::scratch_path("media-test-off"),
+                s3: None,
+            },
+            Some("https://ams.example"),
+            None,
+        )
+        .unwrap();
+        assert!(!off.is_on());
+        let mut item = themed(PLEX);
+        off.localize(&mut item);
+        assert_eq!(item.theme_music, None);
+        let mut item = themed(PLEX);
+        off.for_clients(&mut item);
+        assert_eq!(item.theme_music, None);
+
+        // Anybody else's theme is an address a client can follow, and one
+        // Plex signed is not what a work keeps: both as they are.
+        for other in [
+            "https://a.animethemes.moe/Series-OP1.ogg".to_string(),
+            format!("{PLEX}?verify=1798675200-a"),
+        ] {
+            for media in [&public, &private, &off] {
+                let mut item = themed(&other);
+                media.localize(&mut item);
+                media.for_clients(&mut item);
+                assert_eq!(item.theme_music.as_deref(), Some(&*other));
+            }
+        }
     }
 
     /// Another instance's word, as the cache server carries it, is checked

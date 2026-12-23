@@ -1,4 +1,6 @@
-//! The operator's own Sonarr and Radarr, reached through their API.
+//! The operator's own Sonarr and Radarr, reached through their API — and the
+//! connection a Plex Media Server is reached through, whose own calls are in
+//! [`super::plex`].
 //!
 //! A few calls each are all this needs, and they are the same calls in both:
 //! the status a test reads (`/api/v3/system/status`), a work found by the id
@@ -6,7 +8,8 @@
 //! the whole library the seed reads (`/api/v3/series`, `/api/v3/movie`), and a
 //! command (`POST /api/v3/command`: `RefreshSeries` with `seriesIds`,
 //! `RefreshMovie` with `movieIds`). The key travels in `X-Api-Key`, the header
-//! both read it from.
+//! both read it from; Plex's token travels in `X-Plex-Token`, and never in an
+//! address.
 //!
 //! The address is an administrator's, typed on their own page, and is reached
 //! wherever it is — unlike the address of a picture, which anybody who may
@@ -20,7 +23,8 @@
 //! where the key was meant to go; to another, it is an error, and the key
 //! goes nowhere else. These requests go direct, whatever `HTTP_PROXY` says: a
 //! proxy would resolve the name out of this resolver's sight, and a Sonarr on
-//! the network does not sit behind the way out to the internet.
+//! the network does not sit behind the way out to the internet. All of it
+//! holds for Plex as it does for the two: one client makes every call here.
 
 use std::{net::IpAddr, sync::OnceLock, time::Duration};
 
@@ -31,7 +35,7 @@ use utoipa::ToSchema;
 
 use crate::{domain::MediaKind, state::AppState};
 
-/// Sonarr or Radarr.
+/// Sonarr, Radarr or a Plex Media Server.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
 )]
@@ -39,15 +43,22 @@ use crate::{domain::MediaKind, state::AppState};
 pub enum App {
     Sonarr,
     Radarr,
+    Plex,
 }
 
 impl App {
-    pub const ALL: [Self; 2] = [Self::Sonarr, Self::Radarr];
+    pub const ALL: [Self; 3] = [Self::Sonarr, Self::Radarr, Self::Plex];
+
+    /// Sonarr and Radarr: the two that keep a library the seed reads, each
+    /// holding the works of one kind. Plex is told of a change and is asked
+    /// nothing else.
+    pub const ARR: [Self; 2] = [Self::Sonarr, Self::Radarr];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Sonarr => "sonarr",
             Self::Radarr => "radarr",
+            Self::Plex => "plex",
         }
     }
 
@@ -56,14 +67,27 @@ impl App {
         match self {
             Self::Sonarr => "Sonarr",
             Self::Radarr => "Radarr",
+            Self::Plex => "Plex",
         }
     }
 
-    /// The one that holds works of this kind.
+    /// The one of Sonarr and Radarr that holds works of this kind. Plex
+    /// holds both.
     pub const fn of(kind: MediaKind) -> Self {
         match kind {
             MediaKind::Series => Self::Sonarr,
             MediaKind::Movie => Self::Radarr,
+        }
+    }
+
+    /// The kind of work its library holds: Sonarr's series, Radarr's films.
+    /// Plex holds both, in libraries of its own that nothing here reads
+    /// whole.
+    pub const fn holds(self) -> Option<MediaKind> {
+        match self {
+            Self::Sonarr => Some(MediaKind::Series),
+            Self::Radarr => Some(MediaKind::Movie),
+            Self::Plex => None,
         }
     }
 
@@ -72,49 +96,76 @@ impl App {
         match self {
             Self::Sonarr => "arr.sonarrUrl",
             Self::Radarr => "arr.radarrUrl",
+            Self::Plex => "arr.plexUrl",
         }
     }
 
-    /// The setting its key is kept in, never read back.
+    /// The setting its key is kept in — Plex's token —, never read back.
     pub const fn key_setting(self) -> &'static str {
         match self {
             Self::Sonarr => "arr.sonarrKey",
             Self::Radarr => "arr.radarrKey",
+            Self::Plex => "arr.plexToken",
         }
     }
 
-    /// Its library, as its API names it.
-    const fn library(self) -> &'static str {
+    /// What it calls the secret a call carries, as a message names it.
+    pub const fn secret(self) -> &'static str {
         match self {
-            Self::Sonarr => "series",
-            Self::Radarr => "movie",
+            Self::Sonarr | Self::Radarr => "API key",
+            Self::Plex => "token",
         }
     }
 
-    /// The parameter its library is filtered by to find one work: the id
-    /// this server serves the work under.
-    const fn id_parameter(self) -> &'static str {
+    /// The header it reads that secret from.
+    const fn key_header(self) -> &'static str {
         match self {
-            Self::Sonarr => "tvdbId",
-            Self::Radarr => "tmdbId",
+            Self::Sonarr | Self::Radarr => "X-Api-Key",
+            Self::Plex => "X-Plex-Token",
         }
     }
 
-    /// The command that reads works again, and the list it takes their ids
-    /// in.
-    const fn refresh_command(self) -> (&'static str, &'static str) {
+    /// Where its API is, under its address: Plex's is at the root.
+    const fn api(self) -> &'static str {
         match self {
-            Self::Sonarr => ("RefreshSeries", "seriesIds"),
-            Self::Radarr => ("RefreshMovie", "movieIds"),
+            Self::Sonarr | Self::Radarr => "/api/v3",
+            Self::Plex => "",
+        }
+    }
+
+    /// The words of Sonarr's and of Radarr's API for what this asks of
+    /// them. Plex has none: it is asked in other words, in [`super::plex`].
+    const fn words(self) -> Option<Words> {
+        match self {
+            Self::Sonarr => Some(Words {
+                library: "series",
+                id_parameter: "tvdbId",
+                refresh: ("RefreshSeries", "seriesIds"),
+            }),
+            Self::Radarr => Some(Words {
+                library: "movie",
+                id_parameter: "tmdbId",
+                refresh: ("RefreshMovie", "movieIds"),
+            }),
+            Self::Plex => None,
         }
     }
 }
 
-/// The header both read their key from.
-const KEY_HEADER: &str = "X-Api-Key";
+/// What Sonarr's or Radarr's API calls the things asked of it.
+struct Words {
+    /// Its library.
+    library: &'static str,
+    /// The parameter its library is filtered by to find one work: the id
+    /// this server serves the work under.
+    id_parameter: &'static str,
+    /// The command that reads works again, and the list it takes their ids
+    /// in.
+    refresh: (&'static str, &'static str),
+}
 
 /// How long one call is given: a status, a lookup, a command.
-const SHORT: Duration = Duration::from_secs(15);
+pub(super) const SHORT: Duration = Duration::from_secs(15);
 
 /// How long the whole library is given: a few thousand series, every season
 /// and picture of each, from a Sonarr on a small machine.
@@ -149,12 +200,17 @@ impl std::fmt::Debug for Connection {
 // too, and utoipa keys schemas on the leaf name alone.
 #[schema(as = ArrStatus)]
 pub struct Status {
-    /// `Sonarr` or `Radarr`.
+    /// `Sonarr`, `Radarr` or `Plex Media Server`.
     pub app_name: String,
     pub version: String,
     /// The name it was given, when it was given one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instance_name: Option<String>,
+    /// Plex alone: its libraries that take their metadata from this server,
+    /// by their titles — the ones a change is told to. None of them, and
+    /// nothing here is ever refreshed there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub libraries: Option<Vec<String>>,
 }
 
 /// A work as Sonarr or Radarr holds it: its own id, and the ids it knows the
@@ -198,7 +254,7 @@ impl Connection {
         let base = address(url)?;
         let key = key.trim();
         if key.is_empty() {
-            return Err("there is no API key".into());
+            return Err(format!("there is no {}", app.secret()));
         }
         Ok(Self {
             app,
@@ -209,7 +265,18 @@ impl Connection {
 
     /// A call of its API, under whatever URL base the address carries.
     fn endpoint(&self, path: &str) -> String {
-        format!("{}/api/v3/{path}", self.base.as_str().trim_end_matches('/'))
+        format!(
+            "{}{}/{path}",
+            self.base.as_str().trim_end_matches('/'),
+            self.app.api()
+        )
+    }
+
+    /// The words of its API, for one of the two that have them.
+    fn words(&self) -> Result<Words> {
+        self.app
+            .words()
+            .ok_or_else(|| anyhow!("{} keeps no library to ask this of", self.app.name()))
     }
 
     /// Who answers at the address, and in which version. A Radarr at the
@@ -224,6 +291,9 @@ impl Connection {
             version: Option<String>,
         }
 
+        if let Some(plex) = super::plex::Server::of(self) {
+            return plex.status().await;
+        }
         let answer: Answer = serde_json::from_value(self.get("system/status", &[], SHORT).await?)
             .context("its status could not be read")?;
         let app_name = answer
@@ -252,16 +322,18 @@ impl Connection {
                 .instance_name
                 .map(|name| name.trim().to_string())
                 .filter(|name| !name.is_empty()),
+            libraries: None,
         })
     }
 
     /// The work it holds under the id this server serves it as — TheTVDB's
     /// or a synthetic one for a series, TMDB's for a film — if it holds it.
     pub async fn find(&self, client_id: i64) -> Result<Option<Held>> {
+        let words = self.words()?;
         let answer = self
             .get(
-                self.app.library(),
-                &[(self.app.id_parameter(), client_id.to_string())],
+                words.library,
+                &[(words.id_parameter, client_id.to_string())],
                 SHORT,
             )
             .await?;
@@ -270,21 +342,21 @@ impl Connection {
 
     /// Everything it holds.
     pub async fn library(&self) -> Result<Vec<Held>> {
-        let answer = self.get(self.app.library(), &[], LONG).await?;
+        let answer = self.get(self.words()?.library, &[], LONG).await?;
         entries(answer)
     }
 
     /// Ask it to read these works again, by its own ids: one command for
     /// them all. The command's id, when it says.
     pub async fn refresh(&self, ids: &[i64]) -> Result<Option<i64>> {
-        let (name, list) = self.app.refresh_command();
+        let (name, list) = self.words()?.refresh;
         let mut body = serde_json::Map::new();
         body.insert("name".into(), Value::from(name));
         body.insert(list.into(), Value::from(ids.to_vec()));
 
         let response = client()?
             .post(self.endpoint("command"))
-            .header(KEY_HEADER, &self.key)
+            .header(self.app.key_header(), &self.key)
             .json(&Value::Object(body))
             .timeout(SHORT)
             .send()
@@ -294,11 +366,16 @@ impl Connection {
         Ok(answer.get("id").and_then(Value::as_i64))
     }
 
-    async fn get(&self, path: &str, query: &[(&str, String)], timeout: Duration) -> Result<Value> {
+    pub(super) async fn get(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+        timeout: Duration,
+    ) -> Result<Value> {
         let response = client()?
             .get(self.endpoint(path))
             .query(query)
-            .header(KEY_HEADER, &self.key)
+            .header(self.app.key_header(), &self.key)
             .header(reqwest::header::ACCEPT, "application/json")
             .timeout(timeout)
             .send()
@@ -307,35 +384,62 @@ impl Connection {
         self.read(response, path).await
     }
 
+    /// A `PUT` that sends nothing and reads nothing back but whether it was
+    /// taken: how Plex is asked to refresh an item.
+    pub(super) async fn put(&self, path: &str, timeout: Duration) -> Result<()> {
+        let response = client()?
+            .put(self.endpoint(path))
+            .header(self.app.key_header(), &self.key)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|e| failed(&e))?;
+        self.taken(response, path).await.map(drop)
+    }
+
     /// An answer read as JSON, or what went wrong in words an operator can
     /// act on — never the address, which may carry a password, nor the key.
     async fn read(&self, response: reqwest::Response, path: &str) -> Result<Value> {
+        let response = self.taken(response, path).await?;
+        crate::providers::read_json(response)
+            .await
+            .with_context(|| {
+                format!(
+                    "its answer to {path} could not be read: is this {}'s address?",
+                    self.app.name()
+                )
+            })
+    }
+
+    /// An answer that says yes, handed back to be read; or what went wrong.
+    async fn taken(&self, response: reqwest::Response, path: &str) -> Result<reqwest::Response> {
         let status = response.status();
         if status.is_success() {
-            return crate::providers::read_json(response)
-                .await
-                .with_context(|| {
-                    format!(
-                        "its answer to {path} could not be read: is this {}'s address?",
-                        self.app.name()
-                    )
-                });
+            return Ok(response);
         }
+        let (name, api) = (self.app.name(), self.app.api());
         match status {
             reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => {
-                bail!("{} refused the API key", self.app.name())
+                bail!("{name} refused the {}", self.app.secret())
+            }
+            reqwest::StatusCode::NOT_FOUND if api.is_empty() => {
+                bail!("nothing answers /{path} there: check the address")
             }
             reqwest::StatusCode::NOT_FOUND => bail!(
-                "nothing answers /api/v3/{path} there: check the address, and its URL base if {} \
-                 has one",
-                self.app.name()
+                "nothing answers {api}/{path} there: check the address, and its URL base if \
+                 {name} has one"
             ),
             _ => {
-                let said = crate::providers::error_text(response).await;
+                // What it said, never with the key in it — Sonarr's,
+                // Radarr's, or Plex's token: an answer that repeats what it
+                // was sent would write it in the history. Struck out where
+                // the answer is read, before it is cut.
+                let said = crate::providers::error_text_without(response, &[&self.key]).await;
                 if said.is_empty() {
-                    bail!("{} answered {status}", self.app.name())
+                    bail!("{name} answered {status}")
                 }
-                bail!("{} answered {status}: {said}", self.app.name())
+                bail!("{name} answered {status}: {said}")
             }
         }
     }
@@ -411,8 +515,8 @@ pub fn address(text: &str) -> Result<url::Url, String> {
 }
 
 /// Why an address is refused.
-const NOWHERE: &str = "no Sonarr or Radarr is at a link-local, metadata, multicast or unspecified \
-                       address";
+const NOWHERE: &str = "no Sonarr, Radarr or Plex is at a link-local, metadata, multicast or \
+                       unspecified address";
 
 /// Whether an address is one no Sonarr or Radarr is at: what the media client
 /// refuses ([`crate::outbound::is_internal`]), but for this machine's
@@ -462,7 +566,7 @@ fn client() -> Result<&'static reqwest::Client> {
     }
     let built = builder()
         .build()
-        .context("could not build the client for Sonarr and Radarr")?;
+        .context("could not build the client for Sonarr, Radarr and Plex")?;
     Ok(CLIENT.get_or_init(|| built))
 }
 
@@ -527,15 +631,19 @@ pub(crate) mod tests {
         pub method: String,
         /// The path and its query.
         pub target: String,
+        /// What `X-Api-Key` carried.
         pub key: Option<String>,
+        /// What `X-Plex-Token` carried.
+        pub token: Option<String>,
+        pub accept: Option<String>,
         pub body: String,
     }
 
     /// What the stand-in answers a request with: its status line and body.
     pub type Answer = Arc<dyn Fn(&Seen) -> (u16, String) + Send + Sync>;
 
-    /// A Sonarr or a Radarr small enough to read: it answers each request
-    /// with what `answer` says, and keeps every request it was sent.
+    /// A Sonarr, a Radarr or a Plex small enough to read: it answers each
+    /// request with what `answer` says, and keeps every request it was sent.
     pub async fn stand_in(answer: Answer) -> (String, Arc<Mutex<Vec<Seen>>>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let at = format!("http://{}", listener.local_addr().unwrap());
@@ -583,7 +691,7 @@ pub(crate) mod tests {
         let mut first = lines.next()?.split_whitespace();
         let method = first.next()?.to_string();
         let target = first.next()?.to_string();
-        let mut key = None;
+        let (mut key, mut token, mut accept) = (None, None, None);
         let mut length = 0usize;
         for line in lines {
             let Some((name, value)) = line.split_once(':') else {
@@ -591,6 +699,8 @@ pub(crate) mod tests {
             };
             match name.trim().to_ascii_lowercase().as_str() {
                 "x-api-key" => key = Some(value.trim().to_string()),
+                "x-plex-token" => token = Some(value.trim().to_string()),
+                "accept" => accept = Some(value.trim().to_string()),
                 "content-length" => length = value.trim().parse().unwrap_or(0),
                 _ => {}
             }
@@ -607,6 +717,8 @@ pub(crate) mod tests {
             method,
             target,
             key,
+            token,
+            accept,
             body,
         })
     }
@@ -763,6 +875,49 @@ pub(crate) mod tests {
         let printed = format!("{connection:?}");
         assert!(printed.contains("sonarr:8989"), "{printed}");
         assert!(!printed.contains("abcdef0123456789"), "{printed}");
+    }
+
+    /// An answer that says the key back has it struck out before it is cut
+    /// to a message: a key lying across the cut leaves no beginning of
+    /// itself in what is said — Sonarr's, Radarr's, or Plex's token.
+    #[tokio::test]
+    async fn a_key_said_back_across_the_cut_of_a_message_is_not_in_it() {
+        const KEY: &str = "kx41-key-of-the-test-0007";
+        let cut = crate::providers::MESSAGE_CHARS;
+
+        for app in App::ALL {
+            // Its first eight characters are the last of what a message
+            // keeps of the answer.
+            let (at, seen) = stand_in(Arc::new(move |request: &Seen| {
+                let sent = request.key.as_deref().or(request.token.as_deref());
+                (
+                    500,
+                    format!(
+                        "{} {} is no key of mine",
+                        "n".repeat(cut - 9),
+                        sent.unwrap_or_default()
+                    ),
+                )
+            }))
+            .await;
+            let connection = Connection::new(app, &at, KEY).unwrap();
+            let error = match app {
+                App::Plex => connection.put("library/metadata/12/refresh", SHORT).await,
+                _ => connection.refresh(&[12]).await.map(drop),
+            }
+            .expect_err("a 500");
+
+            let said = format!("{error:#}");
+            assert!(said.contains("answered 500"), "{said}");
+            assert!(said.ends_with('…'), "{said}");
+            assert!(!said.contains("kx41"), "{}: {said}", app.name());
+            let sent = seen.lock().last().cloned().expect("asked");
+            assert_eq!(
+                sent.key.or(sent.token).as_deref(),
+                Some(KEY),
+                "the stand-in was sent the key it said back"
+            );
+        }
     }
 
     #[tokio::test]

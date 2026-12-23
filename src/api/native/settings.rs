@@ -120,7 +120,7 @@ async fn put(
     // they are kept: `PUT /admin/arr`.
     if write.key.starts_with("arr.") {
         return Err(AppError::BadRequest(format!(
-            "{} is set on the Sonarr & Radarr page",
+            "{} is set on the Sonarr, Radarr & Plex page",
             write.key
         )));
     }

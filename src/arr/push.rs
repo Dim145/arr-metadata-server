@@ -1,4 +1,4 @@
-//! Telling the operator's Sonarr and Radarr that a work changed here.
+//! Telling the operator's Sonarr, Radarr and Plex that a work changed here.
 //!
 //! Sonarr reads a series again twelve hours after it last did, Radarr a film
 //! about as often: a title locked here, an episode put right, waits that long
@@ -26,7 +26,17 @@
 //! kept like the others; what came of each work is written down for the
 //! page, and a failure is said in the log. An app that does not answer at all
 //! is asked once, not once for each work: the works not yet told of wait for
-//! the next pass.
+//! the next pass — for that app alone, the others having been told.
+//!
+//! A Plex Media Server that takes its metadata from this server's provider
+//! is told of the same changes, from the same queue, under the same switch:
+//! a series or a film alike, a change to a season or an episode being its
+//! series'. Plex has no command for many works: the libraries on this
+//! server's agent are read once a pass, each work is looked for in those of
+//! its kind under the GUIDs Plex may hold it by, and each item found is asked
+//! to refresh ([`super::plex`]). A work Plex does not hold is no error. A
+//! merge, which Sonarr or Radarr is told of at once and outside the queue,
+//! is told to Plex the same way ([`merged`]).
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -39,6 +49,7 @@ use serde_json::{Map, Value};
 use super::{
     client::{App, Connection, unanswered},
     history::{self, Outcome, Told},
+    plex,
 };
 use crate::{
     db::repo::audit::Action,
@@ -94,11 +105,40 @@ struct Pending {
     first: Instant,
     last: Instant,
     reasons: BTreeSet<Reason>,
+    /// Whom it waits for: the ones that did not answer when it was last
+    /// told, or — `None` — everybody connected, as a change is.
+    only: Option<BTreeSet<App>>,
 }
 
 impl Pending {
     fn due(&self) -> Instant {
         (self.last + QUIET).min(self.first + LONGEST)
+    }
+}
+
+/// A work that is due: why, and for whom.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Due {
+    pub id: String,
+    pub reasons: Vec<Reason>,
+    /// The ones to tell, when it waited for them alone; `None` is everybody
+    /// connected.
+    pub only: Option<BTreeSet<App>>,
+}
+
+impl Due {
+    /// A work changed: everybody connected is told.
+    #[cfg(test)]
+    pub fn new(id: impl Into<String>, reasons: Vec<Reason>) -> Self {
+        Self {
+            id: id.into(),
+            reasons,
+            only: None,
+        }
+    }
+
+    fn is_for(&self, app: App) -> bool {
+        self.only.as_ref().is_none_or(|only| only.contains(&app))
     }
 }
 
@@ -109,12 +149,31 @@ pub struct Waiting {
 }
 
 impl Waiting {
-    /// A change to a work, at `now`. False when too many are waiting to take
-    /// another.
+    /// A change to a work, at `now`: everybody connected is to be told of
+    /// it. False when too many are waiting to take another.
     pub fn add(&mut self, id: &str, reason: Reason, now: Instant) -> bool {
+        self.put(id, reason, None, now)
+    }
+
+    /// A work one of them could not be told of, kept at `now` for that one
+    /// alone: the others were told, and are not told again for it.
+    pub fn add_for(&mut self, id: &str, reason: Reason, app: App, now: Instant) -> bool {
+        self.put(id, reason, Some(app), now)
+    }
+
+    fn put(&mut self, id: &str, reason: Reason, only: Option<App>, now: Instant) -> bool {
         if let Some(pending) = self.works.get_mut(id) {
             pending.last = now;
             pending.reasons.insert(reason);
+            match (only, &mut pending.only) {
+                // A change since: everybody is told, whoever it waited for.
+                (None, waited) => *waited = None,
+                (Some(app), Some(waited)) => {
+                    waited.insert(app);
+                }
+                // It waits for everybody already.
+                (Some(_), None) => {}
+            }
             return true;
         }
         if self.works.len() >= MOST_WAITING {
@@ -126,6 +185,7 @@ impl Waiting {
                 first: now,
                 last: now,
                 reasons: BTreeSet::from([reason]),
+                only: only.map(|app| BTreeSet::from([app])),
             },
         );
         true
@@ -136,9 +196,9 @@ impl Waiting {
         self.works.values().map(Pending::due).min()
     }
 
-    /// The works due by `now`, taken out, each with why — in the order their
-    /// first change came in.
-    pub fn take_due(&mut self, now: Instant) -> Vec<(String, Vec<Reason>)> {
+    /// The works due by `now`, taken out, each with why and for whom — in
+    /// the order their first change came in.
+    pub fn take_due(&mut self, now: Instant) -> Vec<Due> {
         let mut due: Vec<(Instant, String)> = self
             .works
             .iter()
@@ -149,7 +209,11 @@ impl Waiting {
         due.into_iter()
             .filter_map(|(_, id)| {
                 let pending = self.works.remove(&id)?;
-                Some((id, pending.reasons.into_iter().collect()))
+                Some(Due {
+                    id,
+                    reasons: pending.reasons.into_iter().collect(),
+                    only: pending.only,
+                })
             })
             .collect()
     }
@@ -175,7 +239,7 @@ pub fn waiting() -> usize {
     QUEUE.waiting.lock().len()
 }
 
-/// Tell Sonarr or Radarr of this work, soon, when telling is on.
+/// Tell Sonarr or Radarr of this work, and Plex, soon, when telling is on.
 pub fn offer(state: &AppState, id: &str, reason: Reason) {
     if !state.flag(SETTING, false) {
         return;
@@ -185,8 +249,31 @@ pub fn offer(state: &AppState, id: &str, reason: Reason) {
     } else {
         tracing::warn!(
             %id,
-            "too many works wait to be told to Sonarr and Radarr; this one is told at its next \
-             change"
+            "too many works wait to be told to Sonarr, Radarr and Plex; this one is told at its \
+             next change"
+        );
+    }
+}
+
+/// A work one of them could not be told of yet, kept for the next pass —
+/// for that one alone. A Plex that is down does not have Sonarr read a
+/// series again at every pass, nor a Sonarr that is down, Plex.
+fn put_back(app: App, target: &Target) {
+    let now = Instant::now();
+    let kept = {
+        let mut waiting = QUEUE.waiting.lock();
+        target
+            .kinds
+            .iter()
+            .all(|reason| waiting.add_for(&target.id, *reason, app, now))
+    };
+    if kept {
+        QUEUE.wake.notify_one();
+    } else {
+        tracing::warn!(
+            id = %target.id,
+            app = app.as_str(),
+            "too many works wait to be told of; this one is told at its next change"
         );
     }
 }
@@ -220,15 +307,23 @@ fn work_id(target: &str) -> Option<&str> {
 
 /// A refresh that came back: offered when it changed what the work is
 /// served as. Compared only with telling on and the work's Sonarr or Radarr
-/// connected — it reads both copies whole.
+/// connected, or Plex — it reads both copies whole.
 pub fn refreshed(state: &AppState, before: &MediaItem, after: &MediaItem) {
     if !state.flag(SETTING, false)
-        || Connection::configured(state, App::of(after.kind)).is_none()
+        || !told_of(after.kind)
+            .into_iter()
+            .any(|app| Connection::configured(state, app).is_some())
         || !served_differently(before, after)
     {
         return;
     }
     offer(state, &after.id, Reason::Refresh);
+}
+
+/// The ones a work of this kind is told to: its Sonarr or its Radarr, and
+/// Plex, which holds both kinds.
+const fn told_of(kind: MediaKind) -> [App; 2] {
+    [App::of(kind), App::Plex]
 }
 
 /// What changes at every refresh and is nobody's news: when it was fetched
@@ -336,50 +431,68 @@ pub async fn run(state: AppState) {
 }
 
 /// One work about to be told of.
+#[derive(Clone)]
 struct Target {
     id: String,
     title: String,
+    kind: MediaKind,
+    /// The id Sonarr or Radarr is served it under.
     client_id: Option<i64>,
+    /// The GUIDs Plex may hold it under, for Plex alone.
+    guids: Vec<String>,
     reasons: Vec<String>,
     /// The same reasons, as the queue names them: what a work that could not
     /// be told of yet is offered again for.
     kinds: Vec<Reason>,
 }
 
+/// What came of telling one work, as it is written down: Sonarr's, Radarr's
+/// or Plex's own id for it when it holds it, how it went, and the command it
+/// went in or what went wrong.
+type Row = (Target, Option<i64>, Outcome, Option<String>);
+
 /// Tell each app of its works: found there one by one, then asked to read
-/// them again in one command.
-pub async fn send(state: &AppState, due: Vec<(String, Vec<Reason>)>) {
+/// them again — Sonarr and Radarr in one command, Plex an item at a time.
+pub async fn send(state: &AppState, due: Vec<Due>) {
     // Switched off while they waited: nobody is told.
     if !state.flag(SETTING, false) {
         return;
     }
 
     let mut by_app: BTreeMap<App, Vec<Target>> = BTreeMap::new();
-    for (id, reasons) in due {
-        let item = match service::load(state, &id).await {
+    for due in due {
+        let item = match service::load(state, &due.id).await {
             Ok(Some(item)) => item,
             // Deleted meanwhile: nothing to tell.
             Ok(None) => continue,
             Err(e) => {
-                tracing::warn!(%id, error = format_args!("{e:#}"), "could not read a work to tell Sonarr or Radarr of");
+                tracing::warn!(id = %due.id, error = format_args!("{e:#}"), "could not read a work to tell of");
                 continue;
             }
         };
-        let client_id = match item.kind {
-            MediaKind::Series => service::series::client_id(&item),
-            MediaKind::Movie => service::movie::client_id(&item),
-        };
-        by_app.entry(App::of(item.kind)).or_default().push(Target {
-            id,
-            title: item.title,
-            client_id,
-            reasons: reasons.iter().map(|r| r.as_str().to_string()).collect(),
-            kinds: reasons,
-        });
+        for app in told_of(item.kind) {
+            if !due.is_for(app) {
+                continue;
+            }
+            let (client_id, guids) = match (app, item.kind) {
+                (App::Plex, _) => (None, plex::guids(&item)),
+                (_, MediaKind::Series) => (service::series::client_id(&item), Vec::new()),
+                (_, MediaKind::Movie) => (service::movie::client_id(&item), Vec::new()),
+            };
+            by_app.entry(app).or_default().push(Target {
+                id: due.id.clone(),
+                title: item.title.clone(),
+                kind: item.kind,
+                client_id,
+                guids,
+                reasons: due.reasons.iter().map(|r| r.as_str().to_string()).collect(),
+                kinds: due.reasons.clone(),
+            });
+        }
     }
 
     for (app, targets) in by_app {
-        // Not connected: telling is on for the other one.
+        // Not connected: telling is on for the others.
         let Some(connection) = Connection::configured(state, app) else {
             tracing::debug!(
                 app = app.as_str(),
@@ -388,7 +501,63 @@ pub async fn send(state: &AppState, due: Vec<(String, Vec<Reason>)>) {
             );
             continue;
         };
-        tell(state, &connection, targets).await;
+        match plex::Server::of(&connection) {
+            Some(plex) => tell_plex(state, plex, targets).await,
+            None => tell(state, &connection, targets).await,
+        }
+    }
+}
+
+/// Tell Plex, when telling is on, of the works a merge or its undo changed,
+/// at once and outside the queue, as the merge tells Sonarr or Radarr of
+/// them: each looked for under the GUIDs Plex may hold it by, each item found
+/// asked to refresh, and what came of it written down. Each work is given as
+/// it was served while it held its own ids: a key two of them share is asked
+/// under the first alone. Done in the background, and nothing waits for a
+/// Plex that does not answer: a merge is told once, each work with its own
+/// row.
+pub fn merged(state: &AppState, works: &[&MediaItem]) {
+    if !state.flag(SETTING, false) || Connection::configured(state, App::Plex).is_none() {
+        return;
+    }
+    let targets = merged_targets(works);
+    let state = state.clone();
+    tokio::spawn(async move { tell_merged(&state, targets).await });
+}
+
+/// The works of a merge as Plex is told of them, with no reason the queue
+/// would keep them for.
+fn merged_targets(works: &[&MediaItem]) -> Vec<Target> {
+    let mut asked: BTreeSet<String> = BTreeSet::new();
+    works
+        .iter()
+        .map(|item| {
+            let mut guids = plex::guids(item);
+            guids.retain(|guid| asked.insert(guid.clone()));
+            Target {
+                id: item.id.clone(),
+                title: item.title.clone(),
+                kind: item.kind,
+                client_id: None,
+                guids,
+                reasons: vec!["merge".to_string()],
+                kinds: Vec::new(),
+            }
+        })
+        .collect()
+}
+
+/// Tell Plex of each work of a merge on its own, so that each has its row
+/// whatever came of the other.
+async fn tell_merged(state: &AppState, targets: Vec<Target>) {
+    let Some(connection) = Connection::configured(state, App::Plex) else {
+        return;
+    };
+    let Some(plex) = plex::Server::of(&connection) else {
+        return;
+    };
+    for target in targets {
+        tell_plex(state, plex, vec![target]).await;
     }
 }
 
@@ -402,7 +571,7 @@ pub async fn send(state: &AppState, due: Vec<(String, Vec<Reason>)>) {
 async fn tell(state: &AppState, connection: &Connection, targets: Vec<Target>) {
     let app = connection.app;
     // Each row as written, with what came of it.
-    let mut rows: Vec<(Target, Option<i64>, Outcome, Option<String>)> = Vec::new();
+    let mut rows: Vec<Row> = Vec::new();
     let mut found: Vec<(Target, i64)> = Vec::new();
 
     let mut targets = targets.into_iter();
@@ -430,10 +599,8 @@ async fn tell(state: &AppState, connection: &Connection, targets: Vec<Target>) {
                     "nobody answered; the works not yet told of wait for the next pass"
                 );
                 rows.push((target, None, Outcome::Failed, Some(why)));
-                for target in back {
-                    for reason in target.kinds {
-                        offer(state, &target.id, reason);
-                    }
+                for target in &back {
+                    put_back(app, target);
                 }
                 break;
             }
@@ -472,6 +639,173 @@ async fn tell(state: &AppState, connection: &Connection, targets: Vec<Target>) {
         }
     }
 
+    write_down(state, app, &rows).await;
+}
+
+/// What a row says of a work that no library could hold: none of Plex's is
+/// on this server's agent.
+const NO_LIBRARY: &str = "no library of Plex takes its metadata from this server";
+
+/// The most of a library's title a row carries: it is Plex's to choose.
+const TITLE_SHOWN: usize = 60;
+
+/// Tell Plex of its works. Its libraries on this server's agent are read
+/// once; each work is then looked for in those of its kind, under every GUID
+/// Plex may hold it by, and each item found is asked to refresh — a call an
+/// item, Plex having no command for many.
+///
+/// What goes wrong is written down as Sonarr's and Radarr's is. A Plex that
+/// does not answer is asked once: the work that found out is written down as
+/// failed, and the rest wait for the next pass. One that answers no — the
+/// token refused — is said of each work, and waiting would change nothing.
+async fn tell_plex(state: &AppState, plex: plex::Server<'_>, targets: Vec<Target>) {
+    let app = App::Plex;
+    let mut rows: Vec<Row> = Vec::new();
+    let mut targets = targets.into_iter();
+
+    let libraries = match plex.libraries().await {
+        Ok(libraries) => libraries,
+        Err(e) => {
+            let why = crate::providers::clip(&format!("{e:#}"), 300);
+            if unanswered(&e) {
+                if let Some(first) = targets.next() {
+                    let back: Vec<Target> = targets.collect();
+                    tracing::warn!(
+                        app = app.as_str(),
+                        id = %first.id,
+                        error = %why,
+                        waiting = back.len(),
+                        "nobody answered; the works not yet told of wait for the next pass"
+                    );
+                    rows.push((first, None, Outcome::Failed, Some(why)));
+                    for target in &back {
+                        put_back(app, target);
+                    }
+                }
+            } else {
+                tracing::warn!(
+                    app = app.as_str(),
+                    works = targets.len(),
+                    error = %why,
+                    "could not read its libraries"
+                );
+                rows.extend(
+                    targets.map(|target| (target, None, Outcome::Failed, Some(why.clone()))),
+                );
+            }
+            write_down(state, app, &rows).await;
+            return;
+        }
+    };
+
+    if libraries.is_empty() {
+        tracing::debug!(
+            app = app.as_str(),
+            works = targets.len(),
+            "none of its libraries is on this server's agent; not told"
+        );
+        rows.extend(
+            targets.map(|target| (target, None, Outcome::Absent, Some(NO_LIBRARY.to_string()))),
+        );
+        write_down(state, app, &rows).await;
+        return;
+    }
+
+    let (mut works, mut items) = (0usize, 0usize);
+    while let Some(target) = targets.next() {
+        match tell_plex_of(plex, &libraries, &target, &mut rows).await {
+            Ok(0) => {}
+            Ok(asked) => {
+                works += 1;
+                items += asked;
+            }
+            Err(e) if unanswered(&e) => {
+                let back: Vec<Target> = targets.by_ref().collect();
+                tracing::warn!(
+                    app = app.as_str(),
+                    id = %target.id,
+                    error = %crate::providers::clip(&format!("{e:#}"), 300),
+                    waiting = back.len(),
+                    "nobody answered; the works not yet told of wait for the next pass"
+                );
+                for target in &back {
+                    put_back(app, target);
+                }
+                break;
+            }
+            Err(e) => {
+                tracing::warn!(
+                    app = app.as_str(),
+                    id = %target.id,
+                    error = %crate::providers::clip(&format!("{e:#}"), 300),
+                    "could not ask to refresh a work"
+                );
+            }
+        }
+    }
+    if items > 0 {
+        tracing::info!(app = app.as_str(), works, items, "asked to refresh works");
+    }
+
+    write_down(state, app, &rows).await;
+}
+
+/// Tell Plex of one work: every item it is filed under, in the libraries of
+/// its kind, asked to refresh, and a row written for each — or one row
+/// saying Plex does not hold it. How many items were asked; or the call that
+/// failed, its row written and the work left there.
+async fn tell_plex_of(
+    plex: plex::Server<'_>,
+    libraries: &[plex::Library],
+    target: &Target,
+    rows: &mut Vec<Row>,
+) -> anyhow::Result<usize> {
+    let failed = |e: &anyhow::Error, item: Option<i64>| -> Row {
+        let why = crate::providers::clip(&format!("{e:#}"), 300);
+        (target.clone(), item, Outcome::Failed, Some(why))
+    };
+
+    // Plex's key for each item, and what its row says: the rating key it is
+    // filed under, and its library.
+    let mut held: Vec<(i64, String)> = Vec::new();
+    for library in libraries
+        .iter()
+        .filter(|library| library.kind == target.kind)
+    {
+        for guid in &target.guids {
+            let found = match plex.held(library, guid).await {
+                Ok(found) => found,
+                Err(e) => {
+                    rows.push(failed(&e, None));
+                    return Err(e);
+                }
+            };
+            for item in found {
+                if !held.iter().any(|(known, _)| *known == item) {
+                    let library = crate::providers::clip(&library.title, TITLE_SHOWN);
+                    held.push((item, format!("{}, in {library}", plex::key_of(guid))));
+                }
+            }
+        }
+    }
+
+    if held.is_empty() {
+        rows.push((target.clone(), None, Outcome::Absent, None));
+        return Ok(0);
+    }
+    let asked = held.len();
+    for (item, said) in held {
+        if let Err(e) = plex.refresh(item).await {
+            rows.push(failed(&e, Some(item)));
+            return Err(e);
+        }
+        rows.push((target.clone(), Some(item), Outcome::Sent, Some(said)));
+    }
+    Ok(asked)
+}
+
+/// What came of telling some works, written down for the page.
+async fn write_down(state: &AppState, app: App, rows: &[Row]) {
     let told: Vec<Told<'_>> = rows
         .iter()
         .map(|(target, arr_id, outcome, detail)| Told {
@@ -499,9 +833,13 @@ mod tests {
 
     use super::*;
     use crate::{
-        arr::client::tests::{Seen, stand_in},
+        arr::{
+            client::tests::{Seen, stand_in},
+            plex::tests::{Flaws, Shelf, StandIn, plex as plex_holding, plex_with},
+        },
         domain::{Episode, ExternalIds},
         settings::Scope,
+        wire::plex::IDENTIFIER,
     };
 
     const SERIES: &str = "0192aa52-8f62-7cc3-a1f1-6a1b2c3d4e5f";
@@ -537,12 +875,12 @@ mod tests {
         assert_eq!(waiting.next_due(), Some(at(11)));
         assert_eq!(
             waiting.take_due(at(11)),
-            vec![(FILM.to_string(), vec![Reason::Edit])]
+            vec![Due::new(FILM, vec![Reason::Edit])]
         );
         // One command for the whole burst, with every reason it had.
         assert_eq!(
             waiting.take_due(at(14)),
-            vec![(SERIES.to_string(), vec![Reason::Lock, Reason::Sync])]
+            vec![Due::new(SERIES, vec![Reason::Lock, Reason::Sync])]
         );
         assert_eq!(waiting.len(), 0);
         assert_eq!(waiting.next_due(), None);
@@ -559,6 +897,39 @@ mod tests {
                 break;
             }
         }
+    }
+
+    #[test]
+    fn a_work_put_back_waits_for_the_one_that_did_not_answer() {
+        let t0 = Instant::now();
+        let at = |seconds: u64| t0 + Duration::from_secs(seconds);
+        let mut waiting = Waiting::default();
+
+        // Plex did not answer: the work waits for Plex, and Sonarr, which
+        // was told, is not told again.
+        assert!(waiting.add_for(SERIES, Reason::Lock, App::Plex, at(0)));
+        let due = waiting.take_due(at(10));
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].only, Some(BTreeSet::from([App::Plex])));
+        assert!(due[0].is_for(App::Plex));
+        assert!(!due[0].is_for(App::Sonarr) && !due[0].is_for(App::Radarr));
+
+        // Neither answered: it waits for both, for every reason it had.
+        assert!(waiting.add_for(SERIES, Reason::Lock, App::Plex, at(20)));
+        assert!(waiting.add_for(SERIES, Reason::Sync, App::Sonarr, at(21)));
+        let due = waiting.take_due(at(31));
+        assert_eq!(due[0].reasons, [Reason::Lock, Reason::Sync]);
+        assert!(due[0].is_for(App::Plex) && due[0].is_for(App::Sonarr));
+        assert!(!due[0].is_for(App::Radarr));
+
+        // A change while it waits is everybody's news again; and a work that
+        // waits for everybody is not narrowed by one that did not answer.
+        assert!(waiting.add_for(SERIES, Reason::Lock, App::Plex, at(40)));
+        assert!(waiting.add(SERIES, Reason::Edit, at(41)));
+        assert!(waiting.add_for(SERIES, Reason::Edit, App::Sonarr, at(42)));
+        let due = waiting.take_due(at(52));
+        assert_eq!(due, [Due::new(SERIES, vec![Reason::Lock, Reason::Edit])]);
+        assert!(App::ALL.into_iter().all(|app| due[0].is_for(app)));
     }
 
     #[test]
@@ -740,8 +1111,8 @@ mod tests {
         send(
             &state,
             vec![
-                (SERIES.to_string(), vec![Reason::Lock, Reason::Sync]),
-                (FILM.to_string(), vec![Reason::Edit]),
+                Due::new(SERIES, vec![Reason::Lock, Reason::Sync]),
+                Due::new(FILM, vec![Reason::Edit]),
             ],
         )
         .await;
@@ -786,7 +1157,7 @@ mod tests {
             .await
             .unwrap();
         let before = seen.lock().len();
-        send(&state, vec![(SERIES.to_string(), vec![Reason::Lock])]).await;
+        send(&state, vec![Due::new(SERIES, vec![Reason::Lock])]).await;
         assert_eq!(seen.lock().len(), before);
     }
 
@@ -812,7 +1183,7 @@ mod tests {
         .unwrap();
         let handed = crate::service::ids::own(&film.id);
 
-        send(&state, vec![(film.id.clone(), vec![Reason::Edit])]).await;
+        send(&state, vec![Due::new(film.id.clone(), vec![Reason::Edit])]).await;
 
         let looked_for = format!("/api/v3/movie?tmdbId={handed}");
         assert!(
@@ -902,6 +1273,33 @@ mod tests {
             .map(|pending| pending.reasons.iter().copied().collect())
     }
 
+    /// Whom a work waits in the queue for, if it waits there: `None` within
+    /// is everybody connected.
+    fn waits_only_for(id: &str) -> Option<Option<Vec<App>>> {
+        QUEUE.waiting.lock().works.get(id).map(|pending| {
+            pending
+                .only
+                .as_ref()
+                .map(|only| only.iter().copied().collect())
+        })
+    }
+
+    /// These works taken out of the queue as a pass takes them once their
+    /// quiet is over, without waiting for it.
+    fn taken(ids: &[&str]) -> Vec<Due> {
+        let mut waiting = QUEUE.waiting.lock();
+        ids.iter()
+            .filter_map(|id| {
+                let pending = waiting.works.remove(*id)?;
+                Some(Due {
+                    id: (*id).to_string(),
+                    reasons: pending.reasons.into_iter().collect(),
+                    only: pending.only,
+                })
+            })
+            .collect()
+    }
+
     /// What the queue of this process keeps is every test's: each one leaves
     /// its own works out of it.
     fn forget(ids: &[&str]) {
@@ -933,9 +1331,9 @@ mod tests {
         send(
             &state,
             vec![
-                (SERIES.to_string(), vec![Reason::Lock]),
-                (SECOND.to_string(), vec![Reason::Edit]),
-                (THIRD.to_string(), vec![Reason::Lock, Reason::Sync]),
+                Due::new(SERIES, vec![Reason::Lock]),
+                Due::new(SECOND, vec![Reason::Edit]),
+                Due::new(THIRD, vec![Reason::Lock, Reason::Sync]),
             ],
         )
         .await;
@@ -953,10 +1351,12 @@ mod tests {
                 .is_some_and(|why| why.contains("could not connect")),
             "{pushes:?}"
         );
-        // They wait for the next pass, for what they were told of.
+        // They wait for the next pass, for what they were told of — and for
+        // Sonarr alone.
         assert_eq!(waits_for(SERIES), None, "the failed one is not put back");
         assert_eq!(waits_for(SECOND), Some(vec![Reason::Edit]));
         assert_eq!(waits_for(THIRD), Some(vec![Reason::Lock, Reason::Sync]));
+        assert_eq!(waits_only_for(SECOND), Some(Some(vec![App::Sonarr])));
         // One line in the log, not one for each work.
         assert_eq!(warnings.so_far(), 1);
 
@@ -979,8 +1379,8 @@ mod tests {
         send(
             &state,
             vec![
-                (SERIES.to_string(), vec![Reason::Lock]),
-                (SECOND.to_string(), vec![Reason::Edit]),
+                Due::new(SERIES, vec![Reason::Lock]),
+                Due::new(SECOND, vec![Reason::Edit]),
             ],
         )
         .await;
@@ -996,5 +1396,631 @@ mod tests {
         assert_eq!(warnings.so_far(), 2);
 
         forget(&[SERIES, SECOND]);
+    }
+    // ── Plex ────────────────────────────────────────────────────────────────
+
+    /// The token of the Plex of these tests: nothing else here reads alike.
+    const TOKEN: &str = "plex-token-0001-ZqXvB7";
+
+    /// Point the connection to Plex at an address, with a token.
+    async fn connect_plex(state: &AppState, at: &str, token: &str) {
+        for (key, value) in [("arr.plexUrl", at), ("arr.plexToken", token)] {
+            state
+                .settings
+                .set(Scope::Server, "", key, value, None)
+                .await
+                .unwrap();
+        }
+    }
+
+    /// A Plex holding these libraries, connected.
+    async fn with_plex(state: &AppState, shelves: Vec<Shelf>) -> StandIn {
+        let plex = plex_holding(TOKEN, shelves).await;
+        connect_plex(state, &plex.at, TOKEN).await;
+        plex
+    }
+
+    /// What was written down of Plex, the newest first.
+    async fn told_to_plex(state: &AppState) -> Vec<history::Push> {
+        history::latest(&state.db, 50)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|push| push.app == App::Plex)
+            .collect()
+    }
+
+    /// Every line this thread logs while it lives, each with its fields:
+    /// what a test reads to say that the token is in none of them.
+    struct Lines {
+        said: Arc<parking_lot::Mutex<Vec<String>>>,
+        _kept: tracing::subscriber::DefaultGuard,
+    }
+
+    struct KeepLines(Arc<parking_lot::Mutex<Vec<String>>>);
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for KeepLines {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            struct Text(String);
+            impl tracing::field::Visit for Text {
+                fn record_debug(
+                    &mut self,
+                    field: &tracing::field::Field,
+                    value: &dyn std::fmt::Debug,
+                ) {
+                    use std::fmt::Write as _;
+                    let _ = write!(self.0, " {}={value:?}", field.name());
+                }
+            }
+            let at = event.metadata();
+            let mut text = Text(format!("{} {}", at.level(), at.target()));
+            event.record(&mut text);
+            self.0.lock().push(text.0);
+        }
+    }
+
+    impl Lines {
+        fn kept() -> Self {
+            use tracing_subscriber::layer::SubscriberExt as _;
+
+            let said = Arc::new(parking_lot::Mutex::new(Vec::new()));
+            let subscriber = tracing_subscriber::registry().with(KeepLines(Arc::clone(&said)));
+            Self {
+                said,
+                _kept: tracing::subscriber::set_default(subscriber),
+            }
+        }
+
+        fn all(&self) -> Vec<String> {
+            self.said.lock().clone()
+        }
+    }
+
+    /// A test's body, given two minutes and no more: one that would never
+    /// end fails, and gives its turn back to the others.
+    async fn bounded<T>(body: impl Future<Output = T>) -> T {
+        tokio::time::timeout(Duration::from_secs(120), body)
+            .await
+            .expect("the test did not end in two minutes")
+    }
+
+    #[tokio::test]
+    async fn plex_is_asked_to_refresh_a_series_and_a_film_after_an_edit() {
+        let _turn = TURN.lock().await;
+        bounded(async {
+            let (state, seen) = setting_up().await;
+            let plex = with_plex(
+                &state,
+                vec![
+                    Shelf::ours(
+                        1,
+                        "movie",
+                        "Films",
+                        &[(501, "movie-tmdb-603"), (502, "movie-tmdb-604")],
+                    ),
+                    Shelf::ours(
+                        2,
+                        "show",
+                        "Séries",
+                        &[(1204, "show-tvdb-81189"), (1377, "show-tvdb-273181")],
+                    ),
+                    // A library on Plex's own agent, which would answer were it
+                    // asked: it is not.
+                    Shelf {
+                        key: 3,
+                        kind: "show",
+                        title: "Plex's own",
+                        agent: "tv.plex.agents.series",
+                        items: vec![(9001, format!("{IDENTIFIER}://show/show-tvdb-81189"))],
+                    },
+                ],
+            )
+            .await;
+
+            // An edit of the series and a lock on the film, as the trail hears
+            // of them.
+            heard(&state, Action::ItemUpdated, Some(SERIES));
+            heard(
+                &state,
+                Action::OverrideSet,
+                Some(&format!("{FILM}#item/title")),
+            );
+            let due = taken(&[SERIES, FILM]);
+            assert_eq!(
+                due,
+                [
+                    Due::new(SERIES, vec![Reason::Edit]),
+                    Due::new(FILM, vec![Reason::Lock]),
+                ]
+            );
+            send(&state, due).await;
+
+            // One refresh each, of the item Plex files the work under, and of
+            // no other; only the libraries on this server's agent were read.
+            assert_eq!(plex.refreshed(), [1204, 501]);
+            assert_eq!(plex.searched(), [1, 2]);
+            assert!(plex.strayed().is_empty(), "{:?}", plex.strayed());
+            // The token is a header's on every call, and in no address; Sonarr's
+            // key is not sent to Plex, nor Plex's token to Sonarr.
+            {
+                let asked = plex.asked();
+                assert!(asked.iter().all(|s| s.token.as_deref() == Some(TOKEN)));
+                assert!(asked.iter().all(|s| s.key.is_none()));
+                assert!(asked.iter().all(|s| !s.target.contains(TOKEN)));
+                assert!(
+                    asked
+                        .iter()
+                        .filter(|s| s.method == "PUT")
+                        .all(|s| s.body.is_empty())
+                );
+            }
+            assert!(seen.lock().iter().all(|s| s.token.is_none()));
+
+            let pushes = told_to_plex(&state).await;
+            assert_eq!(pushes.len(), 2, "{pushes:?}");
+            let series = pushes
+                .iter()
+                .find(|p| p.media_id.as_deref() == Some(SERIES))
+                .unwrap();
+            assert_eq!(series.outcome, Outcome::Sent);
+            assert_eq!(series.arr_id, Some(1204));
+            assert_eq!(series.client_id, None);
+            assert_eq!(series.detail.as_deref(), Some("show-tvdb-81189, in Séries"));
+            assert_eq!(series.reasons, ["edit"]);
+            let film = pushes
+                .iter()
+                .find(|p| p.media_id.as_deref() == Some(FILM))
+                .unwrap();
+            assert_eq!(film.outcome, Outcome::Sent);
+            assert_eq!(film.arr_id, Some(501));
+            assert_eq!(film.detail.as_deref(), Some("movie-tmdb-603, in Films"));
+            assert_eq!(film.reasons, ["lock"]);
+
+            // Sonarr was told as it is without Plex: one command.
+            assert_eq!(seen.lock().iter().filter(|s| s.method == "POST").count(), 1);
+
+            // Switched off: Plex is asked nothing.
+            state
+                .settings
+                .set(Scope::Server, "", SETTING, "false", None)
+                .await
+                .unwrap();
+            let before = plex.asked().len();
+            heard(&state, Action::ItemUpdated, Some(SERIES));
+            assert_eq!(waits_for(SERIES), None);
+            send(&state, vec![Due::new(SERIES, vec![Reason::Edit])]).await;
+            assert_eq!(plex.asked().len(), before);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn plex_is_asked_under_every_key_it_may_hold_a_work_by_and_in_every_library() {
+        let _turn = TURN.lock().await;
+        bounded(async {
+            let (state, _) = setting_up().await;
+            // The series was matched while TMDB alone knew it, and is held again
+            // in a second library, under the key of today.
+            let plex = with_plex(
+                &state,
+                vec![
+                    Shelf::ours(2, "show", "Séries", &[(1204, "show-tmdb-1396")]),
+                    Shelf::ours(4, "show", "Anime", &[(1410, "show-tvdb-81189")]),
+                    Shelf::ours(1, "movie", "Films", &[(501, "movie-tmdb-1396")]),
+                ],
+            )
+            .await;
+
+            send(&state, vec![Due::new(SERIES, vec![Reason::Sync])]).await;
+
+            // Both items, once each; the film that shares a number is another
+            // work, in a library of another kind, which is not read for a series.
+            assert_eq!(plex.refreshed(), [1204, 1410]);
+            assert_eq!(plex.searched(), [2, 4]);
+            let pushes = told_to_plex(&state).await;
+            assert_eq!(pushes.len(), 2, "{pushes:?}");
+            assert!(pushes.iter().all(|p| p.outcome == Outcome::Sent));
+            let said: BTreeSet<&str> = pushes.iter().filter_map(|p| p.detail.as_deref()).collect();
+            assert_eq!(
+                said,
+                BTreeSet::from(["show-tmdb-1396, in Séries", "show-tvdb-81189, in Anime"])
+            );
+            assert!(plex.strayed().is_empty(), "{:?}", plex.strayed());
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_work_plex_does_not_hold_is_asked_nothing_and_is_no_error() {
+        let _turn = TURN.lock().await;
+        bounded(async {
+            let (state, _) = setting_up().await;
+            let plex = with_plex(
+                &state,
+                vec![
+                    Shelf::ours(1, "movie", "Films", &[(502, "movie-tmdb-604")]),
+                    Shelf::ours(2, "show", "Séries", &[(1377, "show-tvdb-273181")]),
+                ],
+            )
+            .await;
+
+            let warnings = Warnings::counted();
+            send(
+                &state,
+                vec![
+                    Due::new(SERIES, vec![Reason::Edit]),
+                    Due::new(FILM, vec![Reason::Edit]),
+                ],
+            )
+            .await;
+
+            assert!(plex.refreshed().is_empty(), "nothing is asked to refresh");
+            assert!(plex.asked().iter().all(|s| s.method == "GET"));
+            assert!(plex.strayed().is_empty(), "{:?}", plex.strayed());
+            let pushes = told_to_plex(&state).await;
+            assert_eq!(pushes.len(), 2, "{pushes:?}");
+            assert!(pushes.iter().all(|p| p.outcome == Outcome::Absent));
+            assert!(
+                pushes
+                    .iter()
+                    .all(|p| p.arr_id.is_none() && p.detail.is_none())
+            );
+            assert_eq!(
+                warnings.so_far(),
+                0,
+                "a work Plex does not hold is no error"
+            );
+            assert_eq!(waits_for(SERIES), None);
+            assert_eq!(waits_for(FILM), None);
+
+            // A Plex none of whose libraries is on this server's agent: none is
+            // read, though one holds what would answer, and the row says why.
+            let other = with_plex(
+                &state,
+                vec![Shelf {
+                    key: 3,
+                    kind: "show",
+                    title: "Plex's own",
+                    agent: "tv.plex.agents.series",
+                    items: vec![(9001, format!("{IDENTIFIER}://show/show-tvdb-81189"))],
+                }],
+            )
+            .await;
+            send(&state, vec![Due::new(SERIES, vec![Reason::Edit])]).await;
+            assert!(other.searched().is_empty());
+            assert!(other.refreshed().is_empty());
+            assert!(other.strayed().is_empty(), "{:?}", other.strayed());
+            let newest = told_to_plex(&state).await.remove(0);
+            assert_eq!(newest.outcome, Outcome::Absent);
+            assert_eq!(newest.detail.as_deref(), Some(NO_LIBRARY));
+            assert_eq!(warnings.so_far(), 0);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_merge_is_told_to_plex_under_the_keys_each_work_was_matched_by() {
+        let _turn = TURN.lock().await;
+        bounded(async {
+            let (state, _) = setting_up().await;
+            series(&state, SECOND, "Better Call Saul", 273_181).await;
+            // Plex matched the series by TheTVDB's id, and the record merged
+            // into it by its catalogue id, while nothing else named it.
+            let by_hand = format!("show-id-{SECOND}");
+            let plex = with_plex(
+                &state,
+                vec![Shelf::ours(
+                    2,
+                    "show",
+                    "Séries",
+                    &[(1204, "show-tvdb-81189"), (1388, by_hand.as_str())],
+                )],
+            )
+            .await;
+
+            let survivor = service::load(&state, SERIES).await.unwrap().unwrap();
+            let mut gone = service::load(&state, SECOND).await.unwrap().unwrap();
+            // An id the two share is the survivor's to be asked under.
+            gone.external_ids.tmdb = survivor.external_ids.tmdb;
+
+            let targets = merged_targets(&[&survivor, &gone]);
+            assert_eq!(
+                targets[1].guids,
+                [
+                    format!("{IDENTIFIER}://show/show-tvdb-273181"),
+                    format!("{IDENTIFIER}://show/{by_hand}"),
+                ]
+            );
+            tell_merged(&state, targets).await;
+
+            // Each item once, in the order of the works, and a row each.
+            assert_eq!(plex.refreshed(), [1204, 1388]);
+            assert!(plex.strayed().is_empty(), "{:?}", plex.strayed());
+            let pushes = told_to_plex(&state).await;
+            assert_eq!(pushes.len(), 2, "{pushes:?}");
+            assert!(pushes.iter().all(|p| p.outcome == Outcome::Sent));
+            assert!(pushes.iter().all(|p| p.reasons == ["merge"]));
+            let item_of = |id: &str| {
+                pushes
+                    .iter()
+                    .find(|p| p.media_id.as_deref() == Some(id))
+                    .and_then(|p| p.arr_id)
+            };
+            assert_eq!(item_of(SERIES), Some(1204));
+            assert_eq!(item_of(SECOND), Some(1388));
+            // Told once: neither waits for a next pass.
+            assert_eq!(waits_for(SERIES), None);
+            assert_eq!(waits_for(SECOND), None);
+
+            // Switched off, a merge asks Plex nothing.
+            state
+                .settings
+                .set(Scope::Server, "", SETTING, "false", None)
+                .await
+                .unwrap();
+            let before = plex.asked().len();
+            merged(&state, &[&survivor, &gone]);
+            assert_eq!(plex.asked().len(), before);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn the_token_is_in_no_line_of_the_log_and_in_no_row() {
+        let _turn = TURN.lock().await;
+        bounded(async {
+            let (state, _) = setting_up().await;
+            series(&state, SECOND, "Better Call Saul", 273_181).await;
+            let shelves = || {
+                vec![Shelf::ours(
+                    2,
+                    "show",
+                    "Séries",
+                    &[(1204, "show-tvdb-81189"), (1377, "show-tvdb-273181")],
+                )]
+            };
+            let both = || {
+                vec![
+                    Due::new(SERIES, vec![Reason::Lock]),
+                    Due::new(SECOND, vec![Reason::Edit]),
+                ]
+            };
+            let lines = Lines::kept();
+
+            // A Plex that fails every refresh, and repeats the token it was sent
+            // in what it answers: each work is asked, and written down as failed
+            // with the token struck out.
+            let failing = plex_with(
+                TOKEN,
+                shelves(),
+                Flaws {
+                    repeats_the_token: true,
+                    ..Flaws::default()
+                },
+            )
+            .await;
+            connect_plex(&state, &failing.at, TOKEN).await;
+            send(&state, both()).await;
+            assert_eq!(failing.refreshed(), [1204, 1377]);
+            let pushes = told_to_plex(&state).await;
+            assert_eq!(pushes.len(), 2, "{pushes:?}");
+            for push in &pushes {
+                assert_eq!(push.outcome, Outcome::Failed);
+                assert!(
+                    push.arr_id.is_some(),
+                    "the item that would not refresh is named"
+                );
+                let why = push.detail.as_deref().unwrap_or_default();
+                assert!(why.contains("X-Plex-Token=***"), "{why}");
+            }
+            assert_eq!(waits_for(SERIES), None, "an answer is not waited on");
+            assert_eq!(waits_for(SECOND), None);
+
+            // One that refuses it, one that is down, and one that takes it.
+            let refusing = plex_holding("the-token-plex-wants", shelves()).await;
+            connect_plex(&state, &refusing.at, TOKEN).await;
+            send(&state, both()).await;
+            let closed = {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                format!("http://{}", listener.local_addr().unwrap())
+            };
+            connect_plex(&state, &closed, TOKEN).await;
+            send(&state, both()).await;
+            forget(&[SERIES, SECOND]);
+            let taking = with_plex(&state, shelves()).await;
+            send(&state, both()).await;
+            assert_eq!(taking.refreshed(), [1204, 1377]);
+
+            // Sent as a header each time, in no address — and said nowhere.
+            for plex in [&failing, &refusing, &taking] {
+                let asked = plex.asked();
+                assert!(!asked.is_empty());
+                assert!(asked.iter().all(|s| s.token.as_deref() == Some(TOKEN)));
+                assert!(asked.iter().all(|s| !s.target.contains(TOKEN)));
+                assert!(plex.strayed().is_empty(), "{:?}", plex.strayed());
+            }
+            let said = lines.all();
+            assert!(
+                said.iter().any(|line| line.starts_with("WARN")),
+                "the failures were logged: {said:?}"
+            );
+            assert!(
+                said.iter().all(|line| !line.contains(TOKEN)),
+                "the token is in a line of the log: {said:?}"
+            );
+            let rows =
+                serde_json::to_string(&history::latest(&state.db, 50).await.unwrap()).unwrap();
+            assert!(!rows.contains(TOKEN), "{rows}");
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_plex_that_refuses_the_token_is_written_down_for_each_work_and_none_waits() {
+        let _turn = TURN.lock().await;
+        bounded(async {
+            let (state, _) = setting_up().await;
+            series(&state, SECOND, "Better Call Saul", 273_181).await;
+            let refusing = plex_holding(
+                "the-token-plex-wants",
+                vec![Shelf::ours(
+                    2,
+                    "show",
+                    "Séries",
+                    &[(1204, "show-tvdb-81189")],
+                )],
+            )
+            .await;
+            connect_plex(&state, &refusing.at, TOKEN).await;
+
+            let warnings = Warnings::counted();
+            send(
+                &state,
+                vec![
+                    Due::new(SERIES, vec![Reason::Lock]),
+                    Due::new(SECOND, vec![Reason::Edit]),
+                ],
+            )
+            .await;
+
+            // Asked once for its libraries, it said no: each work is written
+            // down as failed, and waiting would change nothing.
+            assert_eq!(refusing.asked().len(), 1);
+            assert_eq!(refusing.asked()[0].target, "/library/sections");
+            assert!(refusing.refreshed().is_empty());
+            let pushes = told_to_plex(&state).await;
+            assert_eq!(pushes.len(), 2, "{pushes:?}");
+            for push in &pushes {
+                assert_eq!(push.outcome, Outcome::Failed);
+                assert_eq!(push.detail.as_deref(), Some("Plex refused the token"));
+            }
+            assert_eq!(waits_for(SERIES), None);
+            assert_eq!(waits_for(SECOND), None);
+            assert_eq!(warnings.so_far(), 1);
+            assert!(refusing.strayed().is_empty(), "{:?}", refusing.strayed());
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_plex_nobody_answers_is_asked_once_and_the_rest_wait_for_it_alone() {
+        let _turn = TURN.lock().await;
+        bounded(async {
+            let (state, seen) = setting_up().await;
+            series(&state, SECOND, "Better Call Saul", 273_181).await;
+            series(&state, THIRD, "Dark", 334_551).await;
+            // An address nothing listens at: a port that was free a moment ago.
+            let closed = {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                format!("http://{}", listener.local_addr().unwrap())
+            };
+            connect_plex(&state, &closed, TOKEN).await;
+
+            let warnings = Warnings::counted();
+            send(
+                &state,
+                vec![
+                    Due::new(SERIES, vec![Reason::Lock]),
+                    Due::new(SECOND, vec![Reason::Edit]),
+                    Due::new(THIRD, vec![Reason::Lock, Reason::Sync]),
+                ],
+            )
+            .await;
+
+            // The first to find out is written down as failed, as a work Sonarr
+            // could not be told of is; the others wait — for Plex alone, Sonarr
+            // having been told of all three.
+            let pushes = told_to_plex(&state).await;
+            assert_eq!(pushes.len(), 1, "{pushes:?}");
+            assert_eq!(pushes[0].outcome, Outcome::Failed);
+            assert_eq!(pushes[0].media_id.as_deref(), Some(SERIES));
+            assert!(
+                pushes[0]
+                    .detail
+                    .as_deref()
+                    .is_some_and(|why| why.contains("could not connect")),
+                "{pushes:?}"
+            );
+            assert_eq!(waits_for(SERIES), None, "the failed one is not put back");
+            assert_eq!(waits_for(SECOND), Some(vec![Reason::Edit]));
+            assert_eq!(waits_for(THIRD), Some(vec![Reason::Lock, Reason::Sync]));
+            assert_eq!(waits_only_for(SECOND), Some(Some(vec![App::Plex])));
+            assert_eq!(waits_only_for(THIRD), Some(Some(vec![App::Plex])));
+            // One line in the log, not one for each work.
+            assert_eq!(warnings.so_far(), 1);
+            let told_sonarr = seen.lock().len();
+            assert_eq!(
+                seen.lock().iter().filter(|s| s.method == "POST").count(),
+                1,
+                "the edit reached Sonarr whatever became of Plex"
+            );
+
+            // The next pass asks Plex again, and Sonarr nothing.
+            send(&state, taken(&[SECOND, THIRD])).await;
+            assert_eq!(seen.lock().len(), told_sonarr, "Sonarr is not told twice");
+            assert_eq!(told_to_plex(&state).await.len(), 2);
+            assert_eq!(waits_for(SECOND), None);
+            assert_eq!(waits_only_for(THIRD), Some(Some(vec![App::Plex])));
+
+            // Plex is back: what waited for it is refreshed there.
+            let plex = with_plex(
+                &state,
+                vec![Shelf::ours(
+                    2,
+                    "show",
+                    "Séries",
+                    &[(1500, "show-tvdb-334551")],
+                )],
+            )
+            .await;
+            send(&state, taken(&[THIRD])).await;
+            assert_eq!(plex.refreshed(), [1500]);
+            assert_eq!(seen.lock().len(), told_sonarr);
+            let newest = told_to_plex(&state).await.remove(0);
+            assert_eq!(newest.outcome, Outcome::Sent);
+            assert_eq!(newest.reasons, ["lock", "sync"]);
+            assert_eq!(waits_for(THIRD), None);
+            assert!(plex.strayed().is_empty(), "{:?}", plex.strayed());
+
+            forget(&[SERIES, SECOND, THIRD]);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_refresh_that_changed_a_work_is_offered_with_plex_alone_connected() {
+        let _turn = TURN.lock().await;
+        bounded(async {
+            let state = crate::api::native::testing::server().await;
+            state
+                .settings
+                .set(Scope::Server, "", SETTING, "true", None)
+                .await
+                .unwrap();
+            const FOURTH: &str = "0192aa52-8f62-7cc3-a1f1-6a1b2c3d4e63";
+            let mut before = MediaItem::empty(MediaKind::Series);
+            before.id = FOURTH.into();
+            before.title = "Severance".into();
+            let mut after = before.clone();
+            after.title = "Severance (2022)".into();
+
+            // Nobody connected: the two copies are not even compared.
+            refreshed(&state, &before, &after);
+            assert_eq!(waits_for(FOURTH), None);
+
+            connect_plex(&state, "http://plex:32400", TOKEN).await;
+            refreshed(&state, &before, &before.clone());
+            assert_eq!(waits_for(FOURTH), None, "a refresh that changed nothing");
+            refreshed(&state, &before, &after);
+            assert_eq!(waits_for(FOURTH), Some(vec![Reason::Refresh]));
+            assert_eq!(waits_only_for(FOURTH), Some(None));
+
+            forget(&[FOURTH]);
+        })
+        .await;
     }
 }

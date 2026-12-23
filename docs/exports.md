@@ -353,7 +353,9 @@ Jellyfin takes any `<thumb>` it does not know for the work's poster. Each episod
 holding several `<episodedetails>` is no longer read.
 
 Cast photographs go in `.actors/`, and the theme of a Fan-Kai beside the show as `theme.mp3`,
-an anime's as `theme.ogg`, which Plex does not read there.
+as is one from [Plex's theme library](sources.md#plexs-theme-library), an MP3 too; an anime's
+opening as `theme.ogg`, which Plex does not read there. A theme of Plex's library that the
+media store no longer holds is left out until the series' next refresh keeps it again.
 The pictures are fetched as the media store fetches them, since the addresses are
 whatever somebody who may edit put on a work: never from this machine, a cloud's
 metadata service or another address only the server can reach, every redirect judged

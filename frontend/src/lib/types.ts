@@ -157,7 +157,7 @@ export type ArrConnection = Schema<'ArrConnection'>
 /** One work told to Sonarr or Radarr, and how it went. */
 export type ArrPush = Schema<'ArrPush'>
 
-/** The Sonarr & Radarr page: both connections, the switch, what was told lately. */
+/** The Sonarr, Radarr & Plex page: the connections, the switch, what was told lately. */
 export type ArrConfiguration = Schema<'ArrConfiguration'>
 
 /** What the test button found: who answered, or why nobody did. */

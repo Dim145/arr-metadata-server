@@ -6,7 +6,8 @@ through this server once their names resolve here. Each request is handed on to
 the real service, and its answer is handed back with the fields locked in this
 catalogue written in; or, where an administrator chose so, TMDB's, TheTVDB's and
 AniList's relays answer the works this catalogue holds themselves, in the service's
-shape, and ask the service for the rest. The routes are the TMDB relay (`/3/*`, and the public lists of
+shape, and ask the service for the rest — or answer from the catalogue alone, and
+never ask it. The routes are the TMDB relay (`/3/*`, and the public lists of
 `/4/list/*`), the TheTVDB relay (`/v4/*`) and the AniList relay
 (`graphql.anilist.co`, on the clients' door) — and, where an administrator chose it,
 TMDB's pictures under `/tmdb-images/*`, on the interface's door.
@@ -15,7 +16,8 @@ TMDB's pictures under `/tmdb-images/*`, on the interface's door.
 redirect a client and make it trust the certificate. This page says whose key the
 services are asked with, what is written into their answers, what is taken out
 of them, what answers when a service fails, how TMDB's pictures can come from
-this server, and how the relays answer from the catalogue.
+this server, how the relays answer from the catalogue, and how they run with no
+service to ask.
 
 The TMDB and TheTVDB relays read and do not write: a request that is not a `GET`
 or a `HEAD` is refused with `403` whoever asks, TheTVDB's sign-in aside.
@@ -265,10 +267,14 @@ Nothing else stands in:
   nothing it was answered stands in for anybody else.
 
 The reference lists are what a client cannot start without. Each is kept in the
-database too, written again each time the service answers it, and read when the
+database too, written over each time the service answers it, and read when the
 service fails and the memory holds nothing — after a restart, for instance. One
-older than 180 days is neither served nor kept, and the server deletes it as it
-goes; a database transfer carries the others.
+older than 180 days no longer stands in for a service that fails. It is kept all
+the same: nothing deletes a reference list for its age, a database transfer
+carries every one of them, and a relay that never asks its service answers with
+the one kept, however old (see [Running offline](#running-offline)). The one
+bound is a count: a relay keeps 512 lists at the most, far more than its clients
+ask for, and past that the one answered longest ago goes first.
 
 A reference list is filed in the database under its path and the language and
 region the request names (`language`, `region`, `watch_region`), and under nothing
@@ -372,6 +378,7 @@ chooses it relay by relay, with `tmdb.relayMode`, `tvdb.relayMode` and
 |---|---|---|
 | `relay` (default) | the service's document, with the locks written in | the service's |
 | `local-first` | this server's own document, in the service's shape | the service's |
+| `local-only` | this server's own document, in the service's shape | answered here: the service is never asked (see [Running offline](#running-offline)) |
 
 A work is held here when its id in the service's dialect names it, it is switched
 on, and it is not for adults where the caller is not shown them: the policy of the
@@ -567,6 +574,93 @@ standing for the one asked within a role; another page, a longer one, how many
 there are (`pageInfo`), the characters of one role, and a list sorted otherwise
 first or not at all go to AniList.
 
+## Running offline
+
+`local-only` is the mode of a server that must not, or cannot, ask a service: one
+that runs with no way out, or that goes on answering its clients the day TMDB,
+TheTVDB or AniList closes. The relay answers every request from this server alone.
+It never calls the service — not for a work, a search, a list, a sign-in or a
+picture — so the service's count of calls on **Opening & APIs** and
+`ams_upstream_requests_total` stand still for it, and every answer is counted
+under `ams_relay_local_total`. It is chosen relay by relay, like the other modes,
+for the whole server, and takes effect at the next request.
+
+| Asked | Answered |
+|---|---|
+| A work held here | As `local-first` answers it. What only the service holds of it — where to watch, reviews, similar works — is the empty document the service writes. |
+| A work, a season, an episode, a person held nowhere here | The service's own "not found": TMDB's `404` with `status_code` 34, TheTVDB's `404` with `"status": "failure"`, AniList's `404` with `Not Found.` and the field null in `data`. |
+| A search | The works the catalogue finds, in the service's shape, a page at a time; an empty page when nothing matches. By the letters of the text: nothing is looked up to forgive a misspelling. |
+| A list | TMDB's `trending`, `popular`, `top_rated` and `discover` list the catalogue's works — the most popular first, the best rated, or as `discover` sorts them and of the year it asks. A `discover` narrowed by anything else, the lists by the day (`now_playing`, `on_the_air`…) and the searches of people, companies and keywords list nothing. An AniList page of ids lists the entries held; a season's chart, a filter on what only AniList keeps and a page of people list nothing. |
+| A reference list | The one the service last answered through this relay, as the database keeps it, whatever its age; else one written here; else the smallest document of its shape (see below). |
+| A feed of changes (`/3/*/changes`, `/v4/updates`) | The works changed here, and no other. |
+| TheTVDB's sign-in | Answered here: the key comes back as the token. TheTVDB is not signed in to. |
+| What belongs to an account | Refused here, never relayed: a TMDB session or account (`403`, `status_code` 3, as the v4 API already is), a TheTVDB user's pages (`403`), an AniList mutation or a query about somebody (`403`, in AniList's `errors`). The message names this server and the setting. |
+| A write | Refused, as it is in every mode. |
+
+The reference lists written here are TMDB's `configuration` — where its pictures
+are served and at which sizes — and its genres of films and series, in English or
+French; TheTVDB's genres and the statuses of a series; and AniList's genres. The
+others are empty where the relay never kept the service's own: TMDB's countries,
+jobs, languages, primary translations and time zones (`[]`), its certifications
+(`{"certifications": {}}`) and its watch providers (`{"results": []}`);
+TheTVDB's languages, countries, content ratings, the statuses of a film, and the
+types of its artworks, companies, people, seasons and sources
+(`{"status": "success", "data": []}`); AniList's tags (`[]`). A relay that ran
+as `relay` or `local-first` with the server's own key before it was cut off has
+kept the lists its clients asked for, and goes on answering them whatever their
+age: a kept list is replaced when its service answers it again, and never
+deleted because it is old. The 180 days above bound what stands in for a service
+that fails under `relay` and `local-first`, not what `local-only` answers with.
+
+Some things differ by relay:
+
+- **TMDB.** No key of TMDB's is needed or read: a key issued here is as good as
+  any, whatever `tmdb.relayCredential` says. A series is numbered as TMDB numbers
+  it where a `local-first` answer kept that numbering, and as the catalogue numbers
+  it otherwise. More than twenty documents appended to one is TMDB's own `400`.
+- **TMDB's pictures.** `/tmdb-images/` follows `tmdb.relayMode`: it serves the
+  pictures the media store keeps, and answers `404` for any other, without asking
+  image.tmdb.org. A `configuration` written here still names image.tmdb.org
+  unless `tmdb.images` is `server` (see
+  [TMDB's pictures, from this server](#tmdbs-pictures-from-this-server)).
+- **TheTVDB.** Whose key the relay asks with is judged first, as ever: with
+  `client`, a key issued here is still refused by name, and any other signs in
+  here; under a key policy, only a key issued here signs in. An order of
+  TheTVDB's a held series has no episodes in is an empty page.
+- **AniList.** A token of somebody's own goes nowhere: the query is answered as
+  anybody's. `Media(search: …)` and `Page { media(search: …) }` are answered from
+  the catalogue's own search. What only AniList or an account could say of an
+  entry is answered around, and never with a `null` where AniList's schema
+  declares none (`Int!`, `Boolean!`), which a typed client would fail its whole
+  lookup on:
+  - what an account holds — `isFavourite` on an entry, a character, a person or
+    a studio — is `false`, as AniList answers anybody who is not signed in; so is
+    `isFavouriteBlocked`, a block AniList's moderators put on very few entries
+    and which this server does not keep;
+  - a tag or a studio is listed with AniList's `id` for it, and a studio with
+    `isAnimationStudio`, as each refresh from AniList keeps them. One kept
+    without — by a refresh made before 0.14.0, or a studio known by its name
+    alone, from MyAnimeList or a lock — is left out of a list that asks for the
+    missing value, rather than listed with a `null` in it; a list that asks only
+    for names holds them all. A refresh from AniList fills the ids in;
+  - what AniList's schema lets be null and only AniList keeps — `modNotes`, a
+    character's other entries, a page count of characters cut at twenty-five —
+    is `null`.
+
+  A query past what one answer holds here — 64 KB, fifty
+  entries, two lists on one page — is refused with `400` or `413`, and one this
+  server cannot read its catalogue for with `500`, each in AniList's shape.
+
+`relays.staleIfError` changes nothing here: nothing is fetched, so nothing fails
+and nothing stands in.
+
+The mode is about the relays, not about the server's own sources. Its refreshes
+go on asking TMDB, TheTVDB, AniList and the others as their own switches say —
+`refresh.enabled` for the refreshes as a whole, `anilist.enabled`,
+`mal.enabled`, `tvmaze.enabled` and their like for one source (see
+[The sources](sources.md)): switch those off as well for a server that must ask
+nobody, and the catalogue stays as it was last written.
+
 ## Answers worth knowing
 
 | Answer | When |
@@ -574,6 +668,8 @@ first or not at all go to AniList.
 | `200` with `Age` | The service failed, and what was kept answered instead (see [When a service fails](#when-a-service-fails)). |
 | `400` | A TheTVDB sign-in that is none — no key, or a key named both `apikey` and `apiKey` — or, under `/tmdb-images/`, a size or a name that is not TMDB's; or, with `tvdb.relayMode = local-first`, a page of a held series' episodes narrowed to a number with no season (`episodeNumber` without `season`), refused as TheTVDB refuses it; or, with `anilist.relayMode = local-first`, a query about entries held here that asks for what AniList's schema does not have, refused as AniList refuses it. |
 | `401`, `own_key_required` | With `client`, a key issued here was presented. |
+| `403`, in the service's shape | With `local-only`, what belongs to an account: a TMDB session (`status_code` 3), an AniList mutation or a query about somebody (`errors`, `status` 403). See [Running offline](#running-offline). |
+| `404`, in the service's shape | The service's own; or, with `local-only`, anything held nowhere here — and under `/tmdb-images/`, a picture the media store does not keep. |
 | `401` | Under a key policy, no key this server takes was presented. |
 | `403` | A member's key while **Members too** is off (`relay_not_for_members`), or a write, or TheTVDB's operator account asked for with a key issued here. |
 | `403`, `status_code` 3 | A path of TMDB's v4 API other than a public list (`/4/list/{id}`): an account's lists, ratings or watchlist, TMDB's sign-in. In TMDB's own shape (`success`, `status_code`, `status_message`), the message naming this server, its version and `AMS_PUBLIC_URL`. Radarr's *TMDb User* import list asks for these and imports nothing: nothing is made up in an account's place, since an empty list would read as one emptied. |

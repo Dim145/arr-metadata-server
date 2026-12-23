@@ -61,6 +61,7 @@ const SUPPLEMENTS: &[&str] = &[
     names::MAL,
     names::FANKAI_WIKI,
     names::ANIMETHEMES,
+    names::PLEX,
 ];
 
 /// What one provider returned: its raw body, and the canonical form of it.
@@ -263,6 +264,13 @@ async fn gathered_series(
             }
         }
     }
+
+    // Plex's theme library last, once it is known whether anybody ranked
+    // before it gave the series a theme: it is asked only where its own
+    // could be the series'.
+    let from_plex =
+        on_the_heap(|| plex_theme_for(state, &gathered.answers, tmdb_id, tvdb_id)).await;
+    gathered.add(from_plex);
 
     let stored = on_the_heap(|| store(state, gathered)).await?;
     // The other orders TheTVDB numbers it in, and TMDB's groups, kept beside
@@ -558,6 +566,235 @@ async fn from_animethemes(state: &AppState, chosen: anime::Chosen, kind: MediaKi
             Asked::failed(names::ANIMETHEMES, &e)
         }
     }
+}
+
+// ─── Plex's theme library ────────────────────────────────────────────────────
+
+/// Whether Plex's theme library is asked at all: switched on, with a Plex
+/// account token to ask with, and a media store that keeps the themes. The
+/// address Plex gives is signed and expires — nothing a work can keep — so
+/// the sound is kept here, or the series goes without.
+pub fn plex_themes_on(state: &AppState) -> bool {
+    state.flag("plex.themes", false)
+        && state.plex_themes.is_configured()
+        && state.media.is_on()
+        && state.flag("media.store", true)
+        && state.flag("media.audio", true)
+}
+
+/// The theme Plex's library has for the series the others answered for,
+/// where it could be the series': not when a source ranked before Plex gave
+/// one this time, nor when somebody chose the theme by hand. A film is never
+/// asked about: Plex has no theme for one.
+async fn plex_theme_for(
+    state: &AppState,
+    answers: &[Answer],
+    tmdb_id: Option<i64>,
+    tvdb_id: Option<i64>,
+) -> Asked {
+    if !plex_themes_on(state)
+        || !describes_a_work(answers)
+        || theme_given_before_plex(state, answers)
+    {
+        return Asked::Nothing;
+    }
+
+    // The ids resolution worked out, then those the answers carry.
+    let mut ids = ExternalIds {
+        tmdb: tmdb_id,
+        tvdb: tvdb_id,
+        ..ExternalIds::default()
+    };
+    for answer in answers {
+        let theirs = &answer.item.external_ids;
+        ids.tmdb = ids.tmdb.or(theirs.tmdb);
+        ids.tvdb = ids.tvdb.or(theirs.tvdb);
+        if ids.imdb.is_none() {
+            ids.imdb.clone_from(&theirs.imdb);
+        }
+    }
+
+    let held = held_series(state, tmdb_id, tvdb_id).await;
+    if let Some(work) = &held
+        && theme_chosen_by_hand(state, work).await
+    {
+        return Asked::Nothing;
+    }
+    series_from_plex(state, &ids, held.as_deref(), false).await
+}
+
+/// Whether a source the merge reads before Plex's theme library answered
+/// with a theme: Fankai's, AnimeThemes', as the order of the sources has
+/// them. One it does not name comes last, where Plex is asked last of all.
+fn theme_given_before_plex(state: &AppState, answers: &[Answer]) -> bool {
+    let priority = state.provider_priority();
+    let rank = |provider: &str| {
+        priority
+            .iter()
+            .position(|p| p == provider)
+            .unwrap_or(usize::MAX)
+    };
+    let plex = rank(names::PLEX);
+    answers.iter().any(|a| {
+        rank(a.provider) <= plex
+            && a.item
+                .theme_music
+                .as_deref()
+                .is_some_and(|theme| !theme.trim().is_empty())
+    })
+}
+
+/// The series held under these ids, if one is.
+async fn held_series(
+    state: &AppState,
+    tmdb_id: Option<i64>,
+    tvdb_id: Option<i64>,
+) -> Option<String> {
+    let by = [
+        (ExternalSource::tvdb_for(MediaKind::Series), tvdb_id),
+        (ExternalSource::tmdb_for(MediaKind::Series), tmdb_id),
+    ];
+    for (source, id) in by {
+        let Some(id) = id else { continue };
+        if let Ok(Some(work)) =
+            repo::item::find_id_by_external(&state.db, source, &id.to_string()).await
+        {
+            return Some(work);
+        }
+    }
+    None
+}
+
+/// Whether somebody chose the work's theme by hand — one of their own, or
+/// none at all: it stands whatever a source says.
+async fn theme_chosen_by_hand(state: &AppState, work: &str) -> bool {
+    repo::override_field::list(&state.db, work)
+        .await
+        .is_ok_and(|locks| {
+            locks
+                .iter()
+                .any(|o| o.scope == "item" && o.field == "themeMusic")
+        })
+}
+
+/// What Plex's theme library has for a series: its theme, kept in the media
+/// store under the address the work keeps, or the word that it has none —
+/// an answer too, kept so that it is not asked again at every refresh.
+///
+/// What it said within [`crate::providers::plex::REMEMBERED_DAYS`] stands
+/// for what it says now, and nothing is asked: that it has no theme, or the
+/// theme whose sound is still kept here. `again` asks whatever it said: a
+/// sync that names it. One lookup at the most, and the sound fetched once.
+///
+/// Asked in line, before the work is stored: while a client waits on this
+/// fetch — Sonarr adding the series, Plex's agent matching it — its turn,
+/// the lookup and the sound are given a few seconds between them
+/// ([`crate::providers::plex::WAITED_FOR`]) and no more, as TVmaze is given
+/// less then. Gone without, it has failed: nothing is remembered of it, and
+/// the next refresh, which nobody waits on, asks again.
+async fn series_from_plex(
+    state: &AppState,
+    ids: &ExternalIds,
+    held: Option<&str>,
+    again: bool,
+) -> Asked {
+    use crate::providers::plex::Remembered;
+
+    let themed = |theme: &str| {
+        let mut item = MediaItem::empty(MediaKind::Series);
+        item.theme_music = Some(theme.to_string());
+        item
+    };
+
+    if !again
+        && let Some(work) = held
+        && let Ok(kept) = repo::snapshot::texts(&state.db, work, &[names::PLEX]).await
+        && let Some(remembered) = kept
+            .first()
+            .and_then(|(_, text)| Remembered::read(text, state.plex_themes.themes_at()))
+        && remembered.is_fresh()
+    {
+        match remembered.theme.clone() {
+            None => return Asked::Nothing,
+            Some(theme) if state.media.lookup(&theme).is_some() => {
+                let item = themed(&theme);
+                return Asked::answered(Answer::new(names::PLEX, remembered.into_payload(), item));
+            }
+            // Its sound is no longer kept — the store was emptied: asked
+            // again, for an address to fetch it from.
+            Some(_) => {}
+        }
+    }
+
+    // From here on, and for the sound too.
+    let wait = state.plex_themes.wait();
+    let found = match state.plex_themes.series(ids, &wait).await {
+        Ok(Some(found)) => found,
+        Ok(None) => return Asked::Nothing,
+        Err(e) => {
+            tracing::warn!(
+                tmdb_id = ids.tmdb,
+                tvdb_id = ids.tvdb,
+                error = format_args!("{e:#}"),
+                "Plex's theme library lookup failed"
+            );
+            return Asked::failed(names::PLEX, &e);
+        }
+    };
+
+    let item = match &found.theme {
+        Some(theme) => {
+            // A refresh that is only previewed writes nothing, a file least
+            // of all.
+            if !super::is_previewing()
+                && let Err(e) = keep_plex_theme(state, theme, held, &wait).await
+            {
+                tracing::warn!(
+                    tmdb_id = ids.tmdb,
+                    tvdb_id = ids.tvdb,
+                    error = format_args!("{e:#}"),
+                    "Plex's theme could not be kept"
+                );
+                return Asked::failed(names::PLEX, &e);
+            }
+            themed(&theme.lasting)
+        }
+        None => MediaItem::empty(MediaKind::Series),
+    };
+    Asked::answered(Answer::new(names::PLEX, found.payload, item))
+}
+
+/// Fetch a theme of Plex's and keep it in the media store, filed under the
+/// address the work keeps — the theme's, without its signature — as the
+/// media worker files what it fetches: the work is then served the copy, as
+/// it is any theme kept. One the store already holds is not fetched again.
+///
+/// Here and not in the worker's line: the address that answers is signed and
+/// expires, and is never written anywhere. The sound is fetched for as long
+/// as `wait` has left; filing it is this server's own work, and is not cut.
+async fn keep_plex_theme(
+    state: &AppState,
+    theme: &crate::providers::plex::Theme,
+    wanted_by: Option<&str>,
+    wait: &crate::providers::plex::Wait,
+) -> Result<()> {
+    use anyhow::Context as _;
+
+    use crate::{
+        db::repo::asset::Kind,
+        media::{file, worker},
+    };
+
+    let origin = theme.lasting.as_str();
+    if state.media.lookup(origin).is_some() {
+        return Ok(());
+    }
+    state.media.store().context("no media store")?;
+
+    let sound = state.plex_themes.sound(theme, wait).await?;
+    let inspected = file::inspect(&sound, Kind::Audio)
+        .context("Plex's theme is not a sound this server keeps")?;
+    worker::file_from_source(state, origin, wanted_by, sound, &inspected).await
 }
 
 async fn from_anilist(state: &AppState, id: Option<i64>, kind: MediaKind) -> Asked {
@@ -1708,6 +1945,10 @@ pub fn switched_on(state: &AppState, provider: &str) -> bool {
             state.flag("fankai.enabled", false) && state.flag("fankai.wiki", false)
         }
         names::ANIMETHEMES => state.flag("animethemes.enabled", false),
+        // Switched on with no token, or with no media store to keep the
+        // themes in, it is asked nothing: off, wherever the sources say how
+        // they stand.
+        names::PLEX => plex_themes_on(state),
         _ => false,
     }
 }
@@ -1750,6 +1991,10 @@ pub fn askable(
                 one(
                     names::ANIMETHEMES,
                     tvdb || !ids.mal.is_empty() || !ids.anilist.is_empty(),
+                ),
+                one(
+                    names::PLEX,
+                    tvdb || ids.tmdb.is_some() || ids.imdb.is_some(),
                 ),
             ]
         }
@@ -2099,6 +2344,13 @@ async fn ask_again(state: &AppState, stored: &MediaItem, asking: &[&'static str]
         }
     }
 
+    // Plex's theme library, asked by name: what it said last time does not
+    // stand in for it.
+    if stored.kind == MediaKind::Series && wants(names::PLEX) && plex_themes_on(state) {
+        let plex = series_from_plex(state, ids, Some(&stored.id), true).await;
+        answers.extend(plex.answer());
+    }
+
     answers
 }
 
@@ -2375,7 +2627,7 @@ async fn radarr_answer(state: &AppState, tmdb_id: Option<i64>, imdb_id: Option<&
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, sync::Arc};
+    use std::{collections::HashMap, sync::Arc, time::Duration};
 
     use axum::{http::StatusCode, response::IntoResponse};
     use serde_json::json;
@@ -2420,6 +2672,11 @@ mod tests {
     /// The server, on a database of its own, TMDB and TheTVDB keyed, every
     /// provider at `at`, the anime sites, TVmaze and Fanart.tv off.
     async fn server(at: &str) -> AppState {
+        server_with(at, |_| {}).await
+    }
+
+    /// The same, with what `configure` changes of its configuration.
+    async fn server_with(at: &str, configure: impl FnOnce(&mut config::Config)) -> AppState {
         let mut config = config::Config::from_env().expect("a configuration");
         config.mode = config::Mode::Single;
         config.database = crate::db::testing::database().await;
@@ -2451,6 +2708,14 @@ mod tests {
             upstream.clone_from(&at.to_string());
         }
         config.animethemes.upstream = format!("{at}/animethemes");
+        // Plex's theme library off, with no token, and nowhere near Plex.
+        config.plex_themes = config::PlexThemes {
+            upstream: format!("{at}/plex-metadata"),
+            audio: format!("{at}/plex-themes"),
+            token: None,
+            enabled: false,
+        };
+        configure(&mut config);
         AppState::bootstrap(config).await.expect("a server")
     }
 
@@ -4356,5 +4621,956 @@ mod tests {
         let (dropped, by_tmdb, change) = weigh(&counted, gone, later, 3);
         assert_eq!(change, Some(NumberingChange::Dropped));
         assert!(by_tmdb && dropped.since.is_none() && dropped.silent == 0);
+    }
+
+    // ── Plex's theme library ────────────────────────────────────────────────
+
+    /// The token the stand-in for Plex is asked with: nobody's.
+    const PLEX_TOKEN: &str = "stand-in-plex-token-41c7";
+
+    /// What a stand-in was asked, in the order it was: each request with the
+    /// token it came with, if any.
+    type Heard = Arc<parking_lot::Mutex<Vec<(String, Option<String>)>>>;
+
+    /// Plex's metadata service and its theme library, stood in for at one
+    /// address: what it has, and what it was asked.
+    #[derive(Clone, Default)]
+    struct Plex {
+        /// The theme it has for a show, by the id it is asked by: `None` for
+        /// a show with none. A show it does not list is one it does not know.
+        shows: Arc<parking_lot::Mutex<HashMap<String, Option<String>>>>,
+        /// What a lookup is answered with instead, while it fails.
+        failing: Arc<parking_lot::Mutex<Option<(u16, Value)>>>,
+        /// What it does before it answers a lookup, and before it gives a
+        /// sound, when it does not simply answer.
+        lookup_flaw: Arc<parking_lot::Mutex<Option<Flaw>>>,
+        sound_flaw: Arc<parking_lot::Mutex<Option<Flaw>>>,
+        /// The ids looked up, each with the token it was asked with.
+        lookups: Heard,
+        /// The sounds asked for — path and query — each with the token it
+        /// was asked with.
+        fetched: Heard,
+    }
+
+    /// A way the stand-in has of not answering as Plex does.
+    #[derive(Clone)]
+    enum Flaw {
+        /// It keeps whoever asks waiting this long, and then answers.
+        Stalls(Duration),
+        /// It sends whoever asks to this address instead.
+        SendsTo(String),
+    }
+
+    impl Flaw {
+        /// What the flaw answers in place of the stand-in, if it does.
+        async fn instead(flaw: Option<Self>) -> Option<axum::response::Response> {
+            match flaw? {
+                Self::Stalls(long) => {
+                    tokio::time::sleep(long).await;
+                    None
+                }
+                Self::SendsTo(elsewhere) => Some(
+                    (
+                        StatusCode::FOUND,
+                        [(axum::http::header::LOCATION, elsewhere)],
+                    )
+                        .into_response(),
+                ),
+            }
+        }
+    }
+
+    impl Plex {
+        fn has(&self, guid: &str, theme: Option<&str>) {
+            self.shows
+                .lock()
+                .insert(guid.to_string(), theme.map(String::from));
+        }
+
+        fn looked_up(&self) -> usize {
+            self.lookups.lock().len()
+        }
+
+        fn sounds_fetched(&self) -> usize {
+            self.fetched.lock().len()
+        }
+    }
+
+    async fn plex_stand_in() -> (String, Plex) {
+        use axum::{
+            extract::State,
+            http::{HeaderMap, Uri},
+        };
+
+        async fn heard(
+            State(plex): State<Plex>,
+            uri: Uri,
+            headers: HeaderMap,
+        ) -> axum::response::Response {
+            let token = headers
+                .get("x-plex-token")
+                .and_then(|v| v.to_str().ok())
+                .map(String::from);
+            if uri.path() != "/library/metadata/matches" {
+                plex.fetched.lock().push((uri.to_string(), token));
+                let flaw = plex.sound_flaw.lock().clone();
+                if let Some(instead) = Flaw::instead(flaw).await {
+                    return instead;
+                }
+                // Signed, it is the sound; unsigned, it is nobody's.
+                return match uri.query().is_some_and(|q| q.contains("verify=")) {
+                    true => (
+                        [(axum::http::header::CONTENT_TYPE, "audio/mpeg")],
+                        b"ID3\x03\0\0\0\0\0\x0athe half minute of a theme".to_vec(),
+                    )
+                        .into_response(),
+                    false => StatusCode::FORBIDDEN.into_response(),
+                };
+            }
+
+            let guid = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes())
+                .find(|(name, _)| name == "guid")
+                .map(|(_, value)| value.into_owned())
+                .unwrap_or_default();
+            plex.lookups.lock().push((guid.clone(), token));
+            let flaw = plex.lookup_flaw.lock().clone();
+            if let Some(instead) = Flaw::instead(flaw).await {
+                return instead;
+            }
+            if let Some((status, body)) = plex.failing.lock().clone() {
+                return (
+                    StatusCode::from_u16(status).expect("a status"),
+                    axum::Json(body),
+                )
+                    .into_response();
+            }
+            let shows: Vec<Value> = match plex.shows.lock().get(&guid) {
+                Some(theme) => {
+                    let mut show = json!({ "type": "show", "title": "A Series",
+                                           "Guid": [{ "id": guid }] });
+                    if let Some(theme) = theme {
+                        show["theme"] = json!(theme);
+                    }
+                    vec![show]
+                }
+                None => Vec::new(),
+            };
+            axum::Json(json!({ "MediaContainer": { "size": shows.len(), "Metadata": shows } }))
+                .into_response()
+        }
+
+        let plex = Plex::default();
+        let app = axum::Router::new().fallback(heard).with_state(plex.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port");
+        let at = format!("http://{}", listener.local_addr().expect("its address"));
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (at, plex)
+    }
+
+    /// The server with Plex's theme library switched on and at `plex_at`,
+    /// asked with `token`, and — `keeping` — a media store of its own that
+    /// keeps the themes. TMDB alone describes a series.
+    async fn server_with_plex(
+        at: &str,
+        plex_at: &str,
+        token: Option<&str>,
+        keeping: bool,
+    ) -> AppState {
+        server_with(at, |config| {
+            config.tvdb.enabled = false;
+            config.skyhook.enrich = false;
+            if keeping {
+                config.media.storage = config::MediaStorage::Filesystem;
+                config.media.dir = crate::testing::scratch_path("plex-themes");
+                config.media.s3 = None;
+            }
+            config.plex_themes = config::PlexThemes {
+                upstream: plex_at.to_string(),
+                audio: plex_at.to_string(),
+                token: token.map(String::from),
+                enabled: true,
+            };
+        })
+        .await
+    }
+
+    fn a_series(routes: &Routes, tmdb: i64, tvdb: i64, name: &str) {
+        routes.lock().insert(
+            format!("/3/tv/{tmdb}"),
+            (
+                200,
+                json!({ "id": tmdb, "name": name, "status": "Ended",
+                        "external_ids": { "tvdb_id": tvdb }, "seasons": [] }),
+            ),
+        );
+    }
+
+    async fn with_plex_refreshed(state: &AppState, tmdb: i64, tvdb: i64) -> MediaItem {
+        series(state, Some(tmdb), Some(tvdb))
+            .await
+            .expect("stored")
+            .expect("a work")
+    }
+
+    /// The theme of a work as it is kept: the address its source gave, not
+    /// the one of the copy.
+    fn theme_of(state: &AppState, item: &MediaItem) -> Option<String> {
+        item.theme_music
+            .as_deref()
+            .map(|theme| state.media.unlocalize(theme))
+    }
+
+    /// What Plex said of a work, made to have been said `days` ago.
+    async fn aged(state: &AppState, work: &str, days: i64) {
+        let kept = repo::snapshot::texts(&state.db, work, &[names::PLEX])
+            .await
+            .expect("read");
+        let mut payload: Value = serde_json::from_str(&kept[0].1).expect("json");
+        payload["asked"]["at"] = json!(crate::db::to_rfc3339(Utc::now() - TimeDelta::days(days)));
+        repo::snapshot::put(&state.db, work, names::PLEX, &payload.to_string(), None)
+            .await
+            .expect("written");
+    }
+
+    /// A series Plex has a theme for is given it, and the sound is kept:
+    /// asked once, by TMDB's id, with the token; fetched once, without it;
+    /// filed in the media store under the address the work keeps, which
+    /// carries no signature. Refreshed again, nothing is asked. While Plex
+    /// does not answer, the theme stands.
+    #[tokio::test]
+    async fn a_series_is_given_the_theme_plex_has_and_its_sound_is_kept() {
+        let (at, routes) = providers().await;
+        let (plex_at, plex) = plex_stand_in().await;
+        let state = server_with_plex(&at, &plex_at, Some(PLEX_TOKEN), true).await;
+        assert!(switched_on(&state, names::PLEX));
+        a_series(&routes, 771_001, 772_001, "Plex Themes, Kept");
+        let lasting = format!("{plex_at}/5d9c086c46115600200aa2fe.mp3");
+        plex.has(
+            "tmdb://771001",
+            Some(&format!("{lasting}?verify=1798675200-signed-for-the-day")),
+        );
+
+        let stored = with_plex_refreshed(&state, 771_001, 772_001).await;
+        assert_eq!(theme_of(&state, &stored), Some(lasting.clone()));
+
+        // The sound is in the store, under the address the work keeps.
+        let entry = state.media.lookup(&lasting).expect("kept");
+        assert!(entry.key.ends_with(".mp3"), "{}", entry.key);
+        let store = state.media.store().expect("a store");
+        assert!(store.exists(&entry.key).await.expect("asked"));
+        let row = repo::asset::by_origin(&state.db, &lasting)
+            .await
+            .expect("read")
+            .expect("a row");
+        assert_eq!(row.status, repo::asset::Status::Stored);
+        assert_eq!(row.kind, repo::asset::Kind::Audio);
+        assert_eq!(row.content_type.as_deref(), Some("audio/mpeg"));
+        // And served from there, as any theme kept is.
+        let mut served = stored.clone();
+        served.theme_music = Some(lasting.clone());
+        state.media.localize(&mut served);
+        assert_eq!(
+            served
+                .theme_music
+                .as_deref()
+                .and_then(crate::media::Media::key_in),
+            Some(&*entry.key)
+        );
+
+        assert_eq!(
+            *plex.lookups.lock(),
+            [("tmdb://771001".to_string(), Some(PLEX_TOKEN.to_string()))]
+        );
+        let fetched = plex.fetched.lock().clone();
+        assert_eq!(fetched.len(), 1, "{fetched:?}");
+        assert!(
+            fetched[0]
+                .0
+                .ends_with("?verify=1798675200-signed-for-the-day")
+        );
+        assert_eq!(fetched[0].1, None, "the theme library was sent the token");
+
+        // Plex gave it, the provenance says; what is kept of its answer
+        // holds neither the signature nor the token.
+        let provenance = repo::item::provenance(&state.db, &stored.id)
+            .await
+            .expect("read")
+            .expect("a provenance");
+        assert_eq!(provenance.fields["themeMusic"].from, names::PLEX);
+        let kept = repo::snapshot::texts(&state.db, &stored.id, &[names::PLEX])
+            .await
+            .expect("read");
+        assert_eq!(kept.len(), 1);
+        assert!(!kept[0].1.contains("verify"), "{}", kept[0].1);
+        assert!(!kept[0].1.contains(PLEX_TOKEN), "{}", kept[0].1);
+
+        // Refreshed again: remembered, and neither asked nor fetched.
+        let again = with_plex_refreshed(&state, 771_001, 772_001).await;
+        assert_eq!(theme_of(&state, &again), Some(lasting.clone()));
+        assert_eq!((plex.looked_up(), plex.sounds_fetched()), (1, 1));
+
+        // Long enough ago, Plex is asked again — and does not answer: the
+        // theme stands, and the refresh is none the worse for it.
+        aged(
+            &state,
+            &stored.id,
+            crate::providers::plex::REMEMBERED_DAYS + 1,
+        )
+        .await;
+        *plex.failing.lock() = Some((503, json!({ "error": "down" })));
+        let silent = with_plex_refreshed(&state, 771_001, 772_001).await;
+        assert_eq!(theme_of(&state, &silent), Some(lasting.clone()));
+        assert_eq!(silent.refresh_error, None);
+        assert_eq!((plex.looked_up(), plex.sounds_fetched()), (2, 1));
+
+        // It answers again: one lookup, and the sound, kept already, is not
+        // fetched a second time.
+        *plex.failing.lock() = None;
+        let back = with_plex_refreshed(&state, 771_001, 772_001).await;
+        assert_eq!(theme_of(&state, &back), Some(lasting.clone()));
+        assert_eq!((plex.looked_up(), plex.sounds_fetched()), (3, 1));
+
+        // Switched off, the series loses it at its next refresh.
+        state
+            .settings
+            .set(
+                crate::settings::registry::Scope::Server,
+                "",
+                "plex.themes",
+                "false",
+                None,
+            )
+            .await
+            .expect("turned off");
+        assert!(!switched_on(&state, names::PLEX));
+        let off = with_plex_refreshed(&state, 771_001, 772_001).await;
+        assert_eq!(off.theme_music, None);
+        assert_eq!(plex.looked_up(), 3);
+    }
+
+    /// A series Plex has no theme for, and one Plex does not know, are
+    /// remembered as such: not asked about again at the next refresh, asked
+    /// again once that was long ago, and at once by a sync that names Plex.
+    #[tokio::test]
+    async fn a_series_plex_has_no_theme_for_is_not_asked_about_again() {
+        let (at, routes) = providers().await;
+        let (plex_at, plex) = plex_stand_in().await;
+        let state = server_with_plex(&at, &plex_at, Some(PLEX_TOKEN), true).await;
+        a_series(&routes, 771_011, 772_011, "Plex Themes, None There");
+        a_series(&routes, 771_012, 772_012, "Plex Themes, Unknown There");
+        plex.has("tmdb://771011", None);
+
+        for (tmdb, tvdb) in [(771_011, 772_011), (771_012, 772_012)] {
+            let stored = with_plex_refreshed(&state, tmdb, tvdb).await;
+            assert_eq!(stored.theme_music, None);
+            let asked = plex.looked_up();
+            // The answer is kept, for the next refresh to read.
+            let kept = repo::snapshot::texts(&state.db, &stored.id, &[names::PLEX])
+                .await
+                .expect("read");
+            assert_eq!(kept.len(), 1, "what Plex said of {tmdb} is not kept");
+
+            let again = with_plex_refreshed(&state, tmdb, tvdb).await;
+            assert_eq!(again.theme_music, None);
+            assert_eq!(plex.looked_up(), asked, "{tmdb} was asked about again");
+        }
+        assert_eq!(plex.looked_up(), 2);
+        assert_eq!(plex.sounds_fetched(), 0);
+
+        // Thirty days on, once more — and remembered anew.
+        let stored = with_plex_refreshed(&state, 771_011, 772_011).await;
+        aged(
+            &state,
+            &stored.id,
+            crate::providers::plex::REMEMBERED_DAYS + 1,
+        )
+        .await;
+        with_plex_refreshed(&state, 771_011, 772_011).await;
+        assert_eq!(plex.looked_up(), 3);
+        with_plex_refreshed(&state, 771_011, 772_011).await;
+        assert_eq!(plex.looked_up(), 3);
+
+        // Asked by name, whatever it said: it has a theme by now.
+        let lasting = format!("{plex_at}/0123456789abcdef01234567.mp3");
+        plex.has("tmdb://771011", Some(&format!("{lasting}?verify=1-signed")));
+        let answers = ask_again(&state, &stored, &[names::PLEX]).await;
+        assert_eq!(plex.looked_up(), 4);
+        assert_eq!(answers.len(), 1);
+        assert_eq!(answers[0].provider, names::PLEX);
+        assert_eq!(answers[0].item.theme_music, Some(lasting));
+        // Not asked along with another source that is.
+        let answers = ask_again(&state, &stored, &[names::TMDB]).await;
+        assert_eq!(plex.looked_up(), 4);
+        assert!(answers.iter().all(|a| a.provider != names::PLEX));
+    }
+
+    /// A film is never asked about: Plex keeps themes for series alone.
+    #[tokio::test]
+    async fn a_film_is_never_asked_of_plex() {
+        let (at, routes) = providers().await;
+        let (plex_at, plex) = plex_stand_in().await;
+        let state = server_with_plex(&at, &plex_at, Some(PLEX_TOKEN), true).await;
+        routes.lock().insert(
+            "/3/movie/771021".into(),
+            (
+                200,
+                json!({ "id": 771_021, "title": "Plex Themes, A Film", "release_date": "1999-03-31",
+                        "imdb_id": "tt7710210" }),
+            ),
+        );
+        // Had Plex been asked, it would have answered.
+        for guid in ["tmdb://771021", "imdb://tt7710210"] {
+            plex.has(guid, Some(&format!("{plex_at}/film.mp3?verify=1-signed")));
+        }
+
+        let film = movie(&state, Some(771_021), Some("tt7710210"))
+            .await
+            .expect("stored")
+            .expect("a work");
+        assert_eq!(film.kind, MediaKind::Movie);
+        assert_eq!(film.theme_music, None);
+        assert_eq!((plex.looked_up(), plex.sounds_fetched()), (0, 0));
+
+        // Nor is it one of the sources a film can be synced from.
+        assert!(
+            askable(&state, &film, None)
+                .iter()
+                .all(|source| source.provider != names::PLEX)
+        );
+        assert!(ask_again(&state, &film, &[names::PLEX]).await.is_empty());
+        assert_eq!(plex.looked_up(), 0);
+    }
+
+    /// By hand, then Fankai, then AnimeThemes, then Plex: an anime keeps its
+    /// opening while AnimeThemes gives one, and Plex is not asked; with
+    /// AnimeThemes off it is given Plex's; a theme chosen by hand stands,
+    /// and Plex is not asked either.
+    #[tokio::test]
+    async fn plex_gives_a_theme_only_where_nobody_before_it_does() {
+        let (at, routes) = providers().await;
+        let (plex_at, plex) = plex_stand_in().await;
+        let state = server_with_plex(&at, &plex_at, Some(PLEX_TOKEN), true).await;
+        a_series(&routes, 771_031, 772_031, "Plex Themes, An Anime");
+        a_series(&routes, 771_032, 772_032, "Plex Themes, By Hand");
+        let of_plex = format!("{plex_at}/aaaaaaaaaaaaaaaaaaaaaaaa.mp3");
+        for guid in ["tmdb://771031", "tmdb://771032"] {
+            plex.has(guid, Some(&format!("{of_plex}?verify=1-signed")));
+        }
+        routes.lock().insert(
+            "/animethemes".into(),
+            (
+                200,
+                json!({ "data": { "filterAnimeByExternalSite": [{ "slug": "an_anime", "themes": [
+                    { "type": "OP", "sequence": null, "entries": [{ "version": 1, "nsfw": false, "spoiler": false,
+                        "videos": { "nodes": [{ "overlap": "NONE",
+                            "audio": { "link": "https://a.animethemes.moe/AnAnime-OP1.ogg" } }] } }] }
+                ] }] } }),
+            ),
+        );
+        repo::anime::replace_all(
+            &state.db,
+            &[repo::anime::Entry {
+                mal_id: Some(771),
+                anilist_id: Some(771),
+                tvdb_id: Some(772_031),
+                tvdb_season: Some(1),
+                kind: Some("TV".into()),
+                ..Default::default()
+            }],
+        )
+        .await
+        .expect("the list");
+        let switch = |key: &'static str, value: &'static str| {
+            let state = state.clone();
+            async move {
+                state
+                    .settings
+                    .set(
+                        crate::settings::registry::Scope::Server,
+                        "",
+                        key,
+                        value,
+                        None,
+                    )
+                    .await
+                    .expect("set");
+            }
+        };
+
+        // AnimeThemes on: its opening, and Plex is not asked.
+        switch("animethemes.enabled", "true").await;
+        let anime = with_plex_refreshed(&state, 771_031, 772_031).await;
+        assert_eq!(
+            theme_of(&state, &anime).as_deref(),
+            Some("https://a.animethemes.moe/AnAnime-OP1.ogg")
+        );
+        assert_eq!(plex.looked_up(), 0);
+
+        // AnimeThemes off: Plex's MP3.
+        switch("animethemes.enabled", "false").await;
+        let anime = with_plex_refreshed(&state, 771_031, 772_031).await;
+        assert_eq!(theme_of(&state, &anime), Some(of_plex.clone()));
+        assert_eq!(plex.looked_up(), 1);
+
+        // Back on: the opening again, whatever Plex gave.
+        switch("animethemes.enabled", "true").await;
+        let anime = with_plex_refreshed(&state, 771_031, 772_031).await;
+        assert_eq!(
+            theme_of(&state, &anime).as_deref(),
+            Some("https://a.animethemes.moe/AnAnime-OP1.ogg")
+        );
+        assert_eq!(plex.looked_up(), 1);
+
+        // Fankai's, or anybody's the order of the sources has before Plex,
+        // as AnimeThemes' is; one it has after Plex does not keep Plex from
+        // being asked.
+        let with_theme = |provider: &'static str| {
+            let mut item = MediaItem::empty(MediaKind::Series);
+            item.theme_music = Some("https://metadata.fankai.fr/series/12/theme".into());
+            vec![Answer::new(provider, Value::Null, item)]
+        };
+        assert!(theme_given_before_plex(&state, &with_theme(names::FANKAI)));
+        assert!(theme_given_before_plex(
+            &state,
+            &with_theme(names::ANIMETHEMES)
+        ));
+        assert!(!theme_given_before_plex(
+            &state,
+            &[Answer::new(
+                names::TMDB,
+                Value::Null,
+                MediaItem::empty(MediaKind::Series)
+            )]
+        ));
+        switch("sources.priority", "tmdb,plex,animethemes").await;
+        assert!(!theme_given_before_plex(
+            &state,
+            &with_theme(names::ANIMETHEMES)
+        ));
+        assert!(theme_given_before_plex(&state, &with_theme(names::TMDB)));
+        switch("sources.priority", "tmdb,tvdb").await;
+        // A Fan-Kai has its own source and nothing else.
+        let mut fankai = MediaItem::empty(MediaKind::Series);
+        fankai.external_ids.fankai = Some(12);
+        fankai.external_ids.tmdb = Some(771_039);
+        assert!(
+            askable(&state, &fankai, None)
+                .iter()
+                .all(|source| source.provider != names::PLEX)
+        );
+
+        // A theme chosen by hand — here, that there be none: it stands, and
+        // Plex is not asked.
+        switch("plex.themes", "false").await;
+        let by_hand = with_plex_refreshed(&state, 771_032, 772_032).await;
+        assert_eq!(by_hand.theme_music, None);
+        repo::override_field::set(
+            &state.db,
+            &by_hand.id,
+            crate::domain::fields::Scope::Item,
+            "themeMusic",
+            Some(&json!("https://example.org/chosen.mp3")),
+            Some("somebody"),
+        )
+        .await
+        .expect("locked");
+        switch("plex.themes", "true").await;
+        let asked = plex.looked_up();
+        let by_hand = with_plex_refreshed(&state, 771_032, 772_032).await;
+        assert_eq!(plex.looked_up(), asked);
+        assert_ne!(theme_of(&state, &by_hand), Some(of_plex.clone()));
+        assert!(
+            state.media.lookup(&of_plex).is_some(),
+            "the anime's is kept"
+        );
+    }
+
+    /// Switched on without a token, or with no media store to keep the
+    /// themes in, Plex is asked nothing, and is off wherever the sources
+    /// say how they stand.
+    #[tokio::test]
+    async fn switched_on_without_a_token_plex_is_asked_nothing() {
+        let (at, routes) = providers().await;
+        let (plex_at, plex) = plex_stand_in().await;
+        let cases = [
+            (771_041, "Plex Themes, No Token", None, true),
+            (771_042, "Plex Themes, No Store", Some(PLEX_TOKEN), false),
+            (771_043, "Plex Themes, A Blank Token", Some("  "), true),
+        ];
+        for (tmdb, title, token, keeping) in cases {
+            a_series(&routes, tmdb, tmdb + 1000, title);
+            plex.has(
+                &format!("tmdb://{tmdb}"),
+                Some(&format!(
+                    "{plex_at}/bbbbbbbbbbbbbbbbbbbbbbbb.mp3?verify=1-signed"
+                )),
+            );
+            let state = server_with_plex(&at, &plex_at, token, keeping).await;
+            assert!(state.flag("plex.themes", false), "switched on");
+            assert!(!plex_themes_on(&state));
+            assert!(!switched_on(&state, names::PLEX));
+
+            let stored = with_plex_refreshed(&state, tmdb, tmdb + 1000).await;
+            assert_eq!(stored.theme_music, None);
+            assert_eq!((plex.looked_up(), plex.sounds_fetched()), (0, 0));
+
+            // The work's own sources say so, and a sync asks nothing.
+            let sources = askable(&state, &stored, None);
+            let source = sources
+                .iter()
+                .find(|source| source.provider == names::PLEX)
+                .expect("listed");
+            assert_eq!(source.unavailable, Some(Unavailable::Off));
+            assert!(ask_again(&state, &stored, &[names::PLEX]).await.is_empty());
+            assert_eq!(plex.looked_up(), 0);
+        }
+    }
+
+    /// A theme Plex names anywhere but in its theme library is not fetched:
+    /// the series is given none, nothing is kept, and the token is in
+    /// nothing said of it — nor of a failure that says it back.
+    #[tokio::test]
+    async fn a_theme_plex_names_on_another_host_is_refused() {
+        let (at, routes) = providers().await;
+        let (plex_at, plex) = plex_stand_in().await;
+        let (elsewhere_at, elsewhere) = plex_stand_in().await;
+        let state = server_with_plex(&at, &plex_at, Some(PLEX_TOKEN), true).await;
+        a_series(&routes, 771_051, 772_051, "Plex Themes, Elsewhere");
+        plex.has(
+            "tmdb://771051",
+            Some(&format!(
+                "{elsewhere_at}/cccccccccccccccccccccccc.mp3?verify=1-signed"
+            )),
+        );
+
+        let stored = with_plex_refreshed(&state, 771_051, 772_051).await;
+        assert_eq!(stored.theme_music, None);
+        assert_eq!(stored.refresh_error, None);
+        assert_eq!(plex.looked_up(), 1);
+        assert_eq!(plex.sounds_fetched(), 0);
+        assert_eq!(elsewhere.sounds_fetched() + elsewhere.looked_up(), 0);
+        assert!(
+            repo::asset::by_origin(
+                &state.db,
+                &format!("{elsewhere_at}/cccccccccccccccccccccccc.mp3")
+            )
+            .await
+            .expect("read")
+            .is_none()
+        );
+        // A failure is not an answer: nothing is remembered of it.
+        let kept = repo::snapshot::texts(&state.db, &stored.id, &[names::PLEX])
+            .await
+            .expect("read");
+        assert!(kept.is_empty(), "{kept:?}");
+
+        let ids = ExternalIds {
+            tmdb: Some(771_051),
+            ..ExternalIds::default()
+        };
+        let Asked::Failed(refused) = series_from_plex(&state, &ids, None, false).await else {
+            panic!("a theme on another host was taken");
+        };
+        assert_eq!(refused.provider, names::PLEX);
+        assert!(refused.error.contains("theme library"), "{}", refused.error);
+        assert!(!refused.error.contains(PLEX_TOKEN), "{}", refused.error);
+        assert!(!refused.error.contains("verify"), "{}", refused.error);
+        assert_eq!(elsewhere.sounds_fetched(), 0);
+
+        // Plex failing, and saying the token back: struck out of what the
+        // lookup comes to, and in no line it logs.
+        *plex.failing.lock() = Some((
+            500,
+            json!({ "error": format!("bad session for token {PLEX_TOKEN}") }),
+        ));
+        let lines = Lines::kept();
+        let Asked::Failed(failed) = series_from_plex(&state, &ids, None, false).await else {
+            panic!("a failure was taken for an answer");
+        };
+        assert!(failed.error.contains("500"), "{}", failed.error);
+        assert!(failed.error.contains("***"), "{}", failed.error);
+        assert!(!failed.error.contains(PLEX_TOKEN), "{}", failed.error);
+        let said = lines.all();
+        assert!(
+            said.iter().any(|line| line.starts_with("WARN")
+                && line.contains("Plex's theme library lookup failed")
+                && line.contains("bad session for token ***")),
+            "the failure was logged, with what Plex said: {said:?}"
+        );
+        assert!(
+            said.iter().all(|line| !line.contains(PLEX_TOKEN)),
+            "the token is in a line of the log: {said:?}"
+        );
+        // Wherever else it might turn up, the log masks it: it is one of
+        // the secrets the configuration names for that.
+        assert!(state.config.secrets().contains(&PLEX_TOKEN.to_string()));
+    }
+
+    /// Every line this thread logs while it lives, each with its fields, as
+    /// they are before the log's own masking: what a test reads to say what
+    /// was logged, and that a secret is in none of it.
+    struct Lines {
+        said: Arc<parking_lot::Mutex<Vec<String>>>,
+        _kept: tracing::subscriber::DefaultGuard,
+    }
+
+    struct KeepLines(Arc<parking_lot::Mutex<Vec<String>>>);
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for KeepLines {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            struct Text(String);
+            impl tracing::field::Visit for Text {
+                fn record_debug(
+                    &mut self,
+                    field: &tracing::field::Field,
+                    value: &dyn std::fmt::Debug,
+                ) {
+                    use std::fmt::Write as _;
+                    let _ = write!(self.0, " {}={value:?}", field.name());
+                }
+            }
+            let at = event.metadata();
+            let mut text = Text(format!("{} {}", at.level(), at.target()));
+            event.record(&mut text);
+            self.0.lock().push(text.0);
+        }
+    }
+
+    impl Lines {
+        fn kept() -> Self {
+            use tracing_subscriber::layer::SubscriberExt as _;
+
+            let said = Arc::new(parking_lot::Mutex::new(Vec::new()));
+            let subscriber = tracing_subscriber::registry().with(KeepLines(Arc::clone(&said)));
+            Self {
+                said,
+                _kept: tracing::subscriber::set_default(subscriber),
+            }
+        }
+
+        fn all(&self) -> Vec<String> {
+            self.said.lock().clone()
+        }
+    }
+
+    /// Plex answering a lookup by sending this server to another origin is
+    /// not followed there: the token goes where it was sent and nowhere
+    /// else. Nor is its theme library, sending it elsewhere for a sound.
+    #[tokio::test]
+    async fn plex_sending_this_server_to_another_origin_is_not_followed() {
+        let (at, routes) = providers().await;
+        let (plex_at, plex) = plex_stand_in().await;
+        let (elsewhere_at, elsewhere) = plex_stand_in().await;
+        let state = server_with_plex(&at, &plex_at, Some(PLEX_TOKEN), true).await;
+        a_series(&routes, 771_071, 772_071, "Plex Themes, Sent Elsewhere");
+        let lasting = format!("{plex_at}/eeeeeeeeeeeeeeeeeeeeeeee.mp3");
+        let signed = format!("{lasting}?verify=1-signed");
+        // Followed, either would have been answered: the lookup with a
+        // theme of the library, the sound with its bytes.
+        elsewhere.has("tmdb://771071", Some(&signed));
+        let ids = ExternalIds {
+            tmdb: Some(771_071),
+            ..ExternalIds::default()
+        };
+
+        // The metadata service, to another origin.
+        *plex.lookup_flaw.lock() = Some(Flaw::SendsTo(format!(
+            "{elsewhere_at}/library/metadata/matches?type=2&guid=tmdb%3A%2F%2F771071"
+        )));
+        let stored = with_plex_refreshed(&state, 771_071, 772_071).await;
+        assert_eq!(stored.theme_music, None);
+        assert_eq!(
+            *plex.lookups.lock(),
+            [("tmdb://771071".to_string(), Some(PLEX_TOKEN.to_string()))]
+        );
+        assert_eq!(
+            (
+                elsewhere.lookups.lock().clone(),
+                elsewhere.fetched.lock().clone()
+            ),
+            (Vec::new(), Vec::new()),
+            "the other origin was asked, and with the token"
+        );
+        let Asked::Failed(sent_on) = series_from_plex(&state, &ids, None, false).await else {
+            panic!("a lookup sent elsewhere was taken for an answer");
+        };
+        assert!(sent_on.error.contains("302"), "{}", sent_on.error);
+        assert!(!sent_on.error.contains(PLEX_TOKEN), "{}", sent_on.error);
+        assert_eq!(elsewhere.looked_up(), 0);
+
+        // The theme library, to another origin: the lookup answers, the
+        // sound is not gone after, and nothing is kept.
+        *plex.lookup_flaw.lock() = None;
+        plex.has("tmdb://771071", Some(&signed));
+        *plex.sound_flaw.lock() = Some(Flaw::SendsTo(format!(
+            "{elsewhere_at}/eeeeeeeeeeeeeeeeeeeeeeee.mp3?verify=1-signed"
+        )));
+        let stored = with_plex_refreshed(&state, 771_071, 772_071).await;
+        assert_eq!(stored.theme_music, None);
+        assert_eq!(plex.sounds_fetched(), 1);
+        assert_eq!(elsewhere.sounds_fetched() + elsewhere.looked_up(), 0);
+        assert!(state.media.lookup(&lasting).is_none());
+        let kept = repo::snapshot::texts(&state.db, &stored.id, &[names::PLEX])
+            .await
+            .expect("read");
+        assert!(kept.is_empty(), "{kept:?}");
+        let Asked::Failed(sent_on) = series_from_plex(&state, &ids, None, false).await else {
+            panic!("a sound sent elsewhere was taken for one kept");
+        };
+        assert!(sent_on.error.contains("302"), "{}", sent_on.error);
+        assert!(!sent_on.error.contains("verify"), "{}", sent_on.error);
+        assert_eq!(elsewhere.sounds_fetched(), 0);
+    }
+
+    /// A client's fetch of a series not held yet — Sonarr adding it, Plex's
+    /// agent matching it — is not kept waiting by Plex's theme: a lookup or
+    /// a sound that does not come back is gone without after a moment, the
+    /// series is stored all the same, and nothing is remembered of Plex. The
+    /// next refresh, which nobody waits on, asks again and waits.
+    #[tokio::test]
+    async fn a_clients_fetch_is_not_kept_waiting_by_plex_and_the_next_refresh_asks_again() {
+        const STALLED: Duration = Duration::from_secs(20);
+        let (at, routes) = providers().await;
+        let cases = [
+            (771_081, "Plex Themes, A Lookup That Stalls", true),
+            (771_082, "Plex Themes, A Sound That Stalls", false),
+        ];
+        for (tmdb, title, in_the_lookup) in cases {
+            let (plex_at, plex) = plex_stand_in().await;
+            let state = server_with_plex(&at, &plex_at, Some(PLEX_TOKEN), true).await;
+            state
+                .plex_themes
+                .wait_for_at_most(Duration::from_millis(400));
+            a_series(&routes, tmdb, tmdb + 1000, title);
+            let lasting = format!("{plex_at}/{tmdb:024}.mp3");
+            plex.has(
+                &format!("tmdb://{tmdb}"),
+                Some(&format!("{lasting}?verify=1-signed")),
+            );
+            let flaw = match in_the_lookup {
+                true => &plex.lookup_flaw,
+                false => &plex.sound_flaw,
+            };
+            *flaw.lock() = Some(Flaw::Stalls(STALLED));
+
+            // A client waits on this one.
+            let started = std::time::Instant::now();
+            let stored = with_plex_refreshed(&state, tmdb, tmdb + 1000).await;
+            let took = started.elapsed();
+            assert!(
+                took < STALLED / 2,
+                "{title}: {took:?} spent waiting on Plex"
+            );
+            // Stored, and none the worse for it but the theme.
+            assert_eq!(stored.title, title);
+            assert_eq!(stored.theme_music, None);
+            assert_eq!(stored.refresh_error, None);
+            let held = repo::item::get(&state.db, &stored.id).await.expect("read");
+            assert!(held.is_some(), "{title}: not stored");
+            // Nothing is remembered: not a word of Plex's, and no sound.
+            let kept = repo::snapshot::texts(&state.db, &stored.id, &[names::PLEX])
+                .await
+                .expect("read");
+            assert!(kept.is_empty(), "{kept:?}");
+            assert!(state.media.lookup(&lasting).is_none());
+            assert_eq!(
+                (plex.looked_up(), plex.sounds_fetched()),
+                (1, usize::from(!in_the_lookup))
+            );
+
+            // Nobody waits on the refresh: it asks again, and waits for a
+            // Plex slower than a client is kept waiting.
+            *flaw.lock() = Some(Flaw::Stalls(Duration::from_millis(900)));
+            let refreshed =
+                crate::providers::unhurried(series(&state, Some(tmdb), Some(tmdb + 1000)))
+                    .await
+                    .expect("stored")
+                    .expect("a work");
+            assert_eq!(theme_of(&state, &refreshed), Some(lasting.clone()));
+            assert!(state.media.lookup(&lasting).is_some());
+            assert_eq!(plex.looked_up(), 2);
+        }
+    }
+
+    /// The row a theme of Plex's is filed under is held from the moment it
+    /// is in line: the media worker, which would be refused at its address
+    /// and give the row up as failed, neither sees it in its line nor takes
+    /// it. One it did take, in the instant before, is filed all the same.
+    #[tokio::test]
+    async fn the_row_of_a_theme_being_filed_is_not_the_workers_to_fetch() {
+        use crate::{
+            db::repo::asset::{self, Kind, Status, Wanted},
+            media::{file, worker},
+        };
+
+        let (at, _routes) = providers().await;
+        let (plex_at, _plex) = plex_stand_in().await;
+        let state = server_with_plex(&at, &plex_at, Some(PLEX_TOKEN), true).await;
+        let row_of = |origin: &'static str| {
+            let state = state.clone();
+            async move {
+                asset::by_origin(&state.db, origin)
+                    .await
+                    .expect("read")
+                    .expect("a row")
+            }
+        };
+        // As a work keeps one: an address the worker fetches nothing at.
+        let origin = "https://tvthemes.plexapp.com/771091771091771091771091.mp3";
+        assert!(!crate::media::fetch::fetchable(origin, state.media.guard));
+
+        // In line and held, as it is before its bytes are put.
+        let row = worker::hold_for_source(&state, origin, Kind::Audio, None)
+            .await
+            .expect("held")
+            .expect("a row");
+        let due = asset::due(&state.db, 500).await.expect("read");
+        assert!(
+            due.iter().all(|due| due.id != row.id),
+            "the worker's line lists it"
+        );
+        // The worker looks at its line: nothing to take, nothing given up.
+        assert_eq!(worker::pass(&state).await.expect("a pass"), 0);
+        let held = row_of(origin).await;
+        assert_eq!((held.status, held.error), (Status::Pending, None));
+
+        // Its sound is then filed under it, and held again it is found
+        // kept.
+        let sound = b"ID3\x03\0\0\0\0\0\x0aa theme held while it is filed".to_vec();
+        let inspected = file::inspect(&sound, Kind::Audio).expect("a sound");
+        worker::file_from_source(&state, origin, None, sound, &inspected)
+            .await
+            .expect("filed");
+        assert_eq!(row_of(origin).await.status, Status::Stored);
+        assert!(state.media.lookup(origin).is_some());
+        let again = worker::hold_for_source(&state, origin, Kind::Audio, None).await;
+        assert!(again.expect("asked").is_none());
+
+        // One in line and not held is the worker's, which gives it up —
+        // what the holding is for. Its sound is filed all the same.
+        let taken = "https://tvthemes.plexapp.com/771092771092771092771092.mp3";
+        let wanted = Wanted {
+            origin: taken,
+            kind: Kind::Audio,
+            wanted_by: None,
+        };
+        asset::enqueue(&state.db, &[wanted]).await.expect("in line");
+        assert_eq!(worker::pass(&state).await.expect("a pass"), 1);
+        assert_eq!(row_of(taken).await.status, Status::Failed);
+        let sound = b"ID3\x03\0\0\0\0\0\x0aa theme a worker gave up on".to_vec();
+        worker::file_from_source(&state, taken, None, sound, &inspected)
+            .await
+            .expect("filed");
+        let filed = row_of(taken).await;
+        assert_eq!((filed.status, filed.error), (Status::Stored, None));
+        assert!(state.media.lookup(taken).is_some());
     }
 }

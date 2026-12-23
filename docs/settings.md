@@ -171,7 +171,8 @@ to recognise releases.
 ## Further sources
 
 On **Settings › Further sources**: sources beyond the four the server starts with, each off
-until switched on, none needing a key. See [Further sources](sources.md#further-sources).
+until switched on, none needing a key — Plex's theme library aside, which is asked with a
+Plex account token. See [Further sources](sources.md#further-sources).
 
 | Setting | Holds | Default | Set at |
 | --- | --- | --- | --- |
@@ -188,6 +189,7 @@ until switched on, none needing a key. See [Further sources](sources.md#further-
 | [`fankai.enabled`](#fankaienabled) | `true` or `false` | `false` | server |
 | [`fankai.wiki`](#fankaiwiki) | `true` or `false` | `false` | server |
 | [`animethemes.enabled`](#animethemesenabled) | `true` or `false` | `false` | server |
+| [`plex.themes`](#plexthemes) | `true` or `false` | `false` | server |
 
 ### `tvmaze.enabled`
 
@@ -294,13 +296,25 @@ that is no anime has none there.
 
 `AMS_ANIMETHEMES_ENABLED` gives it its first value.
 
+### `plex.themes`
+
+The theme music of the series, from Plex's theme library: thirty seconds of MP3, for about
+six series in ten, asked of Plex's own service — never of a Plex Media Server — with the
+Plex account token `AMS_PLEX_TOKEN` holds, which goes nowhere else. It needs that token, and
+a media store that keeps the themes (`media.store`, `media.audio`): the address Plex gives
+is signed and expires, so the sound is fetched once and kept. One lookup per series,
+remembered thirty days. A theme given by hand, by Fankai or by AnimeThemes comes first, and
+a film has none. See [Plex's theme library](sources.md#plexs-theme-library).
+
+`AMS_PLEX_THEMES_ENABLED` gives it its first value.
+
 ## Order of the sources
 
 Put in order on the **Sources** page, where the providers are the columns.
 
 | Setting | Holds | Default | Set at |
 | --- | --- | --- | --- |
-| [`sources.priority`](#sourcespriority) | text | `tmdb,tvdb,skyhook,radarr,fanart,tvmaze,anilist,mal,fankai,fankaiwiki,animethemes` | server |
+| [`sources.priority`](#sourcespriority) | text | `tmdb,tvdb,skyhook,radarr,fanart,tvmaze,anilist,mal,fankai,fankaiwiki,animethemes,plex` | server |
 
 ### `sources.priority`
 
@@ -476,9 +490,9 @@ See [Accounts and access](access.md).
 | [`tvdb.relayCredential`](#tvdbrelaycredential) | `server` or `client` | `server` | server |
 | [`relays.staleIfError`](#relaysstaleiferror) | `true` or `false` | `true` | server |
 | [`tmdb.images`](#tmdbimages) | `tmdb` or `server` | `tmdb` | server |
-| [`tmdb.relayMode`](#tmdbrelaymode) | `relay` or `local-first` | `relay` | server |
-| [`tvdb.relayMode`](#tvdbrelaymode) | `relay` or `local-first` | `relay` | server |
-| [`anilist.relayMode`](#anilistrelaymode) | `relay` or `local-first` | `relay` | server |
+| [`tmdb.relayMode`](#tmdbrelaymode) | `relay`, `local-first` or `local-only` | `relay` | server |
+| [`tvdb.relayMode`](#tvdbrelaymode) | `relay`, `local-first` or `local-only` | `relay` | server |
+| [`anilist.relayMode`](#anilistrelaymode) | `relay`, `local-first` or `local-only` | `relay` | server |
 
 ### `site.access`
 
@@ -598,8 +612,11 @@ How the TMDB relay answers: `relay` asks TMDB for everything and writes the lock
 answers; `local-first` answers a work this server holds — a film, a series, its seasons and
 episodes, a `find` by one of its ids, a collection one of whose films it holds — itself, in
 TMDB's shape, from the catalogue, corrections and works entered by hand included, puts the
-catalogue's works first in searches, and asks TMDB for the rest. See [The
-relays](relays.md).
+catalogue's works first in searches, and asks TMDB for the rest; `local-only` never asks
+TMDB: it answers the same works the same way, TMDB's own "not found" for a work held nowhere
+here, the catalogue's works alone in a search or a list, a reference list as it was last
+kept, as this server writes it, or empty, and refuses what belongs to an account. See
+[Running offline](relays.md#running-offline).
 
 ### `tvdb.relayMode`
 
@@ -607,7 +624,11 @@ How the TheTVDB relay answers: `relay` asks TheTVDB for everything and writes th
 its answers; `local-first` answers a series or a film this server holds — its record and its
 characters, its episodes in any order, its seasons and episodes, one of its characters asked
 alone — itself, in TheTVDB's shape, from the catalogue, puts the catalogue's works first in
-searches, and asks TheTVDB for the rest. See [The relays](relays.md).
+searches, and asks TheTVDB for the rest; `local-only` never asks TheTVDB, not even to sign
+in: it answers the same works the same way, TheTVDB's own "not found" for what is held
+nowhere here, the catalogue's works alone in a search, a reference list as it was last kept,
+as this server writes it, or empty, and refuses what belongs to a user. See [Running
+offline](relays.md#running-offline).
 
 ### `anilist.relayMode`
 
@@ -616,8 +637,11 @@ its answers; `local-first` answers a query about the entries this server holds i
 AniList's shape — an entry by AniList's or MyAnimeList's id, a work or one of its seasons or
 cours, a page of such entries named by their ids and their schedules, AniList's genres — and
 asks AniList for the rest: searches, pages of its catalogue, anything of an account or of
-somebody, and anything only AniList can say. See [AniList's
-clients](relays.md#anilists-clients).
+somebody, and anything only AniList can say; `local-only` never asks AniList: it answers the
+same queries the same way, AniList's own "Not Found." for an entry held nowhere here, the
+entries held here alone in a search or a page, and refuses a mutation and anything of an
+account; a token of somebody's own goes nowhere. See [AniList's
+clients](relays.md#anilists-clients) and [Running offline](relays.md#running-offline).
 
 ## Signing in through an identity provider
 
@@ -695,10 +719,11 @@ is set up, and `AMS_FORCE_PASSWORD_LOGIN=true` keeps it on whatever this says.
 
 ## Sonarr and Radarr
 
-On the **Sonarr & Radarr** page: the operator's own Sonarr and Radarr, reached the other
-way, to tell them of a change and to read what they hold. Written through
-`PUT /api/v1/admin/arr`, which checks an address as an address before it keeps it. See
-[Connecting your Sonarr and Radarr](sonarr-radarr.md#connecting-your-sonarr-and-radarr).
+On the **Sonarr, Radarr & Plex** page: the operator's own Sonarr and Radarr, reached the
+other way, to tell them of a change and to read what they hold — and their Plex Media
+Server, told of a change too. Written through `PUT /api/v1/admin/arr`, which checks an
+address as an address before it keeps it. See [Connecting your Sonarr and
+Radarr](sonarr-radarr.md#connecting-your-sonarr-and-radarr).
 
 | Setting | Holds | Default | Set at |
 | --- | --- | --- | --- |
@@ -706,6 +731,8 @@ way, to tell them of a change and to read what they hold. Written through
 | [`arr.sonarrKey`](#arrsonarrkey) | a secret, never read back | unset | server |
 | [`arr.radarrUrl`](#arrradarrurl) | text, or nothing | unset | server |
 | [`arr.radarrKey`](#arrradarrkey) | a secret, never read back | unset | server |
+| [`arr.plexUrl`](#arrplexurl) | text, or nothing | unset | server |
+| [`arr.plexToken`](#arrplextoken) | a secret, never read back | unset | server |
 | [`arr.pushRefresh`](#arrpushrefresh) | `true` or `false` | `false` | server |
 
 ### `arr.sonarrUrl`
@@ -725,10 +752,21 @@ Where this server reaches Radarr: `http://radarr:7878`. Empty, Radarr is not con
 
 Radarr's API key.
 
+### `arr.plexUrl`
+
+Where this server reaches the Plex Media Server whose libraries take their metadata from
+[its provider](plex.md): `http://plex:32400`. Empty, Plex is not connected.
+
+### `arr.plexToken`
+
+That Plex Media Server's token, sent as `X-Plex-Token`. See [Telling Plex of a
+change](plex.md#telling-plex-of-a-change).
+
 ### `arr.pushRefresh`
 
 Ask Sonarr or Radarr to read a work again as soon as it changes here — a lock, an edit, a
-sync, a refresh that changed it — rather than at their next refresh. See [Telling them of a
+sync, a refresh that changed it — rather than at their next refresh; and Plex, when it is
+connected, to refresh the item. See [Telling them of a
 change](sonarr-radarr.md#telling-them-of-a-change).
 
 ## Media
@@ -761,7 +799,8 @@ The cast's photographs too: one per person, many per work.
 
 ### `media.audio`
 
-The themes: a Fan-Kai's, an anime's opening, a few megabytes each.
+The themes: a Fan-Kai's, an anime's opening, the one Plex's theme library has for a series,
+a few megabytes each.
 
 ### `media.webp`
 

@@ -578,6 +578,49 @@ test.describe('settings', () => {
     await expect(editor).toHaveCount(0)
   })
 
+  /**
+   * What a refresh changed in a work is three facts of their own, each
+   * offered under its label with its name and a line saying when, and ticked
+   * for a new destination: they are what an operator came for. Nothing is
+   * saved.
+   */
+  test('a new destination is offered what a refresh changed: a season, a status, a date', async ({ page }) => {
+    await signIn(page)
+    await page.goto('/admin/notifications')
+    await page.getByRole('button', { name: /add a destination|ajouter une destination/i }).click()
+
+    const editor = page.getByRole('dialog')
+    const offered: [string, RegExp, RegExp][] = [
+      [
+        'item.season_added',
+        /a series gained a season|une série a gagné une saison/i,
+        /a season the series did not have|une saison que la série n’avait pas/i,
+      ],
+      [
+        'item.status_changed',
+        /a work’s status changed|le statut d’une œuvre a changé/i,
+        /a series ended, a film came out|une série terminée, un film sorti/i,
+      ],
+      [
+        'item.date_moved',
+        /a date to come moved|une date à venir a bougé/i,
+        /one message per work|un message par œuvre/i,
+      ],
+    ]
+    for (const [name, label, hint] of offered) {
+      const box = editor.getByRole('checkbox', { name: label })
+      await expect(box).toBeVisible()
+      await expect(box).toBeChecked()
+      // The name a receiver reads, and when it is told, beside the label.
+      const said = editor.locator('label').filter({ has: page.getByRole('checkbox', { name: label }) })
+      await expect(said).toContainText(name)
+      await expect(said).toContainText(hint)
+    }
+
+    await page.keyboard.press('Escape')
+    await expect(editor).toHaveCount(0)
+  })
+
   /** The webhook moved to its own page; the settings say where. */
   test('the settings lead to the notifications', async ({ page }) => {
     await signIn(page)

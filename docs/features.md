@@ -59,7 +59,9 @@ Sonarr's metadata service — and does what both did, from one catalogue.
   `anilist.relayMode`, on *Opening & APIs*), the TMDB, TheTVDB and AniList
   relays answer the works held here themselves, in their service's shape and
   without asking it — corrections and works entered by hand included — and ask
-  the service for the rest ([The relays](relays.md)).
+  the service for the rest; set to the catalogue alone (`local-only`), they
+  never ask it, for a server that runs offline or outlives a service
+  ([The relays](relays.md#running-offline)).
 - **Curated lists.** Selections composed by hand or by a filter, shown on
   the site and served to Sonarr and Radarr as the custom lists their import
   lists read.
@@ -72,8 +74,12 @@ Sonarr's metadata service — and does what both did, from one catalogue.
   Notifications page — a receiver of your own, signed as Standard Webhooks
   says, Discord, Slack, ntfy, Gotify, Apprise, or anything that takes JSON —
   each for the events ticked for it. To begin with, the events are what enters
-  and leaves the catalogue: `item.imported`, `item.created`, `item.deleted` and
-  `dataset.imported`; `*` is every one. Three facts nobody did are among them:
+  and leaves the catalogue — `item.imported`, `item.created`, `item.deleted` and
+  `dataset.imported` — and what a refresh changed that somebody following a
+  work waits for: `item.season_added`, a series gained a season;
+  `item.status_changed`, a series ended or a film came out;
+  `item.date_moved`, the day an episode or a film to come is due moved. `*`
+  is every one. Other facts nobody did are among them:
   `refresh.failed`, once when a work starts failing — grouped into one
   message every five minutes for Discord, Slack, ntfy, Gotify and Apprise;
   `media.failed`, a picture or theme whose every try failed;
@@ -151,7 +157,9 @@ Sonarr's metadata service — and does what both did, from one catalogue.
   Plex's Personal Media agent reads: for Kodi, for Jellyfin, and for a Plex that
   does not call this server. A Plex Media Server 1.43 or later can take its
   metadata from this server directly instead, as a custom metadata provider
-  (`/plex`), and Kometa can lay what is locked here over a Plex library
+  (`/plex`) — and be [told when a work changes here](plex.md#telling-plex-of-a-change),
+  as Sonarr and Radarr are, so that a correction shows at once —
+  and Kometa can lay what is locked here over a Plex library
   (`/api/v1/export/kometa.yml`). See [Plex](plex.md) and
   [Exports](exports.md).
 - **Two interfaces, in English or French.** A catalogue anyone can browse —

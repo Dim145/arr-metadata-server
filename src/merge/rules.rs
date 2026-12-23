@@ -18,7 +18,8 @@ use crate::{
         person::{People, PersonRef},
     },
     providers::names::{
-        ANILIST, ANIMETHEMES, FANART, FANKAI, FANKAI_WIKI, MAL, RADARR, SKYHOOK, TMDB, TVDB, TVMAZE,
+        ANILIST, ANIMETHEMES, FANART, FANKAI, FANKAI_WIKI, MAL, PLEX, RADARR, SKYHOOK, TMDB, TVDB,
+        TVMAZE,
     },
 };
 
@@ -38,6 +39,7 @@ pub const PROVIDERS: &[&str] = &[
     FANKAI,
     FANKAI_WIKI,
     ANIMETHEMES,
+    PLEX,
 ];
 
 /// How a row's value is chosen.
@@ -272,7 +274,7 @@ const LINES: &[Line] = &[
         Union,
         &[TMDB, TVDB, SKYHOOK, RADARR, FANART, ANILIST, MAL, FANKAI],
     ),
-    line(People, "themeMusic", First, &[FANKAI, ANIMETHEMES]),
+    line(People, "themeMusic", First, &[FANKAI, ANIMETHEMES, PLEX]),
     line(People, "trailer", First, &[TMDB, RADARR]),
     line(People, "videos", Union, &[TMDB]),
     line(People, "homepage", First, &[TMDB, RADARR, FANKAI_WIKI]),
@@ -606,6 +608,7 @@ mod tests {
             "fankai",
             "fankaiwiki",
             "animethemes",
+            "plex",
         ]
         .map(String::from)
         .to_vec()

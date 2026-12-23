@@ -29,6 +29,7 @@ const NAMES: Record<string, string> = {
   fankai: 'Fankai',
   fankaiwiki: 'Wiki Fankai',
   mal: 'MyAnimeList',
+  plex: 'Plex',
   radarr: 'Radarr',
   skyhook: 'Skyhook',
   tmdb: 'TMDB',
@@ -98,6 +99,15 @@ test.describe('where values come from', () => {
     } else {
       await expect(page.getByRole('region', { name: /identity|identité/i })).toBeVisible()
     }
+
+    // The terms each source answers under: the two a theme's sound comes
+    // from have their line too, and a link to the terms themselves.
+    const terms = page.getByRole('region', { name: /^(terms of use|conditions d’utilisation)$/i })
+    const theirs = (name: string) => terms.getByRole('listitem').filter({ hasText: pattern(`^${escape(name)}`) })
+    await expect(theirs('AnimeThemes')).toContainText(/one opening each|un seul opening chacun/i)
+    await expect(theirs('AnimeThemes').getByRole('link')).toHaveAttribute('href', 'https://animethemes.moe')
+    await expect(theirs('Plex')).toContainText(/one lookup per series|un appel par série/i)
+    await expect(theirs('Plex').getByRole('link')).toHaveAttribute('href', /^https:\/\/www\.plex\.tv\//)
 
     const stranger = await page.context().browser()!.newContext()
     expect((await stranger.request.get('/api/v1/sources/rules')).status()).toBe(401)

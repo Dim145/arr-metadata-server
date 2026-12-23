@@ -474,18 +474,20 @@ const RELAYED: Record<(typeof RELAY_MODES)[number]['api'], string> = { tmdb: 'TM
 
 /**
  * What `tmdb.relayMode`, `tvdb.relayMode` and `anilist.relayMode` take: the
- * service asked for all of it, or the catalogue first.
+ * service asked for all of it, the catalogue first, or the catalogue alone,
+ * the service never asked.
  */
-const MODES = ['relay', 'local-first'] as const
+const MODES = ['relay', 'local-first', 'local-only'] as const
 
 type RelayMode = (typeof MODES)[number]
 
 /**
  * What each relay answers itself, read off the server's own settings: all of
- * it asked of its service, or the works this server holds answered from the
- * catalogue first, in the service's shape. What the choice changes is said
- * under it, and with the catalogue first, what is answered so. A setting the
- * server does not have is not drawn.
+ * it asked of its service, the works this server holds answered from the
+ * catalogue first, in the service's shape, or everything answered from the
+ * catalogue alone. What the choice changes is said under it, and with the
+ * catalogue first, what is answered so. A setting the server does not have
+ * is not drawn; a value this page does not know reads as the service asked.
  */
 function RelayModes({
   disabled,
@@ -502,7 +504,7 @@ function RelayModes({
   const relays = RELAY_MODES.flatMap((relay) => {
     const setting = values.data?.find((value) => value.key === relay.key)
     if (!setting) return []
-    const mode: RelayMode = setting.value === 'local-first' ? 'local-first' : 'relay'
+    const mode: RelayMode = MODES.find((known) => known === setting.value) ?? 'relay'
     return [{ ...relay, mode }]
   })
   if (!relays.length) return null

@@ -54,7 +54,7 @@ pub fn is_busy() -> bool {
 
 /// Whether there is a library to read: Sonarr's or Radarr's connected.
 pub fn connected(state: &AppState) -> bool {
-    App::ALL
+    App::ARR
         .into_iter()
         .any(|app| Connection::configured(state, app).is_some())
 }
@@ -150,7 +150,7 @@ async fn run(state: &AppState, record: &str, flag: &cancel::Registered) -> Resul
     // the other is seeded all the same.
     let mut wanted: Vec<(App, Held)> = Vec::new();
     let mut unread: Vec<String> = Vec::new();
-    for app in App::ALL {
+    for app in App::ARR {
         let Some(connection) = Connection::configured(state, app) else {
             continue;
         };
@@ -219,17 +219,17 @@ pub enum Seeded {
 /// Import one work of the library unless it is held: what came of it, and
 /// whether a provider was asked.
 pub async fn seed_one(state: &AppState, app: App, held: &Held) -> (Seeded, bool) {
+    // Sonarr's series or Radarr's films: Plex keeps no library read here.
+    let Some(kind) = app.holds() else {
+        return (Seeded::NoId, false);
+    };
     // A work entered by hand, under the number made of its id here: held
     // here, or nowhere a source could be asked for it.
-    let client_id = match app {
-        App::Sonarr => held.tvdb_id,
-        App::Radarr => held.tmdb_id,
+    let client_id = match kind {
+        MediaKind::Series => held.tvdb_id,
+        MediaKind::Movie => held.tmdb_id,
     };
     if let Some(client_id) = client_id.filter(|id| ids::is_own(*id)) {
-        let kind = match app {
-            App::Sonarr => MediaKind::Series,
-            App::Radarr => MediaKind::Movie,
-        };
         return match service::by_own_id(state, kind, client_id).await {
             Ok(Some(item)) => (Seeded::Here(item.id), false),
             Ok(None) => (Seeded::NoId, false),
@@ -250,16 +250,16 @@ pub async fn seed_one(state: &AppState, app: App, held: &Held) -> (Seeded, bool)
         }
     }
 
-    let fetched = match (app, *source) {
-        (App::Sonarr, _) => match held.tvdb_id.filter(|id| *id > 0) {
+    let fetched = match (kind, *source) {
+        (MediaKind::Series, _) => match held.tvdb_id.filter(|id| *id > 0) {
             // A task nobody waits on: a slow source is given its time.
             Some(client_id) => {
                 crate::providers::unhurried(service::series::by_client_id(state, client_id)).await
             }
             None => crate::providers::unhurried(service::series::by_imdb_id(state, value)).await,
         },
-        (App::Radarr, ExternalSource::Imdb) => service::movie::by_imdb_id(state, value).await,
-        (App::Radarr, _) => match value.parse::<i64>() {
+        (MediaKind::Movie, ExternalSource::Imdb) => service::movie::by_imdb_id(state, value).await,
+        (MediaKind::Movie, _) => match value.parse::<i64>() {
             Ok(tmdb_id) => service::movie::by_tmdb_id(state, tmdb_id).await,
             Err(_) => return (Seeded::NoId, false),
         },
@@ -295,6 +295,8 @@ fn lookup(app: App, held: &Held) -> Vec<(ExternalSource, String)> {
                 ids.push((ExternalSource::TmdbMovie, tmdb.to_string()));
             }
         }
+        // No library of Plex's is read here.
+        App::Plex => return ids,
     }
     if let Some(imdb) = held
         .imdb_id
@@ -316,10 +318,6 @@ async fn note(
     held: &Held,
     seeded: &Seeded,
 ) {
-    let kind = match app {
-        App::Sonarr => MediaKind::Series,
-        App::Radarr => MediaKind::Movie,
-    };
     let (id, outcome, note) = match seeded {
         Seeded::Here(id) => (id.as_str(), job::Outcome::Skipped, notes::HERE),
         Seeded::NoId => ("", job::Outcome::Failed, notes::NO_ID),
@@ -338,7 +336,7 @@ async fn note(
     let touched = job::Touched {
         id,
         title: title.as_deref(),
-        kind: Some(kind),
+        kind: app.holds(),
     };
     let position = i64::try_from(position).unwrap_or(i64::MAX);
     if let Err(e) = job::add_entry(&state.db, record, position, touched, outcome, Some(note)).await

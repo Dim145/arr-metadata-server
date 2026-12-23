@@ -11,6 +11,7 @@ pub mod fankai;
 pub mod fankai_wiki;
 pub mod lang;
 pub mod mal;
+pub mod plex;
 pub mod radarr;
 pub mod skyhook;
 pub mod tmdb;
@@ -67,22 +68,75 @@ pub fn describe_request_error(e: &reqwest::Error) -> String {
 /// What an answer that is not a success says, as a message may carry it: its
 /// first [`ERROR_BODY_BYTES`] read and no more, spaces folded, cut to
 /// [`MESSAGE_CHARS`]. Empty when it says nothing, or cannot be read.
-pub async fn error_text(mut response: reqwest::Response) -> String {
+///
+/// For a provider asked with nothing an answer could say back. One asked
+/// with a key or a token in a header reads its answers with
+/// [`error_text_without`].
+pub async fn error_text(response: reqwest::Response) -> String {
+    error_text_without(response, &[]).await
+}
+
+/// What stands in a message for a secret an answer said back.
+pub const STRUCK: &str = "***";
+
+/// [`error_text`], every one of `secrets` — the key or the token the request
+/// carried — struck out of it: an answer that repeats what it was sent would
+/// otherwise write it into a log line, a work's `refreshError` and a row of
+/// a history.
+///
+/// Struck out of all that was read, and the message cut afterwards, here and
+/// nowhere else: cut first, a secret lying across the cut loses its end, is
+/// no longer the secret to whoever looks for it, and its beginning stays in
+/// the message.
+pub async fn error_text_without(mut response: reqwest::Response, secrets: &[&str]) -> String {
     let mut body = Vec::new();
+    let mut whole = false;
     while body.len() < ERROR_BODY_BYTES {
         match response.chunk().await {
             Ok(Some(chunk)) => {
                 let room = ERROR_BODY_BYTES - body.len();
                 body.extend_from_slice(&chunk[..chunk.len().min(room)]);
             }
-            Ok(None) | Err(_) => break,
+            Ok(None) => {
+                whole = true;
+                break;
+            }
+            Err(_) => break,
         }
     }
-    let text = String::from_utf8_lossy(&body);
-    clip(
-        &text.split_whitespace().collect::<Vec<_>>().join(" "),
-        MESSAGE_CHARS,
-    )
+    message_of(&body, whole, secrets)
+}
+
+/// What was read of an answer, as a message carries it: spaces folded, the
+/// `secrets` struck out, and only then cut to [`MESSAGE_CHARS`]. Where the
+/// answer was not read to its end (`whole` is false), the beginning of a
+/// secret that what was read ends on goes too: the read stopped inside it.
+fn message_of(body: &[u8], whole: bool, secrets: &[&str]) -> String {
+    let fold = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut text = fold(&String::from_utf8_lossy(body));
+    for secret in secrets {
+        // As the answer is read: its spaces folded.
+        let secret = fold(secret);
+        if secret.is_empty() {
+            continue;
+        }
+        text = text.replace(&secret, STRUCK);
+        if whole {
+            continue;
+        }
+        // The longest beginning of it, short of the whole.
+        let begun = secret
+            .char_indices()
+            .skip(1)
+            .map(|(at, _)| &secret[..at])
+            .filter(|beginning| text.ends_with(beginning))
+            .last();
+        if let Some(beginning) = begun {
+            text.truncate(text.len() - beginning.len());
+            text.push_str(STRUCK);
+        }
+    }
+    clip(&text, MESSAGE_CHARS)
 }
 
 /// `text` cut to `max` characters, marked as cut when it was.
@@ -665,6 +719,9 @@ pub mod names {
     pub const FANKAI: &str = "fankai";
     pub const FANKAI_WIKI: &str = "fankaiwiki";
     pub const ANIMETHEMES: &str = "animethemes";
+    /// Plex's theme library — its cloud, asked for a series' theme music;
+    /// not the Plex Media Server this server answers on `/plex`.
+    pub const PLEX: &str = "plex";
 }
 
 #[cfg(test)]
@@ -937,6 +994,63 @@ mod tests {
         assert!(text.starts_with("oops oops"));
         assert!(text.chars().count() <= MESSAGE_CHARS + 1);
         assert!(text.ends_with('…'));
+    }
+
+    /// A secret an answer says back is struck out before the message is
+    /// cut: one lying across the cut leaves nothing of itself, nor does one
+    /// the reading stopped inside.
+    #[test]
+    fn a_secret_is_struck_out_of_an_answer_before_it_is_cut() {
+        const SECRET: &str = "zq7-secret-of-the-test-41c7";
+
+        // Across the cut: its first ten characters are the message's last.
+        let across = format!("{} {SECRET} and more", "x".repeat(MESSAGE_CHARS - 11));
+        let said = message_of(across.as_bytes(), true, &[SECRET]);
+        assert!(said.chars().count() <= MESSAGE_CHARS + 1, "{said}");
+        assert!(!said.contains("zq7"), "{said}");
+        // Cut first, that is what was left of it.
+        assert!(clip(&across, MESSAGE_CHARS).contains("zq7-secret"));
+
+        // Wherever it is said, however often, and with the spaces an answer
+        // is folded of.
+        let twice = format!("no session for\n\n{SECRET}:\t{SECRET}");
+        assert_eq!(
+            message_of(twice.as_bytes(), true, &[SECRET]),
+            "no session for ***: ***"
+        );
+        let spaced = message_of(b"key a  b refused", true, &["a b"]);
+        assert_eq!(spaced, "key *** refused");
+
+        // The answer read to a point only, which fell inside it.
+        let begun = format!("{}\n{}", " ".repeat(64), &SECRET[..9]);
+        assert_eq!(message_of(begun.as_bytes(), false, &[SECRET]), "***");
+        // Read whole, those characters are the answer's own.
+        assert_eq!(message_of(begun.as_bytes(), true, &[SECRET]), &SECRET[..9]);
+
+        // No secret, or a blank one, strikes nothing out.
+        assert_eq!(message_of(b"  oops \n", true, &[]), "oops");
+        assert_eq!(message_of(b"oops", false, &["", "  "]), "oops");
+    }
+
+    /// The same through an answer as it arrives: `error_text_without` is
+    /// where the secret goes, whatever the caller does next.
+    #[tokio::test]
+    async fn an_error_body_that_says_a_secret_back_is_read_without_it() {
+        const SECRET: &str = "zq8-secret-of-the-test-52d8";
+        let body = format!("{} {SECRET} was refused", "y".repeat(MESSAGE_CHARS - 9));
+        let answer = format!(
+            "HTTP/1.1 500 Internal Server Error\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let answer: &'static str = Box::leak(answer.into_boxed_str());
+        let (at, _) = answering(vec![answer, answer]).await;
+
+        let text = error_text_without(reqwest::get(&at).await.unwrap(), &[SECRET]).await;
+        assert!(text.ends_with('…'), "{text}");
+        assert!(!text.contains("zq8"), "{text}");
+        // Read with no secret named, it is all there to the cut.
+        let text = error_text(reqwest::get(&at).await.unwrap()).await;
+        assert!(text.contains("zq8-secr"), "{text}");
     }
 
     const GAP: std::time::Duration = std::time::Duration::from_millis(500);

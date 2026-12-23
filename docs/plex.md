@@ -11,7 +11,10 @@ The provider is at `/plex` on the interface's door (`AMS_BIND_ADDRESS`). It is
 not on the clients' door (`AMS_CLIENTS_BIND`): Plex is given an address to call,
 and no name is compiled into it for the door to answer under.
 
-Plex is a client of this server and never one of its sources. Two other routes
+Plex Media Server is a client of this server and never one of its sources: nothing
+is ever asked of it. One thing can be asked of Plex's online service, once switched
+on and with your own Plex account token:
+[the theme music of the series](sources.md#plexs-theme-library). Two other routes
 reach Plex as well, and this page says when to take them instead:
 [the `.nfo` export and Kometa's metadata file](exports.md).
 
@@ -270,11 +273,19 @@ in Plex puts this provider's record back.
   itself: a picture this server keeps is under `AMS_PUBLIC_URL`, or under the host
   Plex called when that is unset.
 - **Theme music**, for a series that has one: a Fan-Kai's, an anime's opening —
-  with [AnimeThemes](sources.md#animethemes) switched on — or the file or the
-  address somebody gave the work on its page. Plex fetches it and keeps it, an MP3
-  or the Ogg file an opening is. Plex's own agent has a theme for most well-known
-  series, from a library Plex opens to its own agent alone: a series matched by
-  this provider that has none here loses it.
+  with [AnimeThemes](sources.md#animethemes) switched on — the theme Plex's own
+  library has for it — with [Plex's theme library](sources.md#plexs-theme-library)
+  switched on — or the file or the address somebody gave the work on its page.
+  Plex fetches it and keeps it, an MP3 or the Ogg file an opening is. Plex's own
+  agent has a theme for most well-known series, from a library whose addresses
+  Plex signs for whoever holds a Plex account: without that source switched on, a
+  series matched by this provider that has no theme here loses the one it had.
+  Plex's theme library needs [the media store](media.md) switched on: an address
+  Plex signs expires, so the file is fetched once and kept here. Plex is sent the
+  copy or nothing: a theme of that library the store does not hold is left out,
+  its address answering Plex 403 as it answers anybody. A series Plex has this
+  server fetch for the first time waits five seconds on that library at the
+  most, and is given its theme at its next refresh when that was not enough.
 - **Ratings** are IMDb's and TMDB's. Rotten Tomatoes' are not sent: Plex takes
   them as fresh or rotten only.
 
@@ -286,10 +297,65 @@ series and film again, by its title and year or the id in its folder's name, and
 keeps what is its own: on 1.43.6, what was watched, a rating given, a collection, a
 title edited, a poster chosen, and the day a film or an episode was added. A series'
 own day may move, Plex working it out anew. A series without a theme here loses the
-one it had (above).
+one it had (above): with [Plex's theme library](sources.md#plexs-theme-library)
+switched on, and the series refreshed once before the library is moved, a series
+Plex has a theme for is given the same one here.
 
 An episode this catalogue does not number as Plex did is left as it was. Back up
 Plex's database first, and try it on a library of a few items.
+
+## Telling Plex of a change
+
+Plex asks the provider when it scans a file, at its own refresh every few days,
+and when somebody presses **Refresh Metadata**. A correction made here in between
+is not shown until then, unless Plex is told.
+
+Open **Sonarr, Radarr & Plex** in the administration (`/admin/arr`) and fill the
+**Plex** panel:
+
+- **Address.** Where this server reaches the Plex Media Server:
+  `http://plex:32400` on a shared Docker network, `http://192.168.1.20:32400` on
+  the LAN, or its `https://…plex.direct:32400` name. It is checked and reached as
+  [Sonarr's and Radarr's](sonarr-radarr.md#connecting-your-sonarr-and-radarr) are.
+- **Token.** The server's `X-Plex-Token`: in Plex Web, an item's **⋯ › Get Info ›
+  View XML** opens an address that ends with it. It is written once, never shown
+  again, kept out of the log, and sent in a header to the address it was given
+  with and to no other.
+
+**Test** asks Plex who it is and lists the libraries whose agent is this
+provider: those, and no other, are the ones a change is told to. With none, there
+is nothing to tell yet.
+
+With **Tell them of a change** on (`arr.pushRefresh`), the changes that are told
+to Sonarr and Radarr — a lock, an edit, a sync, a refresh that changed what is
+served, [gathered over ten seconds](sonarr-radarr.md#telling-them-of-a-change) —
+are told to Plex too. The series or the film is looked for in each library of its
+kind that takes its metadata here, under the [rating key](#rating-keys) it has
+today and under those it may have been matched with earlier, and each item found
+is asked to refresh. Plex then calls the provider again for the item and all that
+is under it: a change to a season or an episode refreshes its series. A work
+Plex does not hold is noted as *Not held there*, and nothing is sent. A
+[merge](sonarr-radarr.md#after-a-merge) of two records, or its undo, is told at
+once, under the rating keys Plex matched each of the two by.
+
+Plex is asked four things, and nothing else:
+
+| Call | Why |
+|---|---|
+| `GET /identity` | The test: who answers, in which version. |
+| `GET /library/sections` | Its libraries, and the agent of each. |
+| `GET /library/sections/{key}/all?guid=…` | The item a work is filed under, in one library. |
+| `PUT /library/metadata/{ratingKey}/refresh` | That item, asked to refresh. |
+
+No library is scanned, nothing is matched or unmatched, edited or deleted, and a
+refresh is never forced: what was edited or chosen in Plex stays.
+
+A Plex that does not answer is asked once: the first work is written down as
+failed, the others wait for the next pass — for Plex alone, Sonarr and Radarr
+having been told. A token Plex refuses is said for each work, in **Told lately**
+and in the log, and nothing waits. Neither holds up the edit that was made here.
+What Plex answers is written there without the token, struck out before the
+answer is cut down to a line.
 
 ## When Plex cannot add it
 
@@ -308,7 +374,7 @@ manifest. If it does not:
 | | Plex provider | `.nfo` export | Kometa metadata file |
 |---|---|---|---|
 | What reaches Plex | the whole catalogue, live | the whole catalogue, as files | only what was locked |
-| When | whenever Plex asks | as of the last export | at each Kometa run |
+| When | whenever Plex asks, and at once when [told of a change](#telling-plex-of-a-change) | as of the last export | at each Kometa run |
 | Needs | Plex 1.43 or later, able to call this server | files beside the media | Kometa |
 
 Use the provider for a Plex that can call this server. Use the `.nfo` export for
@@ -325,6 +391,7 @@ found.
 | `tmdb.language` | the server's | The language Plex is answered in when it asks in none the work is named in; per key or per allowlist rule. |
 | `tmdb.watchRegion` | the language's country | The country of the rating and of the release day when Plex names none; per key or per allowlist rule. |
 | `AMS_PUBLIC_URL` | unset | What pictures and the panel's address are given under. |
+| `arr.plexUrl`, `arr.plexToken` | unset | Where this server reaches Plex, and its token, to [tell it of a change](#telling-plex-of-a-change). Set on the **Sonarr, Radarr & Plex** page. |
 
 [`scripts/e2e-stack.sh`](../scripts/e2e-stack.sh) runs a real Plex Media Server
 against this one, has it add the provider and make an agent of it, and scans a

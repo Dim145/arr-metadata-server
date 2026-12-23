@@ -7,6 +7,93 @@ may change what the API or the configuration means, and says so here.
 
 ## [Unreleased]
 
+### Added
+
+- **Plex is told when a work changes here**: a third connection beside
+  Sonarr's and Radarr's, the address of your Plex Media Server and its token
+  (`arr.plexUrl`, `arr.plexToken`). With *Tell them of a change* on, a lock,
+  an edit, a sync or a refresh that changed a work has Plex refresh that
+  series or that film, in each of its libraries whose agent is this server's
+  provider, ten seconds after the last change; a merge of two records, or its
+  undo, at once. It no longer waits for Plex's own refresh, or for somebody to
+  press *Refresh Metadata*. Plex is only read and asked to refresh an item:
+  nothing is scanned, matched, edited or deleted there. The test button says
+  which libraries take their metadata here; *Told lately* lists what was
+  asked of Plex and how it went.
+- **The theme music of the series, from Plex's theme library** (`plex.themes`,
+  off by default): the half minute of MP3 Plex's own agent gives a series, for
+  about six in ten. Plex's online service is asked, never a Plex Media Server,
+  with a Plex account token given in `AMS_PLEX_TOKEN` (`PLEX_TOKEN`): sent to
+  that one service, read from the environment alone, masked in the log. The
+  address Plex answers with is signed and expires, so the sound is fetched
+  once, from `tvthemes.plexapp.com` alone, and kept by the media store, which
+  has to be on and keeping the themes; the series is then served the copy,
+  Plex is given it, and the export writes it as `theme.mp3`. One lookup per
+  series, remembered thirty days. A client that waits for a series it asked
+  for is not kept more than five seconds on Plex: the series is served without
+  its theme, and the next refresh asks again. A theme given by hand, by Fankai
+  or by AnimeThemes comes first, and a film has none. Without a token or a store,
+  nothing is asked and the Sources page shows the source off. `plex` is a
+  provider like the others: in the order of the sources, in the provenance of
+  `themeMusic`, in the credits and in the upstream metrics.
+- **Three events a person waits for**, told when a refresh changes a work
+  already held: `item.season_added`, a series gained a season — its name, its
+  episodes known, the day it starts; `item.status_changed`, a series ended or a
+  film came out, with the status before and after; `item.date_moved`, the day
+  an episode or a film to come is due moved, or one was given its day — one
+  message per work, the days already past left alone. A chat reads the fact
+  itself, `Frieren: season 2 added`, where another event shows its name, and a
+  Standard Webhooks or JSON receiver is given the work and what changed in
+  fields. What a lock holds is never told of, nor an import, an edit by hand, a
+  restore or a merge.
+- **The relays can answer from the catalogue alone**: `local-only`, a third
+  value of `tmdb.relayMode`, `tvdb.relayMode` and `anilist.relayMode`, on the
+  Opening & APIs page. The service is never asked — for a server that runs
+  offline, or the day a service closes. A work held here is answered as
+  `local-first` answers it; any other is the service's own "not found"; a
+  search, and TMDB's lists of what is trending, popular or discovered, hold the
+  catalogue's works alone; a reference list is the one the relay last kept,
+  else one written here, else an empty one; TheTVDB's sign-in is answered
+  here; and what belongs to an account — a TMDB session, a TheTVDB user's
+  pages, an AniList mutation or a query about somebody — is refused here.
+  `/tmdb-images/` then serves what the media store keeps and nothing else.
+  `relays.staleIfError` has nothing to stand in for, and the server's own
+  refreshes go on as its sources' switches say.
+  [docs/relays.md](docs/relays.md#running-offline) says what each answers.
+
+### Changed
+
+- The Sonarr & Radarr page is named **Sonarr, Radarr & Plex**, in the menu and
+  at its head. Its address, `/admin/arr`, is the same.
+- A work that Sonarr, Radarr or Plex could not be told of, because it did not
+  answer, waits for that one alone: the others, which were told, are not told
+  again at the next pass.
+- A new notification destination is told of the three events above too, beside
+  what enters and leaves the catalogue. The destinations that exist are left
+  as they are: tick the events for them, unless they take every one (`*`).
+- The reference lists a relay keeps — TMDB's configuration, countries and
+  languages, TheTVDB's languages and statuses, the genres — are no longer
+  removed after 180 days: a relay that answers from the catalogue alone has
+  nothing else to give in their place.
+- What a destination was told (`told`, in the log of its deliveries) carries a
+  `data` object for the events that say more in fields.
+- `sources.priority` begins as
+  `tmdb,tvdb,skyhook,radarr,fanart,tvmaze,anilist,mal,fankai,fankaiwiki,animethemes,plex`.
+  An order already set is left as it is: a provider it does not name comes
+  last, which is where `plex` belongs.
+
+### Fixed
+
+- A theme in MP3 with no tag, whose frames carry a checksum or are MPEG 2.5's,
+  is taken for the sound it is. It was refused as "not a sound this server
+  keeps" — uploaded by hand, given by a provider, or kept from Plex's theme
+  library, where a share of the themes are such files.
+
+### Security
+
+- An error Sonarr or Radarr answers with no longer repeats the API key it was
+  sent, should it be in the answer.
+
 ## [0.17.0] — 2026-12-22
 
 ### Added

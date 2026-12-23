@@ -1301,14 +1301,16 @@ export const fr: Dict = {
       // Ce que chaque relais répond lui-même, depuis le catalogue, avant de demander à son service.
       relayMode: {
         title: 'Ce que les relais répondent eux-mêmes',
-        lead: 'Si un relais demande tout à son service, ou répond lui-même pour les œuvres que ce serveur détient, depuis le catalogue, à la forme du service.',
+        lead: 'Si un relais demande tout à son service, répond lui-même pour les œuvres que ce serveur détient, depuis le catalogue, à la forme du service, ou répond depuis le catalogue seul sans jamais rien demander au service.',
         label: (relay: string) => `Ce que le ${inSentence(relay)} répond lui-même`,
-        options: { relay: 'Demander au service', 'local-first': 'Le catalogue d’abord' },
+        options: { relay: 'Demander au service', 'local-first': 'Le catalogue d’abord', 'local-only': 'Le catalogue seul' },
         consequence: {
           relay: (service: string) =>
             `Tout est demandé à ${service}, et les verrous sont écrits dans ses réponses. Une œuvre saisie à la main ici est inconnue des clients ${de(service)}.`,
           'local-first': (service: string) =>
             `Une œuvre que ce serveur détient — corrigée, saisie à la main, ou ${que(service)} ne connaît pas — reçoit une réponse tirée du catalogue, à la forme ${de(service)}, sans rien demander à ${service} ni à sa clé ; une recherche liste d’abord les œuvres du catalogue. Le reste est demandé à ${service}, comme avant.`,
+          'local-only': (service: string) =>
+            `Rien n’est jamais demandé à ${service}, pour fonctionner hors ligne ou le jour où ${service} n’existe plus : une œuvre que ce serveur détient reçoit une réponse tirée du catalogue, le reste reçoit le « introuvable » ${de(service)}, une recherche ou une liste ne contient que les œuvres du catalogue, et ce qui appartient à un compte est refusé ici.`,
         },
         answers: {
           tmdb: 'Les films et les séries, leurs saisons et leurs épisodes, une collection dont un film est présent ici, un find par l’un de leurs identifiants, la première page d’une recherche. Où regarder, les critiques et le reste viennent toujours de TMDB, par le relais, quand TMDB connaît l’œuvre.',
@@ -1713,9 +1715,9 @@ export const fr: Dict = {
       confirm: 'Vider le cache',
       keep: 'Garder',
     },
-    arrNav: 'Sonarr & Radarr',
+    arrNav: 'Sonarr, Radarr & Plex',
     arrPage: {
-      lead: 'Vos propres Sonarr et Radarr, joints dans l’autre sens : prévenus aussitôt qu’une œuvre change ici, plutôt qu’à leur prochain rafraîchissement douze heures plus tard, et lus pour remplir le catalogue avant d’être tournés vers ce serveur.',
+      lead: 'Vos propres Sonarr et Radarr, joints dans l’autre sens : prévenus aussitôt qu’une œuvre change ici, plutôt qu’à leur prochain rafraîchissement douze heures plus tard, et lus pour remplir le catalogue avant d’être tournés vers ce serveur. Votre Plex Media Server aussi, quand ses bibliothèques prennent leurs métadonnées ici : prié d’actualiser l’élément qui a changé.',
       connectionHint:
         'L’adresse à laquelle il répond, telle que ce serveur la joint — avec sa base d’URL s’il en a une — et sa clé d’API, dans Settings › General de Sonarr ou de Radarr. Un réseau privé et cette machine sont joints ; une redirection vers une autre origine — autre schéma, autre hôte ou autre port — n’est pas suivie.',
       address: 'Adresse',
@@ -1729,6 +1731,23 @@ export const fr: Dict = {
       keyMoved:
         'Ce n’est pas l’adresse pour laquelle la clé gardée a été donnée : saisissez de nouveau sa clé. Une clé gardée ne part que vers le schéma, l’hôte et le port avec lesquels elle a été donnée, et vers aucun autre.',
       keyTypeInstead: 'Saisir une clé à la place',
+      plexHint:
+        'L’adresse à laquelle votre Plex Media Server répond, telle que ce serveur la joint — http://plex:32400 sur un réseau privé — et son jeton. Seules les bibliothèques dont l’agent est le fournisseur de ce serveur sont consultées, et Plex n’est jamais prié que d’actualiser un élément : rien n’y est analysé, associé, modifié ni supprimé.',
+      token: 'Jeton',
+      tokenSet: 'Un jeton est gardé',
+      tokenRemoved: 'Retiré à l’enregistrement',
+      tokenKeep: 'Garder celui qui l’est',
+      tokenHint: 'Écrit une fois, jamais réaffiché. Plex le place à la fin de l’adresse qu’ouvre « Voir le XML » d’un élément : X-Plex-Token.',
+      tokenMoved:
+        'Ce n’est pas l’adresse pour laquelle le jeton gardé a été donné : saisissez de nouveau son jeton. Un jeton gardé ne part que vers le schéma, l’hôte et le port avec lesquels il a été donné, et vers aucun autre.',
+      tokenTypeInstead: 'Saisir un jeton à la place',
+      plexLibraries: (titles: string[]) =>
+        plural(titles.length, {
+          one: `Une bibliothèque prend ses métadonnées sur ce serveur, et est prévenue d’un changement : ${titles.join(', ')}.`,
+          other: `${titles.length} bibliothèques prennent leurs métadonnées sur ce serveur, et sont prévenues d’un changement : ${titles.join(', ')}.`,
+        }),
+      plexNoLibrary:
+        'Aucune de ses bibliothèques ne prend encore ses métadonnées sur ce serveur : il n’y a rien dont le prévenir. Choisissez d’abord le fournisseur de ce serveur comme agent d’une bibliothèque.',
       ready: 'Relié',
       notReady: 'Non relié',
       test: 'Tester',
@@ -1741,8 +1760,8 @@ export const fr: Dict = {
       saved: 'Enregistré.',
       push: 'Les prévenir d’un changement',
       pushHint:
-        'Un verrou posé sur une œuvre, une de ses saisons ou un de ses épisodes, changé ou levé ; une modification de ses saisons ou de ses épisodes ; une synchronisation ; un rafraîchissement qui a changé ce qui est servi : Sonarr (pour une série) ou Radarr (pour un film) est prié de relire l’œuvre, dix secondes après le dernier changement — une seule commande pour une rafale. Coupé, ils l’apprennent à leur propre prochain rafraîchissement.',
-      pushNeeds: 'Reliez d’abord Sonarr ou Radarr : il n’y a encore personne à prévenir.',
+        'Un verrou posé sur une œuvre, une de ses saisons ou un de ses épisodes, changé ou levé ; une modification de ses saisons ou de ses épisodes ; une synchronisation ; un rafraîchissement qui a changé ce qui est servi : Sonarr (pour une série) ou Radarr (pour un film) est prié de relire l’œuvre, dix secondes après le dernier changement — une seule commande pour une rafale. Plex, quand il est relié, est prié d’actualiser la série ou le film dans chacune de ses bibliothèques qui prend ses métadonnées ici. Coupé, ils l’apprennent à leur propre prochain rafraîchissement.',
+      pushNeeds: 'Reliez d’abord Sonarr, Radarr ou Plex : il n’y a encore personne à prévenir.',
       waiting: (n: number) => (n === 1 ? 'Une œuvre attend d’être annoncée.' : plural(n, { one: `${n} œuvre attend d’être annoncée.`, other: `${n} œuvres attendent d’être annoncées.` })),
       seed: 'Remplir le catalogue depuis leur bibliothèque',
       seedLead:
@@ -1758,7 +1777,7 @@ export const fr: Dict = {
       tasks: 'Sur la page Tâches',
       sent: 'Annoncé dernièrement',
       sentEmpty: 'Rien d’annoncé pour l’instant',
-      sentEmptyHint: 'Avec l’annonce activée, chaque œuvre changée ici apparaît dès que son Sonarr ou son Radarr a été prié de la relire.',
+      sentEmptyHint: 'Avec l’annonce activée, chaque œuvre changée ici apparaît dès que son Sonarr ou son Radarr a été prié de la relire, ou Plex de l’actualiser.',
       colWhen: 'Quand',
       colWork: 'Œuvre',
       colTo: 'À',
@@ -1899,7 +1918,7 @@ export const fr: Dict = {
       people: 'Les photos de la distribution',
       peopleHint: 'Une par personne, et une fiche en nomme des dizaines : la plus grosse part de ce qui est stocké.',
       audio: 'Les musiques',
-      audioHint: 'La musique de générique d’un Fan-Kai ou d’un anime, quelques mégaoctets chacune.',
+      audioHint: 'La musique de générique d’un Fan-Kai, d’un anime, ou d’une série depuis la bibliothèque de génériques de Plex : quelques mégaoctets chacune.',
       webp: 'Copies WebP pour les pages',
       webpHint:
         'Chaque image copiée aux largeurs où une page la dessine, à son stockage ou à la première demande d’une page\u202f: la copie d’une carte pèse le dixième de l’image. Désactivé, les pages reçoivent les images elles-mêmes, entières.',
@@ -2143,6 +2162,7 @@ export const fr: Dict = {
           imdb: 'Jeux de données pour un usage personnel et non commercial, avec la phrase qu’IMDb demande sur chaque page.',
           fankai: 'Les métadonnées de Fankai, pour ses propres productions, demandées une à la fois ; le contenu du wiki est sous CC BY-SA.',
           animethemes: 'Un projet de bénévoles, pour un usage non commercial : une requête par anime, et le son d’un seul opening chacun.',
+          plex: 'Le service de Plex lui-même, interrogé avec le compte Plex de l’exploitant, selon les conditions de Plex : un appel par série, et la demi-minute de générique qu’il en a, gardée une fois. Non documenté par Plex, qui peut le changer ou le fermer.',
           skyhook: 'Le service de Sonarr, qui republie TheTVDB, dont les conditions s’appliquent à ce qu’il porte.',
           radarr: 'Le service de Radarr, qui republie TMDB, dont les conditions s’appliquent à ce qu’il porte.',
           wikidata: 'Données sous CC0, libres de réutilisation ; son service de requêtes est interrogé une requête à la fois, par un client qui se nomme, comme le veut la politique de Wikimedia.',
@@ -2271,6 +2291,9 @@ export const fr: Dict = {
         actions: 'Actions du journal',
         unknown: (names: string) => `Gardés aussi, inconnus ici et laissés tels quels : ${names}.`,
         fact: {
+          'item.season_added': 'Une série a gagné une saison',
+          'item.status_changed': 'Le statut d’une œuvre a changé',
+          'item.date_moved': 'Une date à venir a bougé',
           'backup.completed': 'Une archive du serveur a été faite',
           'backup.failed': 'Une archive du serveur n’a pas pu être faite',
           'refresh.failed': 'L’actualisation d’une œuvre a échoué',
@@ -2279,6 +2302,9 @@ export const fr: Dict = {
           'numbering.fallback': 'TMDB numérote une série pour laquelle TheTVDB ne répond plus',
         },
         factHint: {
+          'item.season_added': 'Quand une actualisation apporte une saison que la série n’avait pas — hors-série mis à part — avec son nom, ses épisodes connus et le jour où elle commence.',
+          'item.status_changed': 'Quand une actualisation le change : une série terminée, un film sorti. Pas ce qu’un verrou retient.',
+          'item.date_moved': 'Quand une actualisation déplace le jour d’un épisode ou d’un film à venir, ou lui en donne un : un message par œuvre, les jours déjà passés laissés de côté.',
           'backup.completed': 'Par le calendrier, par quelqu’un, ou avant une restauration : son nom, sa taille, où elle est gardée.',
           'backup.failed': 'Avec ce qui n’a pas marché : un calendrier qui ne fait plus d’archives se découvre sinon le jour où il en faut une.',
           'refresh.failed': 'Une fois, quand une œuvre commence à échouer — pas à chaque essai tant que cela dure.',
@@ -3699,7 +3725,7 @@ export const fr: Dict = {
         media_off: 'Aucun stockage de médias n’est configuré : définissez AMS_MEDIA_STORAGE.',
         no_authority: 'Pas de porte des clients avec un certificat émis ici : définissez AMS_CLIENTS_BIND, sans AMS_CLIENTS_TLS_CERT.',
         updates_off: 'Coupée : activez « Chercher une nouvelle version » dans les réglages.',
-        arr_off: 'Ni Sonarr ni Radarr n’est relié : reliez-en un sur la page Sonarr & Radarr.',
+        arr_off: 'Ni Sonarr ni Radarr n’est relié : reliez-en un sur la page Sonarr, Radarr & Plex.',
         avif_off: 'Coupée : activez « Copies AVIF la nuit » sur la page Médias.',
         no_rules: 'Aucune règle d’import n’est activée : écrivez-en une sur la page Listes.',
       },
@@ -4168,7 +4194,7 @@ export const fr: Dict = {
       access: 'Ouverture & API',
       webhooks: 'Webhooks',
       order: 'Ordre des sources',
-      arr: 'Sonarr & Radarr',
+      arr: 'Sonarr, Radarr & Plex',
       backup: 'Sauvegardes',
       errors: 'Rapports d’erreur',
       other: 'Tout le reste',
@@ -4202,6 +4228,7 @@ export const fr: Dict = {
       'fankai.enabled': 'Fankai, pour les fan-kai',
       'fankai.wiki': 'Le wiki Fankai, pour l’anime d’origine',
       'animethemes.enabled': 'AnimeThemes, pour la musique des animes',
+      'plex.themes': 'La bibliothèque de génériques de Plex, pour la musique des séries',
       'keys.maxPerUser': 'Clés par membre',
       'site.access': 'Qui entre sur le site',
       'registration.mode': 'Qui peut s’inscrire',
@@ -4271,11 +4298,12 @@ export const fr: Dict = {
       'tvmaze.index': 'L’index de TVmaze, de chaque série qu’il liste, lu chaque semaine — quelques centaines de pages la première fois, au rythme de TVmaze, puis seulement les séries changées depuis — et gardé en entier : la recherche de Sonarr trouve encore une série, sous son identifiant TheTVDB, quand les fournisseurs ne répondent pas, et son poids entre dans la popularité calculée ici pour une œuvre à laquelle TMDB n’en donne pas. Ses données sont sous CC BY-SA, créditées sur chaque page tant que ceci est activé.',
       'wikidata.enabled': 'Les liens de Wikidata entre les identifiants des sites — IMDb, TMDB, TheTVDB, TVmaze, AniList, MyAnimeList, AniDB — lus chaque semaine par une requête par site au service de requêtes de Wikidata, et gardés en base — un million de liens, quelque trente-six mégaoctets en SQLite, une centaine en PostgreSQL : un identifiant par lequel un client demande mène à l’œuvre présente ici sous un autre — le find de TMDB, la recherche de TheTVDB par un identifiant d’ailleurs, les termes imdb: et tmdb: de Sonarr — et aux identifiants par lesquels TMDB ou TheTVDB sont interrogés quand TMDB ne répond pas, sans rien demander à personne. Il ne fait jamais que trouver des identifiants ; les liens lus avant restent tant qu’une lecture n’est pas allée au bout. Ses données sont sous CC0.',
       'anilist.relayMode':
-        'relay demande tout à AniList et écrit les verrous dans ses réponses. local-first répond lui-même à une requête sur les anime que ce serveur détient — des entrées par leurs identifiants AniList ou MyAnimeList, une œuvre ou l’une de ses saisons ou de ses cours, une page d’entre elles, leurs calendriers de diffusion — depuis le catalogue, à la forme d’AniList, corrections et œuvres saisies à la main comprises, sans demander à AniList ; et demande le reste à AniList — une recherche par texte, toujours ce qui touche un compte ou est demandé avec le jeton de quelqu’un. Aussi sur Ouverture & API.',
+        'relay demande tout à AniList et écrit les verrous dans ses réponses. local-first répond lui-même à une requête sur les anime que ce serveur détient — des entrées par leurs identifiants AniList ou MyAnimeList, une œuvre ou l’une de ses saisons ou de ses cours, une page d’entre elles, leurs calendriers de diffusion — depuis le catalogue, à la forme d’AniList, corrections et œuvres saisies à la main comprises, sans demander à AniList ; et demande le reste à AniList — une recherche par texte, toujours ce qui touche un compte ou est demandé avec le jeton de quelqu’un. local-only ne demande jamais rien à AniList : les mêmes requêtes reçoivent la même réponse, une entrée absente d’ici reçoit le « Not Found. » d’AniList, une recherche ou une page ne contient que les entrées présentes ici, et une mutation ou ce qui touche un compte est refusé. Aussi sur Ouverture & API.',
       'imdb.regions': 'Des codes de deux lettres — FR, BE, CA — ou ceux d’IMDb : XWW est le monde, en anglais. Réglé pour une clé ou une adresse, c’est celui de ce Radarr. Non réglé, le pays de la langue dans laquelle un Radarr reçoit ses réponses : fr-FR lui donne les titres français.',
       'fankai.enabled': 'Les productions Fan-Kai, depuis le service de métadonnées de Fankai : chaque anime remonté comme une série, ses arcs comme des saisons et ses films comme des épisodes, numérotés comme Fankai nomme ses fichiers — S02E08 est le huitième film en tout, dans le deuxième arc. Trouvées par leur titre, ou par « fankai: » suivi d’un identifiant, et récupérées seulement à la demande. Sonarr reçoit un identifiant propre à ce serveur, TheTVDB n’en ayant aucun pour elles. Sans clé ; Fankai est crédité sur chaque page. Désactivée, ce qui a été récupéré reste tel quel.',
       'fankai.wiki': 'La page de chaque Fan-Kai sur le wiki de la communauté Fankai, fan-kai.fandom.com : les entrées AniList et MyAnimeList dont il est tiré, et le Fan-Kai qui lui fait suite. La fiche d’un Fan-Kai mène alors à son anime, et celle de l’anime — une fois que Sonarr la détient — à ses Fan-Kai. Un appel par récupération d’un Fan-Kai, et seulement tant que Fankai est actif ; avec AniList actif, le titre, l’année et l’affiche de l’anime viennent de là. Sans clé ; son contenu est sous CC BY-SA et crédité sur chaque page.',
       'animethemes.enabled': 'La musique de générique des séries d’animation japonaise : l’opening par lequel chacune a commencé, trouvé par l’entrée MyAnimeList ou AniList de sa première saison, que jouent ensuite Plex et la fiche de l’œuvre. Un appel par récupération d’un anime, et le son une seule fois, quelques mégaoctets, là où le stockage des médias garde les musiques. Sans clé. Une série qui n’est pas un anime n’y a rien : donnez-lui sa musique à la main, sur sa fiche.',
+      'plex.themes': 'La musique de générique des séries, depuis la bibliothèque de génériques de Plex : une demi-minute de MP3 pour environ six séries sur dix, que jouent ensuite Plex et la fiche de l’œuvre. Demandée au service en ligne de Plex — jamais à un Plex Media Server — avec le jeton de compte Plex donné dans AMS_PLEX_TOKEN, qui n’est envoyé nulle part ailleurs et n’est affiché nulle part. Il faut ce jeton, et un stockage des médias qui garde les musiques : l’adresse que donne Plex est signée et expire, le son est donc récupéré une fois et gardé. Sans l’un ou l’autre, rien n’est demandé, et la page Sources l’indique éteinte. Un appel par série, retenu trente jours. Une musique donnée à la main, par Fankai ou par AnimeThemes passe avant ; un film n’en a pas.',
       'keys.maxPerUser': 'Combien de clés API un membre ou un éditeur peut créer pour lui-même. À 1, chacun a sa clé et la régénère ; à 0, seuls les administrateurs en créent. Les administrateurs, et les clés du serveur, ne comptent pas.',
       'mcp.enabled':
         'Des agents comme Claude Code lisent le catalogue à /mcp, avec une clé de portée MCP. Éteint, /mcp répond 503. Allumé, il remet aux agents — des grands modèles de langage — les données de TMDB avec le reste, ce que visent les conditions de l’API TMDB (§1.C, §2.A). L’adresse et une clé sont sur Clés & réseau.',
@@ -4286,9 +4314,9 @@ export const fr: Dict = {
       'tmdb.images':
         'Le serveur d’images que nomme le /3/configuration du relais TMDB. Celui de TMDB, ou celui de ce serveur, /tmdb-images/…, où Jellyfin, Kodi, Kometa et Emby prennent alors les images — seulement avec le magasin de médias allumé et AMS_PUBLIC_URL défini ; sans l’un ou l’autre, celui de TMDB. Seerr et Yamtrack chargent les leurs dans le navigateur du lecteur, chez TMDB, dans les deux cas. Aussi sur Ouverture & API.',
       'tmdb.relayMode':
-        'relay demande tout à TMDB et écrit les verrous dans ses réponses. local-first répond lui-même pour un film ou une série que ce serveur détient — ses saisons et ses épisodes, sa collection, un find par l’un de ses identifiants — depuis le catalogue, à la forme de TMDB, corrections et œuvres saisies à la main comprises, sans demander à TMDB ni sa clé ; met les œuvres du catalogue en tête d’une recherche ; et demande le reste à TMDB. Aussi sur Ouverture & API.',
+        'relay demande tout à TMDB et écrit les verrous dans ses réponses. local-first répond lui-même pour un film ou une série que ce serveur détient — ses saisons et ses épisodes, sa collection, un find par l’un de ses identifiants — depuis le catalogue, à la forme de TMDB, corrections et œuvres saisies à la main comprises, sans demander à TMDB ni sa clé ; met les œuvres du catalogue en tête d’une recherche ; et demande le reste à TMDB. local-only ne demande jamais rien à TMDB : les mêmes œuvres reçoivent la même réponse, le reste reçoit le « introuvable » de TMDB, une recherche ou une liste ne contient que les œuvres du catalogue, et ce qui appartient à un compte est refusé. Aussi sur Ouverture & API.',
       'tvdb.relayMode':
-        'relay demande tout à TheTVDB et écrit les verrous dans ses réponses. local-first répond lui-même pour une série ou un film que ce serveur détient — sa fiche et ses personnages, ses épisodes dans tous les ordres, ses saisons et ses épisodes — depuis le catalogue, à la forme de TheTVDB, sans demander à TheTVDB ni sa clé ; met les œuvres du catalogue en tête d’une recherche ; et demande le reste à TheTVDB. Aussi sur Ouverture & API.',
+        'relay demande tout à TheTVDB et écrit les verrous dans ses réponses. local-first répond lui-même pour une série ou un film que ce serveur détient — sa fiche et ses personnages, ses épisodes dans tous les ordres, ses saisons et ses épisodes — depuis le catalogue, à la forme de TheTVDB, sans demander à TheTVDB ni sa clé ; met les œuvres du catalogue en tête d’une recherche ; et demande le reste à TheTVDB. local-only ne demande jamais rien à TheTVDB, pas même la connexion : les mêmes œuvres reçoivent la même réponse, le reste reçoit le « introuvable » de TheTVDB, une recherche ne contient que les œuvres du catalogue, et les pages propres à un utilisateur sont refusées. Aussi sur Ouverture & API.',
       'refresh.enabled': 'Les œuvres stockées sont récupérées à nouveau, régulièrement, à mesure que ce qu’on en sait vieillit.',
       'refresh.intervalSeconds': 'En secondes. Une minute au minimum, une semaine au maximum.',
       'refresh.batchSize': 'Le nombre d’œuvres récupérées à nouveau à chaque réveil du planificateur.',
@@ -4332,10 +4360,13 @@ export const fr: Dict = {
       'tmdb.images.server': 'Chez ce serveur',
       'tmdb.relayMode.relay': 'Demander à TMDB',
       'tmdb.relayMode.local-first': 'Le catalogue d’abord',
+      'tmdb.relayMode.local-only': 'Le catalogue seul',
       'tvdb.relayMode.relay': 'Demander à TheTVDB',
       'tvdb.relayMode.local-first': 'Le catalogue d’abord',
+      'tvdb.relayMode.local-only': 'Le catalogue seul',
       'anilist.relayMode.relay': 'Demander à AniList',
       'anilist.relayMode.local-first': 'Le catalogue d’abord',
+      'anilist.relayMode.local-only': 'Le catalogue seul',
     },
     inherited: 'Hérité',
     inheritedHint: 'Suit la réponse du serveur.',

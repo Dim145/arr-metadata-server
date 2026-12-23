@@ -1,12 +1,14 @@
 /**
- * The operator's own Sonarr and Radarr, reached the other way.
+ * The operator's own Sonarr and Radarr, reached the other way — and their
+ * Plex Media Server.
  *
  * Elsewhere they ask and this server answers; here it asks them. First the
- * two connections, saved as one form — an address checked as an address, a
- * key that goes one way — each with a test that asks who answers. Then the
- * switch that tells them of a change, the seed that fills the catalogue from
- * their library, and what was told lately, with how each send went: a
- * failure is read here rather than hunted for in a log.
+ * three connections, saved as one form — an address checked as an address, a
+ * key or a token that goes one way — each with a test that asks who answers.
+ * Then the switch that tells them of a change, the seed that fills the
+ * catalogue from Sonarr's and Radarr's library, and what was told lately,
+ * with how each send went: a failure is read here rather than hunted for in
+ * a log.
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -40,13 +42,40 @@ import {
 import { ApiError, api } from '../../lib/api'
 import * as fmt from '../../lib/format'
 import { useI18n, type Dict } from '../../lib/i18n'
-import type { ArrApp, ArrConfiguration, ArrPush, ArrTest, Task } from '../../lib/types'
+import type {
+  ArrApp as GeneratedApp,
+  ArrConfiguration as GeneratedConfiguration,
+  ArrPush as GeneratedPush,
+  ArrTest as GeneratedTest,
+  Task,
+} from '../../lib/types'
 
-const APPS: ArrApp[] = ['sonarr', 'radarr']
-const NAMES: Record<ArrApp, string> = { sonarr: 'Sonarr', radarr: 'Radarr' }
-const PLACEHOLDERS: Record<ArrApp, string> = { sonarr: 'http://sonarr:8989', radarr: 'http://radarr:7878' }
+/*
+ * The three of them, Plex named here beside the two the generated types
+ * know: these read the same once the types are generated again from an API
+ * that names it, and are then theirs under other names.
+ */
+type ArrApp = GeneratedApp | 'plex'
+type ArrConnection = Omit<GeneratedConfiguration['sonarr'], 'app'> & { app: ArrApp }
+type ArrPush = Omit<GeneratedPush, 'app'> & { app: ArrApp }
+type ArrConfiguration = Omit<GeneratedConfiguration, 'sonarr' | 'radarr' | 'pushes'> &
+  Record<ArrApp, ArrConnection> & { pushes: ArrPush[] }
+/** What a test found: for Plex, also its libraries that take their metadata here. */
+type ArrTest = Omit<GeneratedTest, 'status'> & {
+  status?: (NonNullable<GeneratedTest['status']> & { libraries?: string[] | null }) | null
+}
 
-/** What the form holds for one of the two, before it is saved. */
+const APPS: ArrApp[] = ['sonarr', 'radarr', 'plex']
+const NAMES: Record<ArrApp, string> = { sonarr: 'Sonarr', radarr: 'Radarr', plex: 'Plex' }
+const PLACEHOLDERS: Record<ArrApp, string> = {
+  sonarr: 'http://sonarr:8989',
+  radarr: 'http://radarr:7878',
+  plex: 'http://plex:32400',
+}
+/** The field of a save its key travels in: Plex's is a token. */
+const SECRET_FIELDS: Record<ArrApp, string> = { sonarr: 'sonarrKey', radarr: 'radarrKey', plex: 'plexToken' }
+
+/** What the form holds for one of the three, before it is saved. */
 interface Draft {
   url: string
   /** The key as typed, when one is being typed; null keeps the one kept. */
@@ -59,7 +88,32 @@ function draftsOf(config: ArrConfiguration): Record<ArrApp, Draft> {
   return {
     sonarr: { url: config.sonarr.url, key: null, clearKey: false },
     radarr: { url: config.radarr.url, key: null, clearKey: false },
+    plex: { url: config.plex.url, key: null, clearKey: false },
   }
+}
+
+/** What the page calls the secret of a connection: an API key, or Plex's token. */
+function secretWords(app: ArrApp, t: Dict) {
+  const p = t.admin.arrPage
+  return app === 'plex'
+    ? {
+        label: p.token,
+        set: p.tokenSet,
+        removed: p.tokenRemoved,
+        keep: p.tokenKeep,
+        hint: p.tokenHint,
+        moved: p.tokenMoved,
+        typeInstead: p.tokenTypeInstead,
+      }
+    : {
+        label: p.key,
+        set: p.keySet,
+        removed: p.keyRemoved,
+        keep: p.keyKeep,
+        hint: p.keyHint,
+        moved: p.keyMoved,
+        typeInstead: p.keyTypeInstead,
+      }
 }
 
 /** The origin an address is at — its scheme, host and port — or null for what is no address. */
@@ -79,7 +133,7 @@ function originOf(address: string): string | null {
  * moved to another scheme, host or port needs its key typed again; an address
  * emptied takes the key along when saved.
  */
-function keyMoves(kept: ArrConfiguration[ArrApp], typed: string): boolean {
+function keyMoves(kept: ArrConnection, typed: string): boolean {
   if (!kept.keySet || !typed.trim()) return false
   const origin = originOf(kept.url)
   return origin === null || originOf(typed) !== origin
@@ -151,7 +205,7 @@ export function Arr() {
   )
 }
 
-/* ── The two connections ──────────────────────────────────────────────────── */
+/* ── The three connections ────────────────────────────────────────────────── */
 
 function Connections({ config }: { config: ArrConfiguration }) {
   const { t } = useI18n()
@@ -165,8 +219,8 @@ function Connections({ config }: { config: ArrConfiguration }) {
       for (const app of APPS) {
         const draft = drafts[app]
         body[`${app}Url`] = draft.url.trim()
-        if (draft.clearKey) body[`${app}Key`] = ''
-        else if (draft.key?.trim()) body[`${app}Key`] = draft.key.trim()
+        if (draft.clearKey) body[SECRET_FIELDS[app]] = ''
+        else if (draft.key?.trim()) body[SECRET_FIELDS[app]] = draft.key.trim()
       }
       return api.put<ArrConfiguration>('/admin/arr', body)
     },
@@ -236,6 +290,7 @@ function ConnectionPanel({
   const p = t.admin.arrPage
   const current = config[app]
   const name = NAMES[app]
+  const words = secretWords(app, t)
   // The key kept goes with its address: at another, it is typed again,
   // and an address removed takes it along when saved.
   const moved = keyMoves(current, draft.url)
@@ -262,7 +317,7 @@ function ConnectionPanel({
         action={<Lamp tone={current.ready ? 'moss' : 'faint'}>{current.ready ? p.ready : p.notReady}</Lamp>}
       />
       <div className="space-y-5 p-5">
-        <p className="text-xs leading-relaxed text-bone-faint">{p.connectionHint}</p>
+        <p className="text-xs leading-relaxed text-bone-faint">{app === 'plex' ? p.plexHint : p.connectionHint}</p>
 
         <FormField label={p.address} htmlFor={`arr-${app}-url`}>
           <Input
@@ -278,14 +333,14 @@ function ConnectionPanel({
 
         <div className="space-y-1.5">
           <label className="label block" htmlFor={`arr-${app}-key`}>
-            {p.key}
+            {words.label}
           </label>
           {current.keySet && (draft.clearKey || leaving) ? (
             <div className="flex flex-wrap items-center gap-2">
-              <Chip tone="accent">{p.keyRemoved}</Chip>
+              <Chip tone="accent">{words.removed}</Chip>
               {leaving ? null : (
                 <Button size="sm" variant="quiet" onClick={() => onChange({ ...draft, clearKey: false })}>
-                  {moved ? p.keyTypeInstead : p.keyKeep}
+                  {moved ? words.typeInstead : words.keep}
                 </Button>
               )}
             </div>
@@ -293,7 +348,7 @@ function ConnectionPanel({
             <div className="flex flex-wrap items-center gap-2">
               <Chip tone="provider">
                 <Glyph name="lock" className="size-3" />
-                {p.keySet}
+                {words.set}
               </Chip>
               <Button size="sm" onClick={() => onChange({ ...draft, key: '' })}>
                 {p.keyReplace}
@@ -317,12 +372,12 @@ function ConnectionPanel({
               {moved ? (
                 <p id={`arr-${app}-key-moved`} className="flex items-start gap-2 text-xs leading-relaxed text-brass">
                   <Glyph name="alert" className="mt-0.5 size-3.5 shrink-0" />
-                  {p.keyMoved}
+                  {words.moved}
                 </p>
               ) : null}
               {keptHere ? (
                 <Button size="sm" variant="quiet" onClick={() => onChange({ ...draft, key: null })}>
-                  {p.keyKeep}
+                  {words.keep}
                 </Button>
               ) : moved ? (
                 <Button size="sm" variant="quiet" onClick={() => onChange({ ...draft, key: null, clearKey: true })}>
@@ -331,7 +386,7 @@ function ConnectionPanel({
               ) : null}
             </div>
           )}
-          <p className="text-xs text-bone-faint">{p.keyHint}</p>
+          <p className="text-xs text-bone-faint">{words.hint}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -358,6 +413,19 @@ function ConnectionPanel({
             </span>
           ) : null}
         </div>
+        {/* Plex alone: which of its libraries a change is told to, as the test found them. */}
+        {test.data?.ok && test.data.status?.libraries ? (
+          test.data.status.libraries.length > 0 ? (
+            <p role="status" className="text-xs leading-relaxed break-words text-bone-dim">
+              {p.plexLibraries(test.data.status.libraries)}
+            </p>
+          ) : (
+            <p role="status" className="flex items-start gap-2 text-xs leading-relaxed text-brass">
+              <Glyph name="alert" className="mt-0.5 size-3.5 shrink-0" />
+              {p.plexNoLibrary}
+            </p>
+          )
+        ) : null}
       </div>
     </Panel>
   )
@@ -369,7 +437,7 @@ function Push({ config }: { config: ArrConfiguration }) {
   const { t } = useI18n()
   const p = t.admin.arrPage
   const queryClient = useQueryClient()
-  const connected = config.sonarr.ready || config.radarr.ready
+  const connected = APPS.some((app) => config[app].ready)
 
   const set = useMutation({
     mutationFn: (on: boolean) => api.put<ArrConfiguration>('/admin/arr', { pushRefresh: on }),

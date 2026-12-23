@@ -146,9 +146,10 @@ async fn stats(
 #[derive(Serialize, ToSchema)]
 pub struct Sources {
     /// `tmdb`, `tvdb`, `fanart`, `tvmaze`, `anilist`, `mal`, `tenrai`, `imdb`, `fankai`,
-    /// `fankaiwiki`, `animethemes`: those switched on and able to answer, in that order. `tenrai` stands
+    /// `fankaiwiki`, `animethemes`, `plex`: those switched on and able to answer, in that order. `tenrai` stands
     /// beside `mal` while MyAnimeList is reached through Tenrai, the mirror that serves
-    /// since Jikan's public API closed, so that it is credited for what it serves.
+    /// since Jikan's public API closed, so that it is credited for what it serves. `plex` is
+    /// Plex's theme library, a source of theme music; not the provider Plex Media Server calls.
     pub sources: Vec<&'static str>,
 }
 
@@ -191,6 +192,9 @@ async fn sources(State(state): State<AppState>) -> Json<Sources> {
             state.flag("fankai.enabled", false) && state.flag("fankai.wiki", false),
         ),
         (names::ANIMETHEMES, state.flag("animethemes.enabled", false)),
+        // Switched on, with a token to ask with and a store to keep the
+        // themes in: credited only where it can have given one.
+        (names::PLEX, crate::service::gather::plex_themes_on(&state)),
     ];
 
     Json(Sources {

@@ -92,6 +92,7 @@ const OPTIONAL: &[&str] = &[
     // No address: that one is not connected.
     "arr.sonarrUrl",
     "arr.radarrUrl",
+    "arr.plexUrl",
 ];
 
 /// The text settings that may run longer than a line, and how long. None
@@ -223,6 +224,20 @@ pub const REGISTRY: &[Definition] = &[
         scopes: SERVER_ONLY,
     },
     Definition {
+        // The Plex Media Server whose libraries take their metadata from
+        // this server's provider — `http://plex:32400` — asked to refresh an
+        // item once its work changes here.
+        key: "arr.plexUrl",
+        kind: Kind::Text,
+        scopes: SERVER_ONLY,
+    },
+    Definition {
+        // Its `X-Plex-Token`.
+        key: "arr.plexToken",
+        kind: Kind::Secret,
+        scopes: SERVER_ONLY,
+    },
+    Definition {
         // Ask them to read a work again once it changes here, rather than at
         // their next refresh; off until turned on.
         key: "arr.pushRefresh",
@@ -307,6 +322,13 @@ pub const REGISTRY: &[Definition] = &[
     Definition {
         // An anime's opening, from AnimeThemes, as its theme music.
         key: "animethemes.enabled",
+        kind: Kind::Bool,
+        scopes: SERVER_ONLY,
+    },
+    Definition {
+        // A series' theme music, from Plex's theme library: asked with the
+        // operator's Plex account token, which no setting holds.
+        key: "plex.themes",
         kind: Kind::Bool,
         scopes: SERVER_ONLY,
     },
@@ -488,10 +510,11 @@ pub const REGISTRY: &[Definition] = &[
     },
     Definition {
         // Whether the TMDB relay answers the works held here itself, in
-        // TMDB's shape, before asking TMDB: `relay` asks TMDB for all of it.
+        // TMDB's shape, before asking TMDB: `relay` asks TMDB for all of it,
+        // and `local-only` never asks TMDB at all.
         key: "tmdb.relayMode",
         kind: Kind::Choice {
-            options: &["relay", "local-first"],
+            options: &["relay", "local-first", "local-only"],
         },
         scopes: SERVER_ONLY,
     },
@@ -499,7 +522,7 @@ pub const REGISTRY: &[Definition] = &[
         // The same for the TheTVDB relay.
         key: "tvdb.relayMode",
         kind: Kind::Choice {
-            options: &["relay", "local-first"],
+            options: &["relay", "local-first", "local-only"],
         },
         scopes: SERVER_ONLY,
     },
@@ -507,7 +530,7 @@ pub const REGISTRY: &[Definition] = &[
         // The same for the AniList relay.
         key: "anilist.relayMode",
         kind: Kind::Choice {
-            options: &["relay", "local-first"],
+            options: &["relay", "local-first", "local-only"],
         },
         scopes: SERVER_ONLY,
     },

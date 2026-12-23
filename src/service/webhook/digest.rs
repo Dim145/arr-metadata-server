@@ -145,6 +145,7 @@ fn told_of(held: Waiting) -> Told {
         detail: Some(lines.join("\n")),
         at: held.first.at,
         count: Some(u32::try_from(total).unwrap_or(u32::MAX)),
+        data: None,
     }
 }
 
@@ -235,6 +236,7 @@ fn source_name(source: &str) -> &str {
         names::FANKAI => "Fankai",
         names::FANKAI_WIKI => "the Fankai wiki",
         names::ANIMETHEMES => "AnimeThemes",
+        names::PLEX => "Plex's theme library",
         other => other,
     }
 }
@@ -251,6 +253,7 @@ mod tests {
             detail: Some(format!("{named}: timed out")),
             at: at.into(),
             count: None,
+            data: None,
         }
     }
 

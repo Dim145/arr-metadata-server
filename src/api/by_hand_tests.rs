@@ -540,4 +540,40 @@ async fn seerr_finds_a_series_entered_by_hand_in_tmdbs_search_and_hands_it_to_so
     assert_eq!(show["tvdbId"], tvdb_id);
     assert_eq!(show["title"], "Wombelune");
     assert_eq!(show["episodes"].as_array().map(Vec::len), Some(2));
+
+    // With the catalogue alone (`local-only`), chosen through the same door
+    // and read at the next request: Seerr finds and reads the series the
+    // same, and what is held nowhere here is TMDB's own "not found" — where
+    // the catalogue first, with no key of TMDB's, has nobody to ask.
+    let (_, first) = get(&router, &format!("/3/tv/{handed}?language=en-US")).await;
+    let (status, _) = call(
+        &router,
+        "PUT",
+        "/api/v1/settings/server/-",
+        Some(json!({ "key": "tmdb.relayMode", "value": "local-only" })),
+    )
+    .await;
+    assert!(status.is_success(), "{status}");
+    let (status, found) = get(&router, "/3/search/tv?query=wombelune&language=en-US").await;
+    assert_eq!(status, StatusCode::OK, "{found}");
+    assert_eq!(found["results"][0]["id"], handed);
+    assert_eq!(found["total_results"], 1);
+    let (status, alone) = get(&router, &format!("/3/tv/{handed}?language=en-US")).await;
+    assert_eq!(status, StatusCode::OK, "{alone}");
+    assert_eq!(alone, first);
+    let (status, missing) = get(&router, "/3/tv/1396?language=en-US").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
+    assert_eq!(missing["status_code"], 34);
+    let (status, configuration) = get(&router, "/3/configuration").await;
+    assert_eq!(status, StatusCode::OK, "{configuration}");
+    assert!(configuration["images"]["secure_base_url"].is_string());
+    // A value no relay knows is refused by the registry.
+    let (status, _) = call(
+        &router,
+        "PUT",
+        "/api/v1/settings/server/-",
+        Some(json!({ "key": "tmdb.relayMode", "value": "offline" })),
+    )
+    .await;
+    assert!(status.is_client_error(), "{status}");
 }

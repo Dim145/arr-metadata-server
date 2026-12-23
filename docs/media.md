@@ -11,7 +11,8 @@ default: nothing is kept until it is asked for.
 - **What is kept.** The work's posters, backdrops, banners and logos, its
   seasons', its episodes' stills, its cast's photographs, its characters'
   pictures and their voices' portraits, the logos of the networks and
-  companies credited on it, and the theme music of a Fan-Kai or an anime; the poster and
+  companies credited on it, and the theme music of a Fan-Kai, of an anime, or
+  of a series from Plex's theme library; the poster and
   background of each TMDB collection kept. Never a trailer or a video. The
   cast's photographs — the characters' and the voices' with them — and the
   themes are each a switch on **Administration › Media**, where the store's

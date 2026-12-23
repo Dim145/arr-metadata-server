@@ -19,7 +19,7 @@ use bytes::Bytes;
 use crate::{
     db::repo::{
         self,
-        asset::{Asset, Claim, Kind, Stored, Thumb},
+        asset::{Asset, Claim, Kind, Status, Stored, Thumb, Wanted},
         job,
     },
     error::{AppError, AppResult},
@@ -115,6 +115,12 @@ pub async fn run(state: AppState) {
             }
         }
     }
+}
+
+/// One look at the line, as the worker takes it.
+#[cfg(test)]
+pub(crate) async fn pass(state: &AppState) -> Result<usize> {
+    batch(state).await
 }
 
 /// Fetch the next few in line. How many were taken.
@@ -302,17 +308,126 @@ async fn store_one(state: &AppState, asset: &Asset) -> Result<(), Trouble> {
         state.flag("media.webp", false),
     )
     .await?;
-    // Forgotten meanwhile, it is not remembered either: the bytes are the
-    // next sweep's to remove.
-    if repo::asset::mark_stored(&state.db, &asset.id, &kept.as_row()).await? {
-        settle(store, &kept).await;
-        note_copies(state, &kept).await;
+    note_kept(state, store, &asset.id, &asset.origin, &kept).await?;
+    Ok(())
+}
+
+/// Write on its row what was kept of a medium, and remember it. Forgotten
+/// meanwhile, it is not remembered either: the bytes are the next sweep's
+/// to remove.
+async fn note_kept(
+    state: &AppState,
+    store: &Store,
+    id: &str,
+    origin: &str,
+    kept: &Kept,
+) -> Result<()> {
+    if repo::asset::mark_stored(&state.db, id, &kept.as_row()).await? {
+        settle(store, kept).await;
+        note_copies(state, kept).await;
         state
             .media
-            .remember(&asset.origin, &kept.key, kept.thumb, kept.content_type);
+            .remember(origin, &kept.key, kept.thumb, kept.content_type);
         state.media.describe(&kept.key, kept.look());
     }
     Ok(())
+}
+
+/// File in the store what its source fetched itself, under the address a
+/// work keeps it by: a theme of Plex's library, whose address as a work
+/// keeps it answers nobody, and whose sound is fetched from one Plex signs
+/// for the day (`service::gather`). Filed as the worker files what it
+/// fetches — the row names the bytes before they are put — and not at all
+/// when the store holds it already.
+///
+/// Never the worker's to fetch: its row is held from the moment it is in
+/// line ([`hold_for_source`]).
+pub async fn file_from_source(
+    state: &AppState,
+    origin: &str,
+    wanted_by: Option<&str>,
+    bytes: Vec<u8>,
+    inspected: &file::Inspected,
+) -> Result<()> {
+    let store = state.media.store().context("no media store")?;
+    let Some(row) = hold_for_source(state, origin, inspected.kind, wanted_by).await? else {
+        return Ok(());
+    };
+    let (key, sha256) = file::key_for(&bytes, inspected.ext);
+    // The row names the bytes before they are put. One a worker took in the
+    // instant before it was held has been given up by now, as an address
+    // that answers nobody: in line again, for its key to be filed.
+    if !repo::asset::reserve_key(&state.db, &row.id, &key).await? {
+        repo::asset::retry(&state.db, &row.id).await?;
+        if !repo::asset::reserve_key(&state.db, &row.id, &key).await? {
+            anyhow::bail!("the row of what was fetched was forgotten meanwhile");
+        }
+    }
+    let kept = keep(
+        store,
+        key,
+        sha256,
+        Bytes::from(bytes),
+        inspected,
+        None,
+        false,
+    )
+    .await?;
+    note_kept(state, store, &row.id, origin, &kept).await
+}
+
+/// The row what a source fetches itself is filed under: in line, and held
+/// there as a worker holds what it is fetching, so that no worker takes it.
+/// One that did would try its address, be answered by nobody, and give the
+/// row up as failed while its bytes were being put — the theme then missing
+/// until the series' next refresh. `None` when the store holds it already,
+/// which this instance's index is then told.
+///
+/// Held by the worker's own claim, a moment after the row is written: the
+/// statement between the two is all a worker has to take it in, and one
+/// that does is made up for where the key is reserved
+/// ([`file_from_source`]).
+pub(crate) async fn hold_for_source(
+    state: &AppState,
+    origin: &str,
+    kind: Kind,
+    wanted_by: Option<&str>,
+) -> Result<Option<Asset>> {
+    let wanted = Wanted {
+        origin,
+        kind,
+        wanted_by,
+    };
+    let new = repo::asset::enqueue(&state.db, &[wanted]).await? > 0;
+    let row = repo::asset::by_origin(&state.db, origin)
+        .await?
+        .context("the row of what was fetched was forgotten meanwhile")?;
+    // Kept already, by another instance: only this one's index did not know.
+    if row.status == Status::Stored
+        && let (Some(key), Some(content_type)) = (&row.key, &row.content_type)
+    {
+        state.media.remember(origin, key, row.thumb, content_type);
+        return Ok(None);
+    }
+    // One given up on, or put off after a filing that never ended, is in
+    // line again: only one in line can be held.
+    if !new {
+        repo::asset::retry(&state.db, &row.id).await?;
+    }
+    // Not taken, it is held already — by that filing, or by the worker of
+    // the instant before — and filed all the same.
+    let claim = repo::asset::claim(
+        &state.db,
+        &row.id,
+        &state.coord.instance.name,
+        MAX_ATTEMPTS,
+        &retry_after(1),
+    )
+    .await?;
+    if claim != Claim::Taken {
+        tracing::debug!(?claim, "the row of what a source fetched was held already");
+    }
+    Ok(Some(row))
 }
 
 /// What was kept of some bytes.

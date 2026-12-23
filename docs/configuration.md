@@ -144,6 +144,7 @@ OpenTelemetry collector. These are OpenTelemetry's own variables; see
 | `AMS_FANART_API_KEY` (`FANARTTV_API_KEY`) | unset | Fanart.tv's key, for logos, clearart and banners. |
 | `AMS_FANART_ENABLED` | `true` | Fanart.tv as a source, once it has a key. |
 | `AMS_MAL_CLIENT_ID` (`MAL_CLIENT_ID`) | unset | MyAnimeList's client id: its own API is asked rather than Tenrai. |
+| `AMS_PLEX_TOKEN` (`PLEX_TOKEN`) | unset | A Plex account token, for [Plex's theme library](sources.md#plexs-theme-library): sent to Plex's metadata service alone, and only while `plex.themes` is on. Read from the environment alone, masked in the log. |
 | `AMS_TMDB_PASSTHROUGH` | `true` | The TMDB relay, `/3/` and `/4/`, and TMDB's pictures under `/tmdb-images/`: `false` answers `503` to all of it. |
 | `AMS_TVDB_PASSTHROUGH` | `true` | The TheTVDB relay, `/v4/`: `false` answers `503` to all of it. |
 | `AMS_ANILIST_PASSTHROUGH` | `true` | The AniList relay, `graphql.anilist.co`: `false` answers `503` to all of it. |
@@ -155,7 +156,8 @@ These give a setting its first value, and are not read again once it has one —
 `AMS_RADARR_METADATA_FALLBACK` and `AMS_RADARR_METADATA_ENRICH` (`true`),
 `AMS_SONARR_SCENE_MAPPINGS` (`false`), `AMS_SONARR_SCENE_MAPPING_SEARCH` (`true`),
 `AMS_TVMAZE_ENABLED`, `AMS_ANILIST_ENABLED`, `AMS_MAL_ENABLED`, `AMS_IMDB_ENABLED`,
-`AMS_FANKAI_ENABLED`, `AMS_FANKAI_WIKI_ENABLED` and `AMS_ANIMETHEMES_ENABLED` (`false`),
+`AMS_FANKAI_ENABLED`, `AMS_FANKAI_WIKI_ENABLED`, `AMS_ANIMETHEMES_ENABLED` and
+`AMS_PLEX_THEMES_ENABLED` (`false`),
 `AMS_PROVIDER_PRIORITY`,
 `AMS_REFRESH_ENABLED` (`true`), `AMS_REFRESH_INTERVAL` (`900`), `AMS_REFRESH_BATCH_SIZE` (`25`),
 `AMS_REFRESH_CONTINUING_TTL` (`21600`) and `AMS_REFRESH_ENDED_TTL` (`604800`).
@@ -164,8 +166,8 @@ These give a setting its first value, and are not read again once it has one —
 
 Each provider is asked at its own address unless one is given. An address given may be
 anywhere — a mirror on the same machine included; where it redirects is judged as any other
-address the server fetches, and TMDB, Fanart.tv, TheTVDB and MyAnimeList, which a key or a
-client id travels to, are followed only within the origin first asked: an upstream that
+address the server fetches, and TMDB, Fanart.tv, TheTVDB, MyAnimeList and Plex, which a key,
+a client id or a token travels to, are followed only within the origin first asked: an upstream that
 redirects `http://` to `https://` must be given as `https://`. See
 [If you redirect at the resolver](integration.md#if-you-redirect-at-the-resolver).
 
@@ -187,6 +189,7 @@ redirects `http://` to `https://` must be given as `https://`. See
 | `AMS_FANKAI_UPSTREAM` | `https://metadata.fankai.fr` |
 | `AMS_FANKAI_WIKI_UPSTREAM` | `https://fan-kai.fandom.com/fr/api.php` |
 | `AMS_ANIMETHEMES_UPSTREAM` | `https://rs.animethemes.moe/graphql` |
+| `AMS_PLEX_THEMES_UPSTREAM` | `https://metadata.provider.plex.tv` |
 | `AMS_ANIME_MAPPING_URL` | `https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json` |
 | `AMS_WIKIDATA_ENDPOINT` | `https://query.wikidata.org/sparql` |
 

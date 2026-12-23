@@ -165,10 +165,14 @@ pub fn plan(item: &MediaItem) -> Vec<Download> {
     }
 
     // The theme, where one is known. `theme.mp3` beside the show's documents is
-    // what Plex's local assets, Jellyfin and Kodi's theme add-ons play; the
-    // last two play a `theme.ogg` as well, which an opening of AnimeThemes' is.
+    // what Plex's local assets, Jellyfin and Kodi's theme add-ons play — a
+    // theme of Plex's own library is one; the last two play a `theme.ogg` as
+    // well, which an opening of AnimeThemes' is. A theme of Plex's that the
+    // media store does not hold is left out: its address answers nobody
+    // without Plex's signature, and the series' next refresh keeps it again.
     if item.kind == MediaKind::Series
         && let Some(url) = item.theme_music.as_deref().filter(|u| !u.trim().is_empty())
+        && !crate::providers::plex::is_unsigned_theme(url)
     {
         let path = format!("{folder}/theme.{}", sound_extension(url));
         if taken.insert(path.clone()) {
@@ -624,12 +628,30 @@ mod tests {
                 "theme.mp3",
             ),
             ("https://x.invalid/theme.php", "theme.mp3"),
+            // A theme of Plex's library, as the media store serves it.
+            (
+                "/media/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08.mp3",
+                "theme.mp3",
+            ),
         ] {
             item.theme_music = Some(url.into());
             let planned = plan(&item);
             assert_eq!(planned[0].path, format!("series/breaking-bad-2008/{name}"));
             assert_eq!(kind_of(&planned[0]), Kind::Audio);
         }
+    }
+
+    /// A theme of Plex's library that the media store does not hold is not
+    /// planned: its address answers only when Plex signs it.
+    #[test]
+    fn a_theme_of_plexs_that_is_not_kept_is_left_out() {
+        let mut item = series();
+        item.theme_music = Some("https://tvthemes.plexapp.com/5d9c086c46115600200aa2fe.mp3".into());
+        assert!(
+            plan(&item).iter().all(|d| !d.path.contains("theme.")),
+            "{:?}",
+            plan(&item).iter().map(|d| &d.path).collect::<Vec<_>>()
+        );
     }
 
     #[test]

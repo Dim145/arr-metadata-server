@@ -341,6 +341,7 @@ const PROVIDERS: Record<string, string> = {
   imdb: 'IMDb',
   mal: 'MyAnimeList',
   metacritic: 'Metacritic',
+  plex: 'Plex',
   radarr: 'Radarr',
   rottenTomatoes: 'Rotten Tomatoes',
   skyhook: 'Skyhook',

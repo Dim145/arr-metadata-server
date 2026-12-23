@@ -1,8 +1,10 @@
-//! What was told to Sonarr and Radarr lately, and how it went.
+//! What was told to Sonarr, Radarr and Plex lately, and how it went.
 //!
-//! One row a work, written when its command was sent or could not be; the
-//! page lists the newest. Only the latest [`KEPT`] stay: this is a view of
-//! what happened lately, not a record anybody audits — the log has the rest.
+//! One row a work, written when its command was sent or could not be — for
+//! Plex, one row for each item of its libraries the work is filed under,
+//! each being asked on its own; the page lists the newest. Only the latest
+//! [`KEPT`] stay: this is a view of what happened lately, not a record
+//! anybody audits — the log has the rest.
 
 use anyhow::Result;
 use serde::Serialize;
@@ -66,16 +68,18 @@ pub struct Push {
     pub media_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// The id the work is served under.
+    /// The id the work is served under, to Sonarr or Radarr. Plex is served
+    /// it under a rating key, which is no number: the detail names it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_id: Option<i64>,
-    /// Its own id there, when it holds the work.
+    /// Its own id there, when it holds the work: Plex's ratingKey, for Plex.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arr_id: Option<i64>,
     pub outcome: Outcome,
     /// Why it was told: `lock`, `edit`, `sync`, `refresh`.
     pub reasons: Vec<String>,
-    /// The command it went in, or what went wrong.
+    /// The command it went in — for Plex, the rating key the item is filed
+    /// under and its library — or what went wrong.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }
@@ -141,8 +145,9 @@ pub async fn latest(db: &Db, limit: i64) -> Result<Vec<Push>> {
 
     let mut pushes = Vec::with_capacity(rows.len());
     for row in &rows {
-        // Only ever written for Sonarr or Radarr: a row naming another app
-        // is a later version's, which this one has no place for on the page.
+        // Only ever written for Sonarr, Radarr or Plex: a row naming another
+        // app is a later version's, which this one has no place for on the
+        // page.
         let app = row.text("app")?;
         let Some(app) = App::ALL.into_iter().find(|known| known.as_str() == app) else {
             continue;

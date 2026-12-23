@@ -1668,8 +1668,15 @@ fn absolute(origin: &str, url: &str) -> String {
     }
 }
 
+/// The theme Plex is to play: the copy kept here, or the address a source
+/// gave. Never one of Plex's own theme library as a work keeps it, without
+/// its signature — it answers Plex 403 as it answers anybody, and a series
+/// whose copy the media store no longer holds has no theme to give until
+/// its next refresh keeps it again.
 fn theme(item: &MediaItem, drawn: &Drawn<'_>) -> Option<String> {
-    text(item.theme_music.as_deref()).map(|url| absolute(drawn.origin, &url))
+    text(item.theme_music.as_deref())
+        .filter(|url| !crate::providers::plex::is_unsigned_theme(url))
+        .map(|url| absolute(drawn.origin, &url))
 }
 
 /// The cast and the crew, in the order the catalogue keeps them: the actors
@@ -2060,6 +2067,34 @@ mod tests {
             updated_at: "2026-10-19T00:00:00.000Z".into(),
             episodes: vec![place(1002, 1, 1), place(1001, 1, 2), place(2001, 2, 1)],
         }]
+    }
+
+    /// Plex is given the theme a series is served with — the copy kept
+    /// here, under the address this server is reached at, or a source's own
+    /// — and none where that is its own theme library's address without a
+    /// signature, which would answer it 403.
+    #[test]
+    fn a_theme_plex_could_not_fetch_is_not_given_to_it() {
+        let mut it = series();
+        let drawn = drawn("eng");
+
+        it.theme_music = Some("/media/ba7816bf8f01cfea.mp3".into());
+        assert_eq!(
+            theme(&it, &drawn).as_deref(),
+            Some("http://ams.lan:8479/media/ba7816bf8f01cfea.mp3")
+        );
+        it.theme_music = Some("https://a.animethemes.moe/Kenshin-OP1.ogg".into());
+        assert_eq!(theme(&it, &drawn), it.theme_music);
+
+        // Plex's own, as the work keeps it: the store holds no copy of it.
+        for unanswering in [
+            "https://tvthemes.plexapp.com/5d9c086c46115600200aa2fe.mp3",
+            "  https://tvthemes.plexapp.com/5d9c086c46115600200aa2fe.mp3 ",
+            "HTTPS://TVTHEMES.PLEXAPP.COM/5d9c086c46115600200aa2fe.mp3#t=1",
+        ] {
+            it.theme_music = Some(unanswering.into());
+            assert_eq!(theme(&it, &drawn), None, "{unanswering}");
+        }
     }
 
     #[test]

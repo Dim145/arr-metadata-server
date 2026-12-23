@@ -18,6 +18,12 @@ export interface paths {
          *     the entries of the answer.
          * @description Only reached by the name `graphql.anilist.co`, on the clients' door: the
          *     interface's door serves its own page at this path.
+         *
+         *     Where AniList is never asked (`anilist.relayMode = local-only`), every
+         *     answer is this server's: an entry held here in AniList's shape, AniList's
+         *     own 404 `Not Found.` for any other, the entries held here alone in a
+         *     search or a page, and a 403 for a mutation or for anything of an account.
+         *     A token of somebody's own goes nowhere.
          */
         post: operations["anilist_relay"];
         delete?: never;
@@ -56,6 +62,12 @@ export interface paths {
          *     `/3/trending/{movie,tv,all}/{window}` and `/3/discover/{movie,tv}`.
          *     `/3/configuration` gives this server's gate as the address of TMDB's
          *     pictures where an administrator chose so (`tmdb.images = server`).
+         *
+         *     Where TMDB is never asked (`tmdb.relayMode = local-only`), every answer
+         *     is this server's: a work held here as the catalogue writes it, TMDB's own
+         *     404 for any other, the catalogue's works alone in a search or a list, a
+         *     reference list as it was last kept or as it is written here, and a 403
+         *     for what belongs to an account or a session.
          */
         get: operations["tmdb_proxy"];
         put?: never;
@@ -295,8 +307,9 @@ export interface paths {
         };
         get: operations["arr_configuration"];
         /**
-         * Connect Sonarr and Radarr, and say whether a change is told to them. Each
-         *     field left out stays; all of it is checked before any of it is written.
+         * Connect Sonarr, Radarr and Plex, and say whether a change is told to
+         *     them. Each field left out stays; all of it is checked before any of it is
+         *     written.
          * @description A key is kept for the origin it was given with — the address's scheme,
          *     host and port. An address moved to another origin is refused unless the
          *     key comes with it (or is emptied); an address removed takes the key with
@@ -324,6 +337,9 @@ export interface paths {
          *     address and the key given, or the stored ones: to check a connection
          *     before relying on it. The key kept is tried only at the origin it was
          *     kept for: another address is tried with the key given with it.
+         * @description Plex is asked who it is — `/identity` — and for its libraries, which say
+         *     whether its token is taken: the answer lists those that take their
+         *     metadata from this server (`libraries`), the ones a change is told to.
          */
         post: operations["arr_test"];
         delete?: never;
@@ -2276,8 +2292,8 @@ export interface paths {
          *     Plex alike. The merged work stays as a tombstone, hidden from every list,
          *     until the merge is undone (`merge.undoDays`). Written to the survivor's
          *     journal (`merge`) and the audit trail (`item.merged`, with what the
-         *     survivor was and became); told to Sonarr or Radarr under both ids when
-         *     `arr.pushRefresh` is on.
+         *     survivor was and became); told to Sonarr or Radarr under both ids, and to
+         *     Plex under the keys of both, when `arr.pushRefresh` is on.
          */
         post: operations["merge_merge_into"];
         delete?: never;
@@ -4367,6 +4383,12 @@ export interface paths {
          *     client`), a key issued here is refused with a 401 that says why, and any
          *     other is signed in with at TheTVDB. The key may be named `apikey`, as
          *     TheTVDB documents it, or `apiKey`, as Seerr writes it.
+         *
+         *     Where TheTVDB is never asked (`tvdb.relayMode = local-only`), nobody is
+         *     signed in there: a key TheTVDB would have judged is taken as the
+         *     client's token as one issued here is, where the surface lets its caller
+         *     through by address — the reads that follow are answered here, and need
+         *     no token of TheTVDB's.
          */
         post: operations["thetvdb_login"];
         delete?: never;
@@ -4410,6 +4432,12 @@ export interface paths {
          *     on its first page, and alone when TheTVDB fails. A work's text in a
          *     language held nowhere here is TheTVDB's, or its 404 for a work it does
          *     not know.
+         *
+         *     Where TheTVDB is never asked (`tvdb.relayMode = local-only`), every
+         *     answer is this server's: a work held here as above, TheTVDB's own 404
+         *     for any other, the catalogue's works alone in a search, `updates` as the
+         *     works changed here, and a reference list as it was last kept, as it is
+         *     written here, or empty.
          *
          *     Every v4 path is accepted; see TheTVDB's own documentation for their
          *     shapes. The documents about a work of this catalogue are the ones patched:
@@ -4587,13 +4615,18 @@ export interface components {
             refused: number;
         };
         /**
-         * @description Sonarr or Radarr.
+         * @description Sonarr, Radarr or a Plex Media Server.
          * @enum {string}
          */
-        App: "sonarr" | "radarr";
+        App: "sonarr" | "radarr" | "plex";
         ArrConfiguration: {
             sonarr: components["schemas"]["ArrConnection"];
             radarr: components["schemas"]["ArrConnection"];
+            /**
+             * @description The Plex Media Server whose libraries take their metadata from this
+             *     server's provider.
+             */
+            plex: components["schemas"]["ArrConnection"];
             /** @description Whether a change here is told to them. */
             pushRefresh: boolean;
             /** @description Works changed here and not told yet, on the instance answering. */
@@ -4601,12 +4634,12 @@ export interface components {
             /** @description The latest works told of, newest first. */
             pushes: components["schemas"]["ArrPush"][];
         };
-        /** @description One of the two, as set. */
+        /** @description One of the three, as set. */
         ArrConnection: {
             app: components["schemas"]["App"];
             /** @description The address set, or empty. */
             url: string;
-            /** @description Whether a key is kept. It is never sent back. */
+            /** @description Whether a key is kept — for Plex, its token. It is never sent back. */
             keySet: boolean;
             /** @description An address and a key both set: this server reaches it. */
             ready: boolean;
@@ -4620,18 +4653,22 @@ export interface components {
             title?: string | null;
             /**
              * Format: int64
-             * @description The id the work is served under.
+             * @description The id the work is served under, to Sonarr or Radarr. Plex is served
+             *     it under a rating key, which is no number: the detail names it.
              */
             clientId?: number | null;
             /**
              * Format: int64
-             * @description Its own id there, when it holds the work.
+             * @description Its own id there, when it holds the work: Plex's ratingKey, for Plex.
              */
             arrId?: number | null;
             outcome: components["schemas"]["ArrPushOutcome"];
             /** @description Why it was told: `lock`, `edit`, `sync`, `refresh`. */
             reasons: string[];
-            /** @description The command it went in, or what went wrong. */
+            /**
+             * @description The command it went in — for Plex, the rating key the item is filed
+             *     under and its library — or what went wrong.
+             */
             detail?: string | null;
         };
         /**
@@ -4641,20 +4678,26 @@ export interface components {
         ArrPushOutcome: "sent" | "absent" | "failed";
         /** @description What a status says of the one that answered. */
         ArrStatus: {
-            /** @description `Sonarr` or `Radarr`. */
+            /** @description `Sonarr`, `Radarr` or `Plex Media Server`. */
             appName: string;
             version: string;
             /** @description The name it was given, when it was given one. */
             instanceName?: string | null;
+            /**
+             * @description Plex alone: its libraries that take their metadata from this server,
+             *     by their titles — the ones a change is told to. None of them, and
+             *     nothing here is ever refreshed there.
+             */
+            libraries?: string[] | null;
         };
         ArrTest: {
             app: components["schemas"]["App"];
             /** @description The address to try; the stored one when left out. */
             url?: string | null;
             /**
-             * @description The key to try with; the stored one when left out — which is tried
-             *     only at the origin it was kept for, the stored address's scheme, host
-             *     and port.
+             * @description The key to try with — for Plex, its token; the stored one when left
+             *     out — which is tried only at the origin it was kept for, the stored
+             *     address's scheme, host and port.
              */
             key?: string | null;
         };
@@ -4678,6 +4721,10 @@ export interface components {
             sonarrKey?: string | null;
             radarrUrl?: string | null;
             radarrKey?: string | null;
+            /** @description Where the Plex Media Server is reached: `http://plex:32400`. */
+            plexUrl?: string | null;
+            /** @description Its token, kept and moved as a key is. */
+            plexToken?: string | null;
             pushRefresh?: boolean | null;
         };
         Asset: {
@@ -7395,7 +7442,9 @@ export interface components {
             /**
              * @description Where the work's theme music is, as its provider keeps it: an address,
              *     like an image's. Fankai keeps one for every Fan-Kai, AnimeThemes the
-             *     openings of anime.
+             *     openings of anime, Plex's theme library half a minute for many a
+             *     series — under an address that answers only when Plex signs it, so
+             *     that one is served from the media store or not at all.
              */
             themeMusic?: string | null;
             /**
@@ -9644,9 +9693,10 @@ export interface components {
         Sources: {
             /**
              * @description `tmdb`, `tvdb`, `fanart`, `tvmaze`, `anilist`, `mal`, `tenrai`, `imdb`, `fankai`,
-             *     `fankaiwiki`, `animethemes`: those switched on and able to answer, in that order. `tenrai` stands
+             *     `fankaiwiki`, `animethemes`, `plex`: those switched on and able to answer, in that order. `tenrai` stands
              *     beside `mal` while MyAnimeList is reached through Tenrai, the mirror that serves
-             *     since Jikan's public API closed, so that it is credited for what it serves.
+             *     since Jikan's public API closed, so that it is credited for what it serves. `plex` is
+             *     Plex's theme library, a source of theme music; not the provider Plex Media Server calls.
              */
             sources: string[];
         };
@@ -10310,7 +10360,8 @@ export interface components {
             token?: string | null;
             /**
              * @description The events it is told of; `*` for every one. Left out on a new one,
-             *     what enters and leaves the catalogue.
+             *     what enters and leaves the catalogue and what a refresh finds that a
+             *     person waits for: a season added, a status changed, a date moved.
              */
             events?: string[] | null;
             enabled?: boolean | null;
@@ -10326,8 +10377,9 @@ export interface components {
         /** @description Every name a destination can be told of, besides `*`. */
         WebhookEvents: {
             /**
-             * @description What happens on its own: a refresh failed, a medium given up on, a
-             *     newer release out.
+             * @description What happens on its own: a season a refresh brought, a status or a
+             *     date it changed, a refresh failed, a medium given up on, a newer
+             *     release out.
              */
             facts: string[];
             /** @description The actions of the audit trail, in the order its filter offers them. */
@@ -10359,6 +10411,14 @@ export interface components {
              *     a destination — when there are more than one.
              */
             count?: number | null;
+            /**
+             * @description What it says in fields, for a program to read beside the line of its
+             *     detail: the work and what a refresh changed of it, for the facts a
+             *     refresh finds (`changes`). A standard destination is posted them in
+             *     its `data`, beside the actor, the target and the detail; a `json`
+             *     one, as `data`.
+             */
+            data?: Record<string, unknown> | null;
         };
         /**
          * @description Why a test was not sent.
@@ -19479,7 +19539,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description TMDB has no such picture at that size */
+            /** @description TMDB has no such picture at that size; or, with `tmdb.relayMode = local-only`, no copy of it is kept here, and TMDB is not asked */
             404: {
                 headers: {
                     [name: string]: unknown;

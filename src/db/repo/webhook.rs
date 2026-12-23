@@ -163,6 +163,20 @@ pub async fn enabled(db: &Db) -> Result<Vec<Destination>> {
     Ok(rows.iter().map(destination).collect::<Result<_, _>>()?)
 }
 
+/// The events each destination switched on is told of, and nothing else of
+/// any: one column of a table of a few rows. What is asked before a work is
+/// read to find what a refresh changes of it, where the destinations as an
+/// instance last read them may not be the destinations any more.
+pub async fn events_wanted(db: &Db) -> Result<Vec<Vec<String>>> {
+    let rows = sqlx::query(db.sql("SELECT events FROM webhook_destination WHERE enabled = 1"))
+        .fetch_all(db.pool())
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|row| row.text_list("events"))
+        .collect::<Result<_, _>>()?)
+}
+
 pub async fn find(db: &Db, id: &str) -> Result<Option<Destination>> {
     let row = sqlx::query(db.sql(&format!(
         "SELECT {DESTINATION_COLUMNS} FROM webhook_destination WHERE id = ?"
@@ -335,6 +349,60 @@ pub async fn enqueue(
     payload: &str,
     most_pending: i64,
 ) -> Result<bool> {
+    let owing = Owing {
+        id: &new_id(),
+        destination_id,
+        message_id,
+        event,
+        payload,
+    };
+    put_in_line(db, &owing, most_pending).await
+}
+
+/// A delivery to put in line.
+pub struct Owing<'a> {
+    pub id: &'a str,
+    pub destination_id: &'a str,
+    pub message_id: &'a str,
+    pub event: &'a str,
+    pub payload: &'a str,
+}
+
+/// What became of a delivery owed once.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Once {
+    /// Put in line.
+    Owed,
+    /// In the table already, under its id: whoever found the same thing
+    /// first owed it.
+    Already,
+    /// Not put in line: the destination has `most_pending` waiting.
+    Full,
+}
+
+/// [`enqueue`], under an id that says what is owed and to whom, for what can
+/// be found twice: two refreshes of one work made at once, by two instances,
+/// both find what changed of it. The first to write the delivery owes it; the
+/// second finds it written and writes nothing — whatever became of it since,
+/// sent or given up on.
+pub async fn enqueue_once(db: &Db, owing: &Owing<'_>, most_pending: i64) -> Result<Once> {
+    if put_in_line(db, owing, most_pending).await? {
+        return Ok(Once::Owed);
+    }
+    let held: Option<String> =
+        sqlx::query_scalar(db.sql("SELECT id FROM webhook_delivery WHERE id = ?"))
+            .bind(owing.id)
+            .fetch_optional(db.pool())
+            .await?;
+    Ok(match held {
+        Some(_) => Once::Already,
+        None => Once::Full,
+    })
+}
+
+/// Write a delivery, due at once, unless its destination has `most_pending`
+/// waiting or one is written under its id already. Whether it was written.
+async fn put_in_line(db: &Db, owing: &Owing<'_>, most_pending: i64) -> Result<bool> {
     let at = now();
     let done = sqlx::query(db.sql(
         "INSERT INTO webhook_delivery
@@ -342,17 +410,18 @@ pub async fn enqueue(
               next_attempt_at, created_at, updated_at)
          SELECT ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?
          WHERE (SELECT COUNT(*) FROM webhook_delivery
-                WHERE destination_id = ? AND status = 'pending') < ?",
+                WHERE destination_id = ? AND status = 'pending') < ?
+         ON CONFLICT (id) DO NOTHING",
     ))
-    .bind(new_id())
-    .bind(destination_id)
-    .bind(message_id)
-    .bind(event)
-    .bind(payload)
+    .bind(owing.id)
+    .bind(owing.destination_id)
+    .bind(owing.message_id)
+    .bind(owing.event)
+    .bind(owing.payload)
     .bind(&at)
     .bind(&at)
     .bind(&at)
-    .bind(destination_id)
+    .bind(owing.destination_id)
     .bind(most_pending)
     .execute(db.pool())
     .await?;

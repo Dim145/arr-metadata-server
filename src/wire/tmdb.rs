@@ -2610,6 +2610,86 @@ pub fn not_found() -> Value {
     })
 }
 
+/// What TMDB answers a request that appends more than [`MOST_APPENDED`]
+/// documents to one, with a `400`: status 27.
+pub fn too_many_appended() -> Value {
+    json!({
+        "success": false,
+        "status_code": 27,
+        "status_message": "Too many append to response objects: The maximum number of remote calls is 20.",
+    })
+}
+
+/// A page of results this server lists itself: TMDB's twenty a page, the
+/// page asked, and the count of everything the list holds.
+pub fn page_of(page: i64, results: Vec<Value>, total: i64) -> Value {
+    let total = total.max(0);
+    json!({
+        "page": page,
+        "results": results,
+        "total_pages": (total + PAGE_SIZE - 1) / PAGE_SIZE,
+        "total_results": total,
+    })
+}
+
+/// How many results a page of TMDB's holds.
+pub const PAGE_SIZE: i64 = 20;
+
+// ─── the reference lists this server writes itself ───────────────────────────
+
+/// TMDB's list of genres of a kind of work (`/3/genre/{movie,tv}/list`),
+/// from the ids and the names held here: in French where French is asked,
+/// else in English, as TMDB names a genre it has no name for in a language.
+pub fn genre_list(kind: MediaKind, language: &Language) -> Value {
+    let genres: Vec<Value> = genre_table(kind)
+        .iter()
+        .map(|(id, english, french)| {
+            let name = if language.code == "fr" {
+                french
+            } else {
+                english
+            };
+            json!({ "id": id, "name": name })
+        })
+        .collect();
+    json!({ "genres": genres })
+}
+
+/// TMDB's configuration (`/3/configuration`) as this server writes it where
+/// it never kept TMDB's own: where TMDB serves its pictures and the sizes it
+/// serves them at, which have not changed in years, and no key of a change —
+/// this server lists the works changed, not what changed of them.
+pub fn configuration() -> Value {
+    json!({
+        "images": {
+            "base_url": "http://image.tmdb.org/t/p/",
+            "secure_base_url": TMDB_PICTURES,
+            "backdrop_sizes": ["w300", "w780", "w1280", "original"],
+            "logo_sizes": ["w45", "w92", "w154", "w185", "w300", "w500", "original"],
+            "poster_sizes": ["w92", "w154", "w185", "w342", "w500", "w780", "original"],
+            "profile_sizes": ["w45", "w185", "h632", "original"],
+            "still_sizes": ["w92", "w185", "w300", "original"],
+        },
+        "change_keys": [],
+    })
+}
+
+/// The smallest document TMDB's clients read at a path of its reference
+/// lists, for one this server neither kept nor writes itself: an empty list
+/// in the shape of that path. None for a path that is no reference list of
+/// TMDB's.
+pub fn empty_reference(path: &str) -> Option<Value> {
+    let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
+    match segments.as_slice() {
+        // Countries, jobs, languages, primary translations, time zones: each
+        // a bare list.
+        ["3", "configuration", _] => Some(json!([])),
+        ["3", "certification", "movie" | "tv", "list"] => Some(json!({ "certifications": {} })),
+        ["3", "watch", "providers", "regions" | "movie" | "tv"] => Some(json!({ "results": [] })),
+        _ => None,
+    }
+}
+
 /// A work as a page of results lists it — a search's, `find`'s — with its
 /// kind beside it where the page lists several (`media_type`).
 pub fn result(work: &Work, media_type: bool) -> Value {

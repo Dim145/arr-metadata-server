@@ -612,6 +612,13 @@ pub(crate) async fn persist_as(
         true => None,
     };
 
+    // The work held, as it is served now: set beside what is served once it
+    // is written, for what a person is told of (`webhook::changes`).
+    let served = match held.is_some() {
+        true => webhook::changes::before(state, &item.id).await,
+        false => None,
+    };
+
     // What the write keeps when every provider came back without it is still
     // whoever gave it before. Read under the lock every writer of the record
     // takes, and written in the same transaction as the work.
@@ -672,7 +679,10 @@ pub(crate) async fn persist_as(
         webhook::refresh_failed(state, &item.id, Some(&item), error);
     }
 
-    after_write(state, &item.id, snapshots).await
+    // Another source's episode list in the place of the one held: the
+    // refresh says so, or who the list is from before and after does.
+    let rebased = numbering.is_some() || webhook::changes::handed_over(was.as_ref(), &provenance);
+    after_write_telling(state, &item.id, snapshots, served, rebased).await
 }
 
 /// What became of a sync's write.
@@ -746,6 +756,10 @@ pub async fn persist_sync(
 
     let _writing = WRITING.lock(&item.id).await;
 
+    // As it is served now, for what a person is told of once it is written:
+    // a sync asks sources again as a refresh does (`webhook::changes`).
+    let served = webhook::changes::before(state, &item.id).await;
+
     let written = repo::item::upsert_unchanged(
         &state.db,
         repo::item::ItemWrite {
@@ -761,9 +775,9 @@ pub async fn persist_sync(
         repo::item::Conditional::Written => {
             journal(state, &item.id, &changed).await;
             crate::arr::renumber::tell(state, &item, &moved).await;
-            after_write(state, &item.id, snapshots)
-                .await
-                .map(|item| SyncWrite::Written(Box::new(item)))
+            let rebased = webhook::changes::handed_over(Some(was), provenance);
+            let written = after_write_telling(state, &item.id, snapshots, served, rebased).await?;
+            Ok(SyncWrite::Written(Box::new(written)))
         }
         repo::item::Conditional::Changed => Ok(SyncWrite::Changed),
         repo::item::Conditional::Gone => Ok(SyncWrite::Gone),
@@ -972,6 +986,39 @@ async fn after_write(
     state.media.enqueue_for(state, &item).await;
 
     Ok(item)
+}
+
+/// [`after_write`] for a refresh or a sync, and what the write changed of
+/// the work for somebody who follows it (`webhook::changes`): a season it
+/// gained, its status, a day to come that moved. `served` is the work as it
+/// was served before the write, `rebased` whether its episodes are another
+/// source's list now.
+///
+/// Told whether or not what follows the write went well. The work is
+/// written by then: were a failure here to keep it quiet, the next refresh
+/// would start from the work as written and find nothing changed — the
+/// season would never be told of. The failure is returned as it came.
+async fn after_write_telling(
+    state: &AppState,
+    id: &str,
+    snapshots: &[(String, String)],
+    served: Option<webhook::changes::Before>,
+    rebased: bool,
+) -> Result<MediaItem> {
+    match after_write(state, id, snapshots).await {
+        Ok(written) => {
+            webhook::changes::tell(state, served, &written, rebased).await;
+            Ok(written)
+        }
+        Err(e) => {
+            // Written all the same, and the step that lets go of the copy
+            // kept of the work as it was may be one that was not reached:
+            // the read made before the write has just kept that copy again.
+            state.caches.touched(id).await;
+            webhook::changes::tell_as_written(state, served, id, rebased).await;
+            Err(e)
+        }
+    }
 }
 
 /// When this work should next be refetched.
@@ -2058,6 +2105,7 @@ mod testing {
             &mut config.fankai.upstream,
             &mut config.fankai_wiki.upstream,
             &mut config.animethemes.upstream,
+            &mut config.plex_themes.upstream,
             &mut config.imdb.datasets,
             &mut config.anime_mapping.url,
         ] {

@@ -135,6 +135,14 @@ pub struct Told {
     /// a destination — when there are more than one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<u32>,
+    /// What it says in fields, for a program to read beside the line of its
+    /// detail: the work and what a refresh changed of it, for the facts a
+    /// refresh finds (`changes`). A standard destination is posted them in
+    /// its `data`, beside the actor, the target and the detail; a `json`
+    /// one, as `data`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Object>)]
+    pub data: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 /// A post, ready to send.
@@ -190,11 +198,7 @@ pub fn post(
             let body = to_vec(&json!({
                 "type": told.event,
                 "timestamp": told.at,
-                "data": {
-                    "actor": told.actor,
-                    "target": told.target,
-                    "detail": told.detail,
-                },
+                "data": standard_data(told),
             }));
             let signature = sign(secret, message_id, now, &body)
                 .ok_or("this destination's signing secret is not one: make another")?;
@@ -304,6 +308,20 @@ pub fn post(
     }
 }
 
+/// What a standard destination is posted as its `data`: who, to what and
+/// the detail, always, and after them the fields of what is told, when it
+/// has any — none of them in the place of those three.
+fn standard_data(told: &Told) -> serde_json::Value {
+    let mut data = serde_json::Map::new();
+    data.insert("actor".into(), json!(told.actor));
+    data.insert("target".into(), json!(told.target));
+    data.insert("detail".into(), json!(told.detail));
+    for (name, value) in told.data.iter().flatten() {
+        data.entry(name.clone()).or_insert_with(|| value.clone());
+    }
+    data.into()
+}
+
 /// A value as JSON. A `Value` always serialises.
 fn to_vec(value: &serde_json::Value) -> Vec<u8> {
     serde_json::to_vec(value).unwrap_or_default()
@@ -333,8 +351,31 @@ fn header_text(text: &str) -> HeaderValue {
     HeaderValue::from_str(&encoded).unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 
+/// The headline of what is told and what follows it, for an event told by
+/// one ([`super::Fact::says_itself`]): the first line of its detail says
+/// the fact — `Frieren: season 2 added` — and the lines after it, when
+/// there are any, what is known of it.
+fn headline(told: &Told) -> Option<(&str, Option<&str>)> {
+    if !super::Fact::says_itself(&told.event) {
+        return None;
+    }
+    let detail = told.detail.as_deref()?.trim();
+    let (first, rest) = match detail.split_once('\n') {
+        Some((first, rest)) => (first.trim(), Some(rest.trim()).filter(|r| !r.is_empty())),
+        None => (detail, None),
+    };
+    (!first.is_empty()).then_some((first, rest))
+}
+
 /// The line a chat shows: `Cinémathèque · item.imported · series 01… · by admin`.
+/// A fact told by a headline is that headline, and what follows it, in the
+/// place of its name — `Cinémathèque · Frieren: season 2 added` — and names
+/// nobody: nobody did it.
 pub fn line(told: &Told) -> String {
+    if headline(told).is_some() {
+        let detail = told.detail.as_deref().unwrap_or_default().trim();
+        return format!("{NAME} · {detail}");
+    }
     let line = [
         Some(told.event.clone()),
         told.detail.clone(),
@@ -347,8 +388,12 @@ pub fn line(told: &Told) -> String {
     format!("{NAME} · {line}")
 }
 
-/// A notification's title: what it is about.
+/// A notification's title: what it is about — the event's name, or the
+/// headline of a fact told by one.
 fn title(told: &Told) -> String {
+    if let Some((headline, _)) = headline(told) {
+        return format!("{NAME} · {headline}");
+    }
     match told.count {
         Some(count) if count > 1 => format!("{NAME} · {} × {count}", told.event),
         _ => format!("{NAME} · {}", told.event),
@@ -356,8 +401,13 @@ fn title(told: &Told) -> String {
 }
 
 /// A notification's body: to what, what, by whom. The target is left out
-/// where the detail already names it, as a fact's always does.
+/// where the detail already names it, as a fact's always does. Under a
+/// headline, the body is what follows it — or the event's name, when the
+/// headline said everything.
 fn message(told: &Told) -> String {
+    if let Some((_, rest)) = headline(told) {
+        return rest.map_or_else(|| told.event.clone(), str::to_string);
+    }
     let target = told
         .target
         .as_deref()
@@ -390,7 +440,7 @@ fn tags(told: &Told) -> String {
 /// field: what a `json` destination still is.
 pub fn legacy(told: &Told) -> serde_json::Value {
     let line = line(told);
-    json!({
+    let mut body = json!({
         "event": told.event,
         "actor": told.actor,
         "target": told.target,
@@ -398,7 +448,12 @@ pub fn legacy(told: &Told) -> serde_json::Value {
         "at": told.at,
         "content": line,
         "text": line,
-    })
+    });
+    // After the fields it always had, and only for what has any to give.
+    if let Some(fields) = &told.data {
+        body["data"] = fields.clone().into();
+    }
+    body
 }
 
 /// Text for Slack, whose `&`, `<` and `>` start a mention or a link: a
@@ -465,6 +520,7 @@ mod tests {
             detail: detail.map(String::from),
             at: "2026-10-11T08:00:00Z".into(),
             count: None,
+            data: None,
         }
     }
 
@@ -790,5 +846,163 @@ mod tests {
         assert_eq!(Kind::Standard.secret(), Secret::Signing);
         assert_eq!(Kind::Gotify.secret(), Secret::Token { required: true });
         assert_eq!(Kind::Discord.secret(), Secret::None);
+    }
+
+    /// A season a refresh brought, as `changes` tells it: the line a person
+    /// reads, and the work and the season in fields.
+    fn season_added() -> Told {
+        let fields = json!({
+            "work": {"id": "01a0", "kind": "series", "title": "Frieren"},
+            "seasons": [{"number": 2, "name": null, "episodes": 12, "firstAired": "2026-01-16"}],
+            // Never in the place of what every event carries.
+            "detail": "not this",
+        });
+        Told {
+            actor: Some("system".into()),
+            data: fields.as_object().cloned(),
+            ..told(
+                "item.season_added",
+                Some("01a0"),
+                Some("Frieren: season 2 added\nSeason 2: 12 episodes, from 16 Jan 2026"),
+            )
+        }
+    }
+
+    #[test]
+    fn a_fact_with_fields_is_posted_them_beside_what_every_event_carries() {
+        let told = season_added();
+        let standard = post(
+            Kind::Standard,
+            "https://hooks.example.com/in",
+            Some("whsec_C2FVsBQIhrscChlQIMV+b5sSYspob7oD"),
+            "msg_1",
+            &told,
+            1_760_000_000,
+        )
+        .expect("a post");
+        assert_eq!(
+            body(&standard),
+            json!({
+                "type": "item.season_added",
+                "timestamp": "2026-10-11T08:00:00Z",
+                "data": {
+                    "actor": "system",
+                    "target": "01a0",
+                    "detail": "Frieren: season 2 added\nSeason 2: 12 episodes, from 16 Jan 2026",
+                    "work": {"id": "01a0", "kind": "series", "title": "Frieren"},
+                    "seasons": [
+                        {"number": 2, "name": null, "episodes": 12, "firstAired": "2026-01-16"}
+                    ],
+                },
+            })
+        );
+
+        // A `json` destination is given them too, after what it always had.
+        let legacy = post(
+            Kind::Json,
+            "https://hooks.example.com/x",
+            None,
+            "m",
+            &told,
+            0,
+        )
+        .expect("a post");
+        let legacy = body(&legacy);
+        assert_eq!(legacy["event"], "item.season_added");
+        assert_eq!(legacy["data"]["work"]["title"], "Frieren");
+        assert_eq!(legacy["data"]["seasons"][0]["number"], 2);
+        assert_eq!(
+            legacy["content"],
+            "Cinémathèque · Frieren: season 2 added\nSeason 2: 12 episodes, from 16 Jan 2026"
+        );
+
+        // As a delivery keeps it, and reads it back.
+        let kept = serde_json::to_string(&told).expect("written");
+        assert_eq!(serde_json::from_str::<Told>(&kept).expect("read"), told);
+        // What has no fields is kept as it always was.
+        let plain = self::told("item.imported", Some("x"), None);
+        assert!(
+            !serde_json::to_string(&plain)
+                .expect("written")
+                .contains("data")
+        );
+    }
+
+    #[test]
+    fn a_fact_told_by_a_headline_is_titled_by_it_where_a_person_reads() {
+        let told = season_added();
+
+        // A chat is shown the fact, and nobody's name: nobody did it.
+        let discord = post(
+            Kind::Discord,
+            "https://discord.com/api/webhooks/1/t",
+            None,
+            "m",
+            &told,
+            0,
+        )
+        .expect("a post");
+        assert_eq!(
+            body(&discord)["content"],
+            "Cinémathèque · Frieren: season 2 added\nSeason 2: 12 episodes, from 16 Jan 2026"
+        );
+
+        // A phone, the fact for a title and what is known of it beneath.
+        let ntfy = post(Kind::Ntfy, "https://ntfy.sh/ams", None, "m", &told, 0).expect("a post");
+        assert_eq!(header_of(&ntfy, "priority"), Some("3"));
+        assert_eq!(header_of(&ntfy, "tags"), Some("item.season_added"));
+        assert_eq!(
+            String::from_utf8_lossy(&ntfy.body),
+            "Season 2: 12 episodes, from 16 Jan 2026"
+        );
+        let apprise = post(
+            Kind::Apprise,
+            "https://apprise.example.com/notify/ams",
+            None,
+            "m",
+            &told,
+            0,
+        )
+        .expect("a post");
+        assert_eq!(
+            body(&apprise),
+            json!({
+                "title": "Cinémathèque · Frieren: season 2 added",
+                "body": "Season 2: 12 episodes, from 16 Jan 2026",
+                "type": "info",
+            })
+        );
+
+        // A headline that says everything leaves the event's name beneath.
+        let status = Told {
+            actor: Some("system".into()),
+            ..self::told(
+                "item.status_changed",
+                Some("01a0"),
+                Some("The Bear: Continuing → Ended"),
+            )
+        };
+        let apprise = post(
+            Kind::Apprise,
+            "https://apprise.example.com/notify/ams",
+            None,
+            "m",
+            &status,
+            0,
+        )
+        .expect("a post");
+        assert_eq!(
+            body(&apprise),
+            json!({
+                "title": "Cinémathèque · The Bear: Continuing → Ended",
+                "body": "item.status_changed",
+                "type": "info",
+            })
+        );
+        assert_eq!(line(&status), "Cinémathèque · The Bear: Continuing → Ended");
+
+        // Another event keeps its name for a title, whatever its detail.
+        let imported = self::told("item.imported", Some("x"), Some("a\nb"));
+        assert_eq!(title(&imported), "Cinémathèque · item.imported");
     }
 }

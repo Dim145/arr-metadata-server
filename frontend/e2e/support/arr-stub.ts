@@ -1,5 +1,5 @@
 /**
- * A Sonarr small enough to read, for the tests of the Sonarr & Radarr page.
+ * A Sonarr small enough to read, for the tests of the Sonarr, Radarr & Plex page.
  *
  * It answers the few calls the server makes of a real one — its status, a
  * series found by its TheTVDB id, the whole library, a command — checks the

@@ -22,13 +22,21 @@
 //!    planned count, type, source and studios;
 //! 4. **else null, or empty**, as AniList's schema writes what an entry has
 //!    none of. Nothing is made up: an identifier only AniList gives — a tag's,
-//!    a studio's — cannot be written here where the kept document has none,
-//!    and a document that asks for one is AniList's to answer
-//!    ([`FieldError::Unanswerable`]), as is anything about an account. What
-//!    an entry is made of and AniList's own ids do not name here — a
-//!    character only TheTVDB lists, a voice, an episode on the schedule —
-//!    takes a number of this server's ([`ids::anilist_character`],
-//!    [`ids::anilist_voice`], [`ids::anilist_airing`]).
+//!    a studio's — cannot be written here where the kept document has none
+//!    ([`FieldError::Lacking`]), and a document that asks for one is
+//!    AniList's to answer, as is anything about an account
+//!    ([`FieldError::Anybodys`]) or that AniList alone keeps
+//!    ([`FieldError::Unanswerable`]). Where AniList is never asked
+//!    (`anilist.relayMode = local-only`) the document is answered all the
+//!    same, and never with a null where AniList's schema has none: a tag or
+//!    a studio without its id is left out of the list asked with ids, what
+//!    an account holds is what AniList answers anybody — not a favourite —
+//!    and only what the schema lets be null is null
+//!    ([`crate::graphql::Projection::lenient`]). What an entry is made of
+//!    and AniList's own ids do not name here — a character only TheTVDB
+//!    lists, a voice, an episode on the schedule — takes a number of this
+//!    server's ([`ids::anilist_character`], [`ids::anilist_voice`],
+//!    [`ids::anilist_airing`]).
 //!
 //! A page of entries — AniList's `Page` — is answered from entries named by
 //! their ids alone, narrowed and sorted as AniList would ([`Listing`]), and
@@ -983,9 +991,15 @@ enum Absent {
     Empty,
     /// An empty page of the connection of that type.
     Page(&'static str),
-    /// Nothing that may stand in: a value AniList's schema will not have
-    /// null, what an account holds, what its moderators note.
+    /// Nothing that may stand in, and null in AniList's schema where it
+    /// has none: what an account keeps of the entry, what its moderators
+    /// note.
     Unanswerable,
+    /// What an account holds of the entry, or a block its moderators put on
+    /// it, never null in AniList's schema (`Boolean!`): AniList's to answer,
+    /// and `false` for anybody who signed nothing, of an entry like any
+    /// other ([`FieldError::Anybodys`]).
+    False,
 }
 
 /// Every field of AniList's `Media`, as introspected on 1 November 2026
@@ -1042,8 +1056,8 @@ const MEDIA: &[(&str, &[&str], Absent)] = &[
         &["sort", "isMain"],
         Absent::Page("StudioConnection"),
     ),
-    ("isFavourite", &[], Absent::Unanswerable),
-    ("isFavouriteBlocked", &[], Absent::Unanswerable),
+    ("isFavourite", &[], Absent::False),
+    ("isFavouriteBlocked", &[], Absent::False),
     ("isAdult", &[], Absent::Null),
     ("nextAiringEpisode", &[], Absent::Null),
     (
@@ -1102,7 +1116,16 @@ fn absent(absent: Absent, arguments: &Arguments) -> Result<Resolved<'static>, Fi
             })
         }
         Absent::Unanswerable => return Err(FieldError::Unanswerable),
+        Absent::False => return Err(not_theirs()),
     })
+}
+
+/// What an account holds of something — whether it is among a member's
+/// favourites — or a block AniList's moderators put on it: `Boolean!` in
+/// AniList's schema, AniList's to answer, and `false` to anybody who signed
+/// nothing, of anything but the few its moderators blocked.
+fn not_theirs() -> FieldError {
+    FieldError::Anybodys(json!(false))
 }
 
 /// The page asked of a list within an entry, and how many a page holds:
@@ -1379,9 +1402,11 @@ impl Object for Trailer {
     }
 }
 
-/// A tag of AniList's document, AniList's `MediaTag`: its name, its rank
-/// and whether it spoils. Its id is AniList's, which the document kept here
-/// does not hold.
+/// A tag of AniList's document, AniList's `MediaTag`: its id and its name,
+/// its rank and whether it spoils, as the AniList source keeps them
+/// (`tags { id name rank … }`). Its id is AniList's own: a document kept
+/// before the source asked for it holds none, and the tag lacks it
+/// ([`FieldError::Lacking`]).
 struct Tag<'t>(&'t Value);
 
 impl Object for Tag<'_> {
@@ -1393,8 +1418,9 @@ impl Object for Tag<'_> {
         arguments.only(&[])?;
         let kept = self.0.get(name).filter(|value| !value.is_null()).cloned();
         match name {
-            // Never null in AniList's schema: its id is AniList's own.
-            "id" | "name" => kept.map(Resolved::Value).ok_or(FieldError::Unanswerable),
+            // Never null in AniList's schema (`Int!`, `String!`): its id is
+            // AniList's own.
+            "id" | "name" => kept.map(Resolved::Value).ok_or(FieldError::Lacking),
             "rank" | "isGeneralSpoiler" | "isMediaSpoiler" | "category" | "description"
             | "isAdult" => Ok(Resolved::some(kept)),
             // Who added it, which is somebody.
@@ -2031,9 +2057,8 @@ impl Object for CharacterNode<'_> {
                     .map(|id| format!("https://anilist.co/character/{id}")),
             ),
             "gender" | "age" | "bloodType" | "updatedAt" | "favourites" => Resolved::Null,
-            "isFavourite" | "isFavouriteBlocked" | "modNotes" => {
-                return Err(FieldError::Unanswerable);
-            }
+            "isFavourite" | "isFavouriteBlocked" => return Err(not_theirs()),
+            "modNotes" => return Err(FieldError::Unanswerable),
             _ => return Err(FieldError::Unknown),
         })
     }
@@ -2098,8 +2123,10 @@ impl Object for Voice<'_> {
             "gender" | "age" | "homeTown" | "bloodType" | "updatedAt" | "favourites" => {
                 Resolved::Null
             }
-            "isFavourite" | "isFavouriteBlocked" | "staff" | "submitter" | "submissionStatus"
-            | "submissionNotes" | "modNotes" => return Err(FieldError::Unanswerable),
+            "isFavourite" | "isFavouriteBlocked" => return Err(not_theirs()),
+            "staff" | "submitter" | "submissionStatus" | "submissionNotes" | "modNotes" => {
+                return Err(FieldError::Unanswerable);
+            }
             _ => return Err(FieldError::Unknown),
         })
     }
@@ -2221,7 +2248,9 @@ impl Object for StudioEdge<'_> {
 
 /// A studio, AniList's `Studio`: by AniList's id and its own address where
 /// AniList's kept document gives them; a studio known here by its name alone
-/// has neither, and is the one that animated the entry.
+/// has neither, and is the one that animated the entry. Its id, and whether
+/// it animates, are never null in AniList's schema: a studio without one
+/// lacks it ([`FieldError::Lacking`]).
 struct Studio<'s>(&'s StudioRef);
 
 impl Object for Studio<'_> {
@@ -2242,7 +2271,7 @@ impl Object for Studio<'_> {
             "id" => studio
                 .id
                 .map(|id| Resolved::Value(json!(id)))
-                .ok_or(FieldError::Unanswerable),
+                .ok_or(FieldError::Lacking),
             "siteUrl" => studio
                 .id
                 .map(|id| Resolved::Value(json!(format!("https://anilist.co/studio/{id}"))))
@@ -2251,10 +2280,10 @@ impl Object for Studio<'_> {
             "isAnimationStudio" => match (studio.animation, studio.main) {
                 (Some(animates), _) => Ok(Resolved::Value(json!(animates))),
                 (None, true) => Ok(Resolved::Value(json!(true))),
-                (None, false) => Err(FieldError::Unanswerable),
+                (None, false) => Err(FieldError::Lacking),
             },
             "favourites" => Ok(Resolved::Null),
-            "isFavourite" => Err(FieldError::Unanswerable),
+            "isFavourite" => Err(not_theirs()),
             _ => Err(FieldError::Unknown),
         }
     }
@@ -2366,10 +2395,13 @@ pub fn page_of_page(arguments: &Arguments) -> Result<(i64, i64), FieldError> {
     Ok((page, per_page))
 }
 
-/// What a page lists: entries, or the episodes on their schedules.
+/// What a page lists: entries, or the episodes on their schedules — or
+/// nothing, for a page of what this server holds none of, where AniList is
+/// never asked: people, users, a list drawn from AniList's whole catalogue.
 pub enum Listed<'w> {
     Media(Vec<&'w Written<'w>>),
     Schedules(Vec<(&'w Written<'w>, Airing)>),
+    Nothing,
 }
 
 /// The fields of AniList's `Page`: the one listing entries, the one listing
@@ -2404,6 +2436,7 @@ pub fn page<'w>(total: usize, page: i64, per_page: i64, listed: Listed<'w>) -> i
     let listed = match listed {
         Listed::Media(entries) => Listed::Media(page_of(&entries, page, per_page)),
         Listed::Schedules(airings) => Listed::Schedules(page_of(&airings, page, per_page)),
+        Listed::Nothing => Listed::Nothing,
     };
     Page {
         info: PageInfo::of(total, page, per_page),
@@ -2440,6 +2473,8 @@ impl Object for Page<'_> {
                     airing: *airing,
                 }),
             )),
+            // A page that lists nothing lists none of anything.
+            (_, Listed::Nothing) => Ok(Resolved::List(Vec::new())),
             _ => Err(FieldError::Unanswerable),
         }
     }
@@ -2536,12 +2571,38 @@ pub struct Listing {
     /// A count's comparison: of episodes, else of minutes.
     counts: Vec<(bool, Compared, i64)>,
     order: Vec<(Order, bool)>,
+    /// The text searched for, read only where AniList is never asked
+    /// ([`Self::alone`]): the relay draws the page from the works the
+    /// catalogue finds by it.
+    pub search: Option<String>,
 }
 
 impl Listing {
     /// Read off `Page.media`'s arguments; none where they ask in a way not
     /// answered here — see [`Listing`].
     pub fn of(arguments: &Arguments) -> Option<Self> {
+        Self::read(arguments, false)
+    }
+
+    /// The same where AniList is never asked, and the page is this server's
+    /// to list whatever it asks: a text searched for is read
+    /// ([`Self::search`]), the page may name no id — the relay says what it
+    /// is drawn from — and an order on what only AniList keeps is passed
+    /// over. None still for a filter not read here: nothing can be said to
+    /// answer it.
+    pub fn alone(arguments: &Arguments) -> Option<Self> {
+        Self::read(arguments, true)
+    }
+
+    /// Whether the page is put in an order asked, rather than left in the
+    /// order it was drawn in: any order but how well a text matches.
+    pub fn sorts(&self) -> bool {
+        self.order
+            .iter()
+            .any(|(order, _)| *order != Order::SearchMatch)
+    }
+
+    fn read(arguments: &Arguments, alone: bool) -> Option<Self> {
         let mut listing = Self::default();
         let ints = |name: &str| arguments.ints(name).ok().flatten().unwrap_or_default();
         let int = |name: &str| arguments.int(name).ok().flatten();
@@ -2598,10 +2659,13 @@ impl Listing {
                     | "duration_greater"
                     | "duration_lesser"
                     | "sort"
-            );
+            ) || (alone && given == "search");
             if !taken {
                 return None;
             }
+        }
+        if alone {
+            listing.search = one("search")?.filter(|text| !text.trim().is_empty());
         }
 
         let mut anilist = ints("id_in");
@@ -2619,7 +2683,10 @@ impl Listing {
             listing.anilist = anilist;
             listing.mal_filter = mal;
         }
-        if listing.anilist.is_empty() && listing.mal.is_empty() {
+        let named = !listing.anilist.is_empty() || !listing.mal.is_empty();
+        // A page names its entries, unless this server is to draw it; and a
+        // text beside ids would narrow them by what is not compared here.
+        if (!named && !alone) || (named && listing.search.is_some()) {
             return None;
         }
         listing.not_anilist = ints("id_not_in");
@@ -2697,6 +2764,7 @@ impl Listing {
                 "UPDATED_AT" => Order::UpdatedAt,
                 "SEARCH_MATCH" => Order::SearchMatch,
                 // Trends and favourites are AniList's members' alone.
+                _ if alone => continue,
                 _ => return None,
             };
             listing.order.push((order, descending));
@@ -3432,12 +3500,25 @@ mod tests {
         /// What this server answers `query`: the root fields named `keys`,
         /// or every one when none is named, each this entry.
         fn answer(&self, query: &str, keys: &[&str]) -> Result<Value, Failure> {
+            self.answer_as(query, keys, false)
+        }
+
+        /// The same where AniList is never asked
+        /// (`anilist.relayMode = local-only`): every root field.
+        fn answer_alone(&self, query: &str) -> Result<Value, Failure> {
+            self.answer_as(query, &[], true)
+        }
+
+        fn answer_as(&self, query: &str, keys: &[&str], alone: bool) -> Result<Value, Failure> {
             let variables: Map<String, Value> = json!({ "id": self.cour.anilist })
                 .as_object()
                 .unwrap()
                 .clone();
             let prepared = Prepared::new(query, &variables, None).map_err(Failure::Invalid)?;
-            let projection = Projection::new(&prepared);
+            let projection = match alone {
+                true => Projection::new(&prepared).lenient(),
+                false => Projection::new(&prepared),
+            };
             let entry = self.entry();
             let written = Written::of(&entry);
             let mut data = Map::new();
@@ -3851,6 +3932,135 @@ mod tests {
             json!({ "nodes": [], "pageInfo": { "currentPage": 2, "total": 0, "hasNextPage": false } })
         );
         assert_eq!(ours["Media"]["rankings"], json!([]));
+    }
+
+    #[test]
+    fn where_anilist_is_never_asked_nothing_its_schema_forbids_null_is_null() {
+        // Every field AniList's schema declares non-null on the types an
+        // entry written here is made of (`scripts/watch/snapshots/anilist.json`).
+        let asked = "{ Media {
+            id isFavourite isFavouriteBlocked modNotes
+            tags { id name rank }
+            studios {
+              nodes { id name isAnimationStudio isFavourite }
+              edges { isMain node { id name isAnimationStudio isFavourite } }
+            }
+            named: studios { nodes { name } edges { isMain node { name } } }
+            relations {
+              edges { isMainStudio node { id isFavourite isFavouriteBlocked } }
+              nodes { id isFavourite isFavouriteBlocked }
+            }
+            characters(sort: [ROLE, RELEVANCE, ID]) { edges {
+              node { id isFavourite isFavouriteBlocked modNotes }
+              voiceActors { id isFavourite isFavouriteBlocked }
+            } }
+            nextAiringEpisode { id airingAt timeUntilAiring episode mediaId }
+            airingSchedule { nodes { id airingAt timeUntilAiring episode mediaId } }
+          } }";
+        let theirs = fixture("media-finished");
+
+        // AniList's document as the source keeps it now: every tag and every
+        // studio with its id.
+        let now = Held::whole(frieren(), Some(kept_now(&theirs)));
+        assert_eq!(now.answer(asked, &[]), Err(Failure::Unanswerable));
+        let answer = now.answer_alone(asked).unwrap();
+        let media = &answer["Media"];
+        // What an account holds, as AniList answers anybody; what its
+        // moderators note, which the schema lets be null.
+        assert_eq!(media["isFavourite"], json!(false));
+        assert_eq!(media["isFavouriteBlocked"], json!(false));
+        assert_eq!(media["modNotes"], Value::Null);
+        let tags = media["tags"].as_array().unwrap();
+        assert_eq!(
+            tags.len(),
+            theirs["data"]["Media"]["tags"].as_array().unwrap().len()
+        );
+        assert!(
+            tags.iter()
+                .all(|tag| tag["id"].is_i64() && tag["name"].is_string())
+        );
+        let studios = theirs["data"]["Media"]["studios"]["edges"]
+            .as_array()
+            .unwrap()
+            .len();
+        assert!(studios > 0);
+        for list in ["nodes", "edges"] {
+            assert_eq!(media["studios"][list].as_array().unwrap().len(), studios);
+        }
+        for studio in media["studios"]["nodes"].as_array().unwrap() {
+            assert!(studio["id"].is_i64(), "{studio}");
+            assert!(studio["isAnimationStudio"].is_boolean(), "{studio}");
+            assert_eq!(studio["isFavourite"], json!(false), "{studio}");
+        }
+        no_null_the_schema_forbids(&answer);
+
+        // One kept before the source asked for the ids: a tag and a studio
+        // without theirs are left out of the lists asked with ids, and are
+        // all there where only their names are asked.
+        let before = Held::whole(frieren(), Some(kept(&theirs)));
+        let answer = before.answer_alone(asked).unwrap();
+        let media = &answer["Media"];
+        assert_eq!(media["tags"], json!([]));
+        assert_eq!(media["studios"], json!({ "nodes": [], "edges": [] }));
+        assert_eq!(
+            media["named"],
+            json!({
+                "nodes": [{ "name": "MADHOUSE" }],
+                "edges": [{ "isMain": true, "node": { "name": "MADHOUSE" } }]
+            })
+        );
+        assert_eq!(media["isFavourite"], json!(false));
+        no_null_the_schema_forbids(&answer);
+        assert_eq!(
+            before.answer_alone("{ Media { tags { name } } }").unwrap()["Media"]["tags"]
+                .as_array()
+                .unwrap()
+                .len(),
+            theirs["data"]["Media"]["tags"].as_array().unwrap().len()
+        );
+    }
+
+    /// No field of `answer` that AniList's schema declares non-null on the
+    /// types written here is null, wherever it is: found by its name, which
+    /// none of them shares with a field that may be null — but `id`, null
+    /// on an edge and never asked of one here, and `name`, an object or
+    /// null but on a tag and a studio.
+    fn no_null_the_schema_forbids(answer: &Value) {
+        const NEVER_NULL: [&str; 11] = [
+            "id",
+            "isFavourite",
+            "isFavouriteBlocked",
+            "isAnimationStudio",
+            "isMain",
+            "isMainStudio",
+            "airingAt",
+            "timeUntilAiring",
+            "episode",
+            "mediaId",
+            "name",
+        ];
+        fn walk(value: &Value, path: &str) {
+            match value {
+                Value::Object(fields) => {
+                    for (key, value) in fields {
+                        let path = format!("{path}.{key}");
+                        assert!(
+                            !(value.is_null() && NEVER_NULL.contains(&key.as_str())),
+                            "{path} is null"
+                        );
+                        walk(value, &path);
+                    }
+                }
+                Value::Array(items) => {
+                    for (at, item) in items.iter().enumerate() {
+                        assert!(!item.is_null(), "{path}[{at}] is null");
+                        walk(item, &format!("{path}[{at}]"));
+                    }
+                }
+                _ => {}
+            }
+        }
+        walk(answer, "data");
     }
 
     #[test]

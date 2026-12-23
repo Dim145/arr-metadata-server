@@ -205,6 +205,12 @@ fn users_own(path: &str) -> bool {
 /// client`), a key issued here is refused with a 401 that says why, and any
 /// other is signed in with at TheTVDB. The key may be named `apikey`, as
 /// TheTVDB documents it, or `apiKey`, as Seerr writes it.
+///
+/// Where TheTVDB is never asked (`tvdb.relayMode = local-only`), nobody is
+/// signed in there: a key TheTVDB would have judged is taken as the
+/// client's token as one issued here is, where the surface lets its caller
+/// through by address — the reads that follow are answered here, and need
+/// no token of TheTVDB's.
 #[utoipa::path(
     post, path = "/v4/login", tag = TAG,
     operation_id = "thetvdb_login",
@@ -258,6 +264,10 @@ async fn sign_in(
         return Err(AppError::BadRequest("the sign-in names no key".into()));
     }
 
+    // Whether TheTVDB is never asked (`tvdb.relayMode = local-only`): a key
+    // it would have judged then signs in here, and nowhere else.
+    let alone = relay::mode(state, relay::Service::Tvdb).alone();
+
     // Each client's own key alone: one issued here is none of TheTVDB's,
     // and every other is TheTVDB's to judge.
     if relay::credential(state, Surface::Tvdb) == RelayCredential::Client {
@@ -268,6 +278,9 @@ async fn sign_in(
                 "TheTVDB",
                 "tvdb.relayCredential",
             ));
+        }
+        if alone {
+            return Ok(signed_in_here(key));
         }
         return signed_in_there(state, parts, &asked).await;
     }
@@ -290,7 +303,7 @@ async fn sign_in(
             operators_key = state.tvdb.is_configured(),
             "a TheTVDB client signed in with a key issued here"
         );
-        return Ok(Json(json!({ "status": "success", "data": { "token": key } })).into_response());
+        return Ok(signed_in_here(key));
     }
 
     // Somebody else's key: TheTVDB's own to judge — where the policy lets the
@@ -299,7 +312,16 @@ async fn sign_in(
     if relay::policy(state, Surface::Tvdb) == SurfacePolicy::ApiKey {
         return Err(AppError::Unauthorized);
     }
+    if alone {
+        return Ok(signed_in_here(key));
+    }
     signed_in_there(state, parts, &asked).await
+}
+
+/// A sign-in this server answers itself, as TheTVDB answers one: the key
+/// handed back as the token to carry on every call after.
+fn signed_in_here(key: &str) -> Response {
+    Json(json!({ "status": "success", "data": { "token": key } })).into_response()
 }
 
 /// Sign a client in at TheTVDB with its own key, and hand back what TheTVDB
@@ -353,6 +375,12 @@ async fn signed_in_there(
 /// on its first page, and alone when TheTVDB fails. A work's text in a
 /// language held nowhere here is TheTVDB's, or its 404 for a work it does
 /// not know.
+///
+/// Where TheTVDB is never asked (`tvdb.relayMode = local-only`), every
+/// answer is this server's: a work held here as above, TheTVDB's own 404
+/// for any other, the catalogue's works alone in a search, `updates` as the
+/// works changed here, and a reference list as it was last kept, as it is
+/// written here, or empty.
 ///
 /// Every v4 path is accepted; see TheTVDB's own documentation for their
 /// shapes. The documents about a work of this catalogue are the ones patched:
@@ -441,11 +469,21 @@ pub async fn relay(
     let path = parts.uri.path().to_string();
     let target = patch_target(&path);
 
+    // How the relay answers, as the setting stands now (`tvdb.relayMode`).
+    let mode = relay::mode(&state, relay::Service::Tvdb);
+
+    // Every read answered by this server alone where an administrator chose
+    // so (`local-only`): TheTVDB is never asked, and this server's own
+    // TheTVDB key is not looked for.
+    if mode.alone() {
+        return local::alone(&state, &identity, &parts, &credential).await;
+    }
+
     // A work this catalogue holds, where an administrator chose so: written
     // here in TheTVDB's shape, TheTVDB not asked — before this server's own
     // TheTVDB key is asked for, which such an answer does not need.
-    if relay::local_first(&state, relay::Service::Tvdb)
-        && let Some(answer) = local::answered(&state, &identity, &parts, &credential).await?
+    if mode.answers_here()
+        && let Some(answer) = local::answered(&state, &identity, &parts, &credential, false).await?
     {
         return Ok(answer);
     }
@@ -1968,13 +2006,15 @@ mod local {
     use futures::TryStreamExt as _;
     use serde_json::{Map, Value, json};
 
-    use super::{Credential, PREFIX, TVDB_TYPES, from_thetvdb, take_hidden};
+    use super::{
+        Credential, PREFIX, TVDB_TYPES, filed_as, from_thetvdb, take_hidden, updates, users_own,
+    };
     use crate::{
         api::relay,
         auth::Identity,
         db::{RowExt, repo},
         domain::{EpisodeOrder, ExternalSource, MediaItem, MediaKind},
-        error::AppResult,
+        error::{AppError, AppResult},
         service::{
             self, bridge, ids, language,
             orders::{self, Placed},
@@ -2162,15 +2202,21 @@ mod local {
         /// as Sonarr and Radarr may.
         adult: bool,
         stored: String,
+        /// Whether TheTVDB is never asked (`tvdb.relayMode = local-only`):
+        /// nothing is read from it on the way — neither its half of a
+        /// search, nor an order of TMDB's not read yet.
+        alone: bool,
     }
 
     /// What the relay answers itself to a read, where it does: `None` for
-    /// one that is TheTVDB's.
+    /// one that is TheTVDB's — or, where TheTVDB is never asked (`alone`),
+    /// for one the caller answers as TheTVDB answers what it does not hold.
     pub(super) async fn answered(
         state: &AppState,
         identity: &Identity,
         parts: &Parts,
         credential: &Credential,
+        alone: bool,
     ) -> AppResult<Option<Response>> {
         let Some(asked) = asked(parts.uri.path()) else {
             return Ok(None);
@@ -2180,6 +2226,7 @@ mod local {
             state,
             adult: state.adult_for_arr(identity.client_id(), identity.peer_id()),
             stored: language::stored(state),
+            alone,
         };
         let answer = match asked {
             Asked::Series(id) => reader.series(id, Document::Base, &query).await?,
@@ -2205,6 +2252,98 @@ mod local {
             Asked::Character(id) => reader.character(id).await?,
         };
         Ok(answer.map(|(status, document)| respond(parts, status, &document)))
+    }
+
+    /// What the relay answers where TheTVDB is never asked
+    /// (`tvdb.relayMode = local-only`): every read, from this server alone.
+    ///
+    /// A work held here is answered as `local-first` answers it
+    /// ([`answered`]). What is held nowhere here — a work, a season, an
+    /// episode, a text in a language nothing is held in, a person, a list, a
+    /// company — is TheTVDB's own "not found" ([`wire::not_found`]); an
+    /// order of TheTVDB's a held series has none of, its empty page. A
+    /// search lists the works the catalogue finds alone, a page at a time,
+    /// and `search/remoteid` those it holds under that id. A reference list
+    /// is the one TheTVDB last answered, as the database keeps it, else one
+    /// written here, else an empty one ([`reference`]). `updates` lists the
+    /// works changed here. A user's own pages are refused, as they are with
+    /// the operator's token: nothing is made up in an account's place.
+    pub(super) async fn alone(
+        state: &AppState,
+        identity: &Identity,
+        parts: &Parts,
+        credential: &Credential,
+    ) -> AppResult<Response> {
+        let path = parts.uri.path();
+        // What the relay refuses before it asks TheTVDB is refused the same.
+        if relay::climbs(path) {
+            return Err(AppError::BadRequest("that is not a TheTVDB path".into()));
+        }
+        if users_own(path) {
+            return Err(AppError::Forbidden);
+        }
+        let link = relay::without_our_params(&parts.uri);
+
+        if let Some(since) = updates::Asked::of(&parts.uri) {
+            let records: Vec<Value> = updates::changed_here(state, &since)
+                .await?
+                .iter()
+                .map(updates::record)
+                .collect();
+            let total = records.len() as i64;
+            let page = listed(records, &link, wire::PAGE_SIZE as i64, total);
+            return Ok(respond(parts, StatusCode::OK, &page));
+        }
+        if let Some(answer) = answered(state, identity, parts, credential, true).await? {
+            return Ok(answer);
+        }
+        let (status, document) = match asked(path) {
+            // A search with no term, or for people or companies: nothing.
+            Some(Asked::Search) => (StatusCode::OK, listed(Vec::new(), &link, SEARCH_PAGE, 0)),
+            Some(Asked::RemoteId(_)) => (StatusCode::OK, wire::success(Vec::<Value>::new())),
+            Some(_) => (StatusCode::NOT_FOUND, wire::not_found()),
+            None => match reference(state, parts).await {
+                Some(list) => (StatusCode::OK, list),
+                None => (StatusCode::NOT_FOUND, wire::not_found()),
+            },
+        };
+        Ok(respond(parts, status, &document))
+    }
+
+    /// How many results a page of TheTVDB's search holds when none is
+    /// asked, and at the most.
+    const SEARCH_PAGE: i64 = 50;
+
+    /// A page of a list written here, as TheTVDB writes one: its records,
+    /// and the links that say how many the whole list holds.
+    fn listed(data: Vec<Value>, link: &str, page_size: i64, total: i64) -> Value {
+        json!({
+            "status": "success",
+            "data": data,
+            "links": { "prev": null, "self": link, "next": null, "total_items": total, "page_size": page_size },
+        })
+    }
+
+    /// A reference list of TheTVDB's where TheTVDB is never asked: the one
+    /// it last answered, as the database keeps it under what the relay
+    /// files it by ([`filed_as`]), whatever its age; else the one this
+    /// server writes itself ([`wire::reference`]); else an empty list, the
+    /// smallest document of TheTVDB's shape. None for a path that is no
+    /// reference list.
+    async fn reference(state: &AppState, parts: &Parts) -> Option<Value> {
+        let path = parts.uri.path();
+        if !relay::is_reference(path) {
+            return None;
+        }
+        let kept = match filed_as(state, &parts.uri) {
+            Some(filed_as) => {
+                relay::reference_kept(state, relay::Service::Tvdb, &filed_as, path).await
+            }
+            None => None,
+        };
+        kept.and_then(|(_, body)| serde_json::from_slice::<Value>(&body).ok())
+            .or_else(|| wire::reference(path.strip_prefix(PREFIX)?.trim_matches('/')))
+            .or_else(|| Some(wire::success(Vec::<Value>::new())))
     }
 
     /// A document written here, as TheTVDB answers one: counted, and noted.
@@ -2527,7 +2666,9 @@ mod local {
             {
                 return Ok(Some((StatusCode::BAD_REQUEST, wire::no_season())));
             }
-            let named = (order != AIRED && order != "default").then_some(order);
+            // Naming the order reads a group of TMDB's not read yet: never
+            // where nothing is asked of anybody, which answers what is kept.
+            let named = (order != AIRED && order != "default" && !self.alone).then_some(order);
             let all = orders::for_clients(self.state, &found.item, named).await?;
             let source = self.source();
             let work = found.work(&self.stored, &source);
@@ -2537,7 +2678,7 @@ mod local {
                 _ => match orders::in_use(&found.item, &all, order) {
                     Some(kept) => (orders::served(&found.item, kept), false),
                     None if TVDB_TYPES.contains(&order)
-                        && found.item.external_ids.tvdb.is_none() =>
+                        && (self.alone || found.item.external_ids.tvdb.is_none()) =>
                     {
                         (Vec::new(), false)
                     }
@@ -2741,12 +2882,24 @@ mod local {
                 Some("movie") => Some(MediaKind::Movie),
                 Some(_) => return Ok(None),
             };
-            let first = query.number::<u64>("page").unwrap_or(0) == 0
-                && query.number::<u64>("offset").unwrap_or(0) == 0;
-            if !first {
+            let limit = query
+                .number::<i64>("limit")
+                .unwrap_or(SEARCH_PAGE)
+                .clamp(1, SEARCH_PAGE);
+            let page = query.number::<u64>("page").unwrap_or(0);
+            let offset = query.number::<u64>("offset").unwrap_or(0);
+            // Alone, any page of the catalogue's own results: from where
+            // `offset` says, else the page asked.
+            let from = if offset > 0 {
+                i64::try_from(offset).unwrap_or(i64::MAX)
+            } else {
+                i64::try_from(page)
+                    .unwrap_or(i64::MAX)
+                    .saturating_mul(limit)
+            };
+            if !self.alone && from != 0 {
                 return Ok(None);
             }
-            let limit = query.number::<i64>("limit").unwrap_or(50).clamp(1, 50);
             let catalogue = repo::item::Query {
                 term: Some(term.to_string()),
                 kind,
@@ -2756,11 +2909,13 @@ mod local {
                 // forgives a misspelling.
                 tolerance: Some(Vec::new()),
                 limit,
+                offset: from,
                 include_adult: self.adult,
                 ..Default::default()
             };
+            let (works, total) = repo::item::search_counted(&self.state.db, &catalogue).await?;
             let mut hits = Vec::new();
-            for work in repo::item::search(&self.state.db, &catalogue).await? {
+            for work in works {
                 if let Some(found) = self
                     .find(&work.id, work.kind, false, Languages::None)
                     .await?
@@ -2769,11 +2924,15 @@ mod local {
                     hits.push(found.work(&self.stored, &source).search_hit());
                 }
             }
+            let link = relay::without_our_params(&parts.uri);
+            if self.alone {
+                let document = listed(hits, &link, limit, total);
+                return Ok(Some(respond(parts, StatusCode::OK, &document)));
+            }
             if hits.is_empty() {
                 return Ok(None);
             }
             let theirs = from_thetvdb(self.state, parts, credential).await;
-            let link = relay::without_our_params(&parts.uri);
             let document = searched(hits, theirs, &link, limit);
             Ok(Some(respond(parts, StatusCode::OK, &document)))
         }
@@ -2820,6 +2979,10 @@ mod local {
                     let source = self.source();
                     hits.push(found.work(&self.stored, &source).remote_hit());
                 }
+            }
+            // Alone, those held here and no other: none, where none is.
+            if self.alone {
+                return Ok(Some(respond(parts, StatusCode::OK, &wire::success(hits))));
             }
             if hits.is_empty() {
                 return Ok(None);
@@ -6515,5 +6678,358 @@ mod relayed {
             !theirs.to_string().contains("the-bridged-beacon"),
             "{theirs}"
         );
+    }
+
+    // ─── the catalogue alone: `tvdb.relayMode = local-only` ────────────────
+
+    /// TheTVDB, for a relay that must never ask it, not even to sign in:
+    /// whatever it is asked is kept, and each test ends on that being
+    /// nothing.
+    fn never(_: &Asked) -> (StatusCode, Value) {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({ "status": "failure", "message": "asked", "data": null }),
+        )
+    }
+
+    /// TheTVDB with its languages, and a sign-in for the operator's key.
+    fn tvdb_with_languages(asked: &Asked) -> (StatusCode, Value) {
+        match asked.path.as_str() {
+            "/v4/languages" => (
+                StatusCode::OK,
+                json!({ "status": "success", "data": [
+                    { "id": "fra", "name": "French", "nativeName": "français", "shortCode": "fr" }
+                ] }),
+            ),
+            _ => tvdb(asked),
+        }
+    }
+
+    /// TheTVDB's own answer where it holds nothing, as the relay writes it.
+    fn thetvdbs_not_found() -> Value {
+        json!({
+            "status": "failure",
+            "message": "NotFoundException: error fetching translation",
+            "data": null,
+        })
+    }
+
+    #[tokio::test]
+    async fn alone_a_sign_in_is_answered_here_and_thetvdb_is_never_signed_in_to() {
+        let stand_in = StandIn::start(never).await;
+        let state = testing::server(&stand_in).await;
+        testing::choose(&state, "tvdb.relayMode", "local-only").await;
+        let key = issued(&state).await;
+
+        // A key issued here is the token, as it ever was.
+        let (status, signed) = sign_in(&state, &key).await;
+        assert_eq!(status, StatusCode::OK, "{signed}");
+        assert_eq!(
+            signed,
+            json!({ "status": "success", "data": { "token": key } })
+        );
+        // Under a key policy, nothing but a key issued here is one.
+        let (status, _) = sign_in(&state, "a-subscribers-own-key").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        // Each client's own key: TheTVDB would have judged it — it signs in
+        // here, and goes nowhere; a key issued here is still refused by
+        // name.
+        testing::choose(&state, "tvdb.relayCredential", "client").await;
+        let (status, signed) = sign_in(&state, "a-subscribers-own-key").await;
+        assert_eq!(status, StatusCode::OK, "{signed}");
+        assert_eq!(signed["data"]["token"], json!("a-subscribers-own-key"));
+        let (status, refusal) = sign_in(&state, &key).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(refusal["error"], json!("own_key_required"));
+
+        // Let through by address, the server's key standing in: a key of
+        // TheTVDB's own signs in here too.
+        let open = server_with(&stand_in, |config| {
+            config.security.tvdb_policy = SurfacePolicy::Open;
+        })
+        .await;
+        testing::choose(&open, "tvdb.relayMode", "local-only").await;
+        let (status, signed) = sign_in(&open, "a-subscribers-own-key").await;
+        assert_eq!(status, StatusCode::OK, "{signed}");
+        assert_eq!(signed["data"]["token"], json!("a-subscribers-own-key"));
+        assert!(stand_in.asked().is_empty(), "{:?}", stand_in.asked());
+    }
+
+    /// `tvdb.relayMode` is read at each request: chosen between two, it is
+    /// the mode the second is answered in — no restart, and nothing kept of
+    /// the mode the request before was answered in.
+    #[tokio::test]
+    async fn a_mode_chosen_between_two_requests_is_the_one_the_next_is_answered_in() {
+        let stand_in = StandIn::start(tvdb).await;
+        let state = testing::server(&stand_in).await;
+        let key = issued(&state).await;
+        let series = "/v4/series/81189/extended";
+        let text = "/v4/series/81189/translations/deu";
+
+        // As it starts, TheTVDB is asked, and its answer handed on.
+        let (status, theirs) = get(&state, series, &key).await;
+        assert_eq!(status, StatusCode::OK, "{theirs}");
+        assert_eq!(theirs["data"]["name"], json!("Breaking Bad"));
+        assert_eq!(stand_in.asked_at(series).len(), 1);
+
+        // The catalogue alone, chosen now: the very next request for the
+        // same series is answered here — held by no work, TheTVDB's own
+        // "not found" — and not with TheTVDB's answer, asked for again or
+        // kept from a moment ago.
+        testing::choose(&state, "tvdb.relayMode", "local-only").await;
+        let asked_before = stand_in.asked().len();
+        for path in [series, text] {
+            let (status, alone) = get(&state, path, &key).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {alone}");
+            assert_eq!(alone, thetvdbs_not_found(), "{path}");
+        }
+        assert_eq!(stand_in.asked().len(), asked_before, "TheTVDB was asked");
+
+        // Handed back to TheTVDB: what it was never asked, it is asked at
+        // the next request, and what it answered before is its answer
+        // again.
+        testing::choose(&state, "tvdb.relayMode", "relay").await;
+        let (status, theirs_text) = get(&state, text, &key).await;
+        assert_eq!(status, StatusCode::OK, "{theirs_text}");
+        assert_eq!(theirs_text["data"]["overview"], json!("TheTVDB's"));
+        assert_eq!(stand_in.asked_at(text).len(), 1);
+        let (status, again) = get(&state, series, &key).await;
+        assert_eq!(status, StatusCode::OK, "{again}");
+        assert_eq!(again, theirs);
+    }
+
+    #[tokio::test]
+    async fn alone_a_series_held_here_is_answered_as_the_catalogue_first_answers_it() {
+        let stand_in = StandIn::start(never).await;
+        let state = testing::server(&stand_in).await;
+        let key = issued(&state).await;
+        store_lighthouse(&state).await;
+        testing::choose(&state, "tvdb.relayMode", "local-only").await;
+
+        let paths = [
+            "/v4/series/990501",
+            "/v4/series/990501/extended?meta=translations",
+            "/v4/series/990501/episodes/dvd?page=0",
+            "/v4/series/990501/episodes/official/fra",
+            "/v4/seasons/990521/extended?meta=translations",
+            "/v4/episodes/990511",
+            "/v4/search/remoteid/tt9905010",
+        ];
+        let mut alone = Vec::new();
+        for path in paths {
+            let (status, document) = get(&state, path, &key).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {document}");
+            assert_eq!(document["status"], json!("success"), "{path}");
+            alone.push(document);
+        }
+        assert_eq!(alone[0]["data"]["name"], json!("The Local Lighthouse"));
+        assert_eq!(placed(&alone[2]), [(990_512, 1, 1), (990_511, 1, 2)]);
+
+        // Exactly what the catalogue first answers of each — but the search
+        // by an id elsewhere, where it would lay TheTVDB's own beside the
+        // catalogue's: asking it here would be a sign-in refused, and the
+        // relay standing back from TheTVDB for every test of this process.
+        testing::choose(&state, "tvdb.relayMode", "local-first").await;
+        for (path, alone) in paths.iter().zip(&alone) {
+            if path.starts_with("/v4/search/") {
+                continue;
+            }
+            let (status, first) = get(&state, path, &key).await;
+            assert_eq!(status, StatusCode::OK, "{path}");
+            assert_eq!(&first, alone, "{path}");
+        }
+
+        // What the catalogue first leaves to TheTVDB is answered here: an
+        // order the series holds none of, its empty page; a text in a
+        // language held nowhere, TheTVDB's own 404.
+        testing::choose(&state, "tvdb.relayMode", "local-only").await;
+        let (status, absolute) = get(&state, "/v4/series/990501/episodes/absolute", &key).await;
+        assert_eq!(status, StatusCode::OK, "{absolute}");
+        assert_eq!(absolute["data"]["episodes"], json!([]));
+        let (status, text) = get(&state, "/v4/series/990501/translations/deu", &key).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(text, thetvdbs_not_found());
+        assert!(stand_in.asked().is_empty(), "{:?}", stand_in.asked());
+    }
+
+    #[tokio::test]
+    async fn alone_what_is_held_nowhere_here_is_thetvdbs_own_not_found() {
+        // The stand-in knows the series 81189: it is never asked for it.
+        let stand_in = StandIn::start(tvdb).await;
+        let state = testing::server(&stand_in).await;
+        let key = issued(&state).await;
+        testing::choose(&state, "tvdb.relayMode", "local-only").await;
+
+        for missing in [
+            "/v4/series/81189",
+            "/v4/series/81189/extended",
+            "/v4/series/81189/episodes/official",
+            "/v4/series/81189/translations/deu",
+            "/v4/movies/990777/extended",
+            "/v4/seasons/990778",
+            "/v4/episodes/990779/extended",
+            "/v4/characters/990780",
+            "/v4/people/990781",
+            "/v4/companies/990782",
+            "/v4/lists/990783",
+            "/v4/nothing/of/thetvdbs",
+        ] {
+            let (status, headers, document) = read(&state, missing, &key).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{missing}: {document}");
+            assert_eq!(
+                headers[header::CONTENT_TYPE],
+                "application/json;charset=utf-8",
+                "{missing}"
+            );
+            assert_eq!(document, thetvdbs_not_found(), "{missing}");
+        }
+        // Held under that id by no work: none, as TheTVDB lists none.
+        let (status, none) = get(&state, "/v4/search/remoteid/tt0000001", &key).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(none, json!({ "status": "success", "data": [] }));
+
+        // A user's own pages are refused here, and nothing is written.
+        let (status, _) = get(&state, "/v4/user/favorites", &key).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let post = Request::post("/v4/user/favorites")
+            .header("authorization", format!("Bearer {key}"))
+            .body(Body::from(r#"{"series":81189}"#))
+            .unwrap();
+        let written = relay(
+            State(state.clone()),
+            Extension(Identity::Network(None)),
+            None,
+            post,
+        )
+        .await;
+        assert!(matches!(written, Err(crate::error::AppError::Forbidden)));
+        assert!(stand_in.asked().is_empty(), "{:?}", stand_in.asked());
+    }
+
+    #[tokio::test]
+    async fn alone_a_search_holds_the_catalogues_works_alone() {
+        // The stand-in lists another series beside it for any search.
+        let stand_in = StandIn::start(tvdb_beside_local).await;
+        let state = testing::server(&stand_in).await;
+        let key = issued(&state).await;
+        store_lighthouse(&state).await;
+        testing::choose(&state, "tvdb.relayMode", "local-only").await;
+
+        let (status, found) = get(
+            &state,
+            "/v4/search?query=Local%20Lighthouse&type=series",
+            &key,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found["status"], json!("success"));
+        let ids: Vec<&str> = found["data"]
+            .as_array()
+            .expect("its results")
+            .iter()
+            .filter_map(|hit| hit["tvdb_id"].as_str())
+            .collect();
+        assert_eq!(ids, ["990501"], "the catalogue's works alone: {found}");
+        assert_eq!(found["links"]["total_items"], json!(1));
+        assert_eq!(found["links"]["next"], Value::Null);
+
+        // Nothing matches, a page past the last, people: an empty page.
+        for nothing in [
+            "/v4/search?query=zzqx-rien-de-tel",
+            "/v4/search?query=Local%20Lighthouse&type=movie",
+            "/v4/search?query=Local%20Lighthouse&page=3",
+            "/v4/search?query=Local%20Lighthouse&type=person",
+            "/v4/search",
+        ] {
+            let (status, page) = get(&state, nothing, &key).await;
+            assert_eq!(status, StatusCode::OK, "{nothing}: {page}");
+            assert_eq!(page["status"], json!("success"), "{nothing}");
+            assert_eq!(page["data"], json!([]), "{nothing}");
+        }
+        assert!(stand_in.asked().is_empty(), "{:?}", stand_in.asked());
+    }
+
+    #[tokio::test]
+    async fn alone_a_reference_list_is_the_one_kept_or_written_here() {
+        let stand_in = StandIn::start(tvdb_with_languages).await;
+        let state = testing::server(&stand_in).await;
+        let key = issued(&state).await;
+        testing::choose(&state, "tvdb.relayMode", "local-only").await;
+
+        // Written here: its genres, and the statuses of a series.
+        let (status, genres) = get(&state, "/v4/genres", &key).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(genres["status"], json!("success"));
+        let listed = genres["data"].as_array().expect("its genres");
+        assert!(listed.len() > 10, "{genres}");
+        assert!(
+            listed.iter().all(|genre| genre["id"].is_i64()
+                && genre["name"].is_string()
+                && genre["slug"].is_string()),
+            "{genres}"
+        );
+        let (status, statuses) = get(&state, "/v4/series/statuses", &key).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            statuses["data"].as_array().map(Vec::len),
+            Some(3),
+            "{statuses}"
+        );
+
+        // Never kept, and not written here: an empty list, the smallest
+        // document of TheTVDB's shape.
+        for path in [
+            "/v4/languages",
+            "/v4/countries",
+            "/v4/content/ratings",
+            "/v4/artwork/types",
+            "/v4/movies/statuses",
+            "/v4/genders",
+        ] {
+            let (status, list) = get(&state, path, &key).await;
+            assert_eq!(status, StatusCode::OK, "{path}");
+            assert_eq!(list, json!({ "status": "success", "data": [] }), "{path}");
+        }
+        assert!(stand_in.asked().is_empty(), "{:?}", stand_in.asked());
+
+        // Kept while TheTVDB was asked: the list it last answered stands,
+        // and TheTVDB is not asked for it again.
+        testing::choose(&state, "tvdb.relayMode", "relay").await;
+        let (status, theirs) = get(&state, "/v4/languages", &key).await;
+        assert_eq!(status, StatusCode::OK, "{theirs}");
+        assert_eq!(theirs["data"][0]["id"], json!("fra"));
+        let asked = stand_in.asked().len();
+        assert_eq!(stand_in.asked_at("/v4/languages").len(), 1);
+        testing::choose(&state, "tvdb.relayMode", "local-only").await;
+        let (status, kept) = get(&state, "/v4/languages", &key).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(kept, theirs);
+        assert_eq!(stand_in.asked().len(), asked, "{:?}", stand_in.asked());
+    }
+
+    #[tokio::test]
+    async fn alone_updates_lists_the_works_changed_here_and_no_other() {
+        // The stand-in has two records of its own for any `updates`.
+        let stand_in = StandIn::start(tvdb_with_updates).await;
+        let state = testing::server(&stand_in).await;
+        let key = issued(&state).await;
+        store_changed_here(&state).await;
+        testing::choose(&state, "tvdb.relayMode", "local-only").await;
+        let since = chrono::Utc::now().timestamp() - 3600;
+
+        let (status, page) = get(&state, &format!("/v4/updates?since={since}"), &key).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(page["status"], json!("success"));
+        let records = page["data"].as_array().expect("its records");
+        assert!(!records.is_empty(), "{page}");
+        assert!(
+            records
+                .iter()
+                .all(|record| record["recordId"] != json!(8_800_001)),
+            "none of TheTVDB's own: {page}"
+        );
+        assert_eq!(page["links"]["total_items"], json!(records.len()));
+        assert!(stand_in.asked().is_empty(), "{:?}", stand_in.asked());
     }
 }

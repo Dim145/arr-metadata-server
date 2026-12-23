@@ -16,7 +16,11 @@
 //! `data` null ([`Error`]). What an object cannot answer as AniList would —
 //! an identifier only AniList gives, what an account holds — leaves the whole
 //! document to AniList ([`Failure::Unanswerable`]): an answer written here is
-//! whole or it is not written.
+//! whole or it is not written. Where AniList is never asked, the document is
+//! answered around it instead ([`Projection::lenient`]), and never with a
+//! null where AniList's schema has none: what an account holds is what
+//! anybody is answered, and an object without a value its type requires is
+//! left out of its list.
 
 mod document;
 mod error;
@@ -25,7 +29,7 @@ mod execute;
 use serde_json::{Map, Value};
 
 pub use document::{Field, OperationKind, Prepared};
-pub use error::{body, status};
+pub use error::{Error, body, status};
 pub use execute::{Arguments, Failure, FieldError, Object, Projection, Resolved};
 
 /// A GraphQL request, as a client sends it: a document, its variables, and

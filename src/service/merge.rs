@@ -17,9 +17,9 @@
 //!
 //! What a merge did is written to the survivor's journal (cause `merge`), to
 //! the audit trail (`item.merged`, with what the survivor was and became),
-//! and told to Sonarr or Radarr under both ids when `arr.pushRefresh` is on.
-//! It can be undone for `merge.undoDays` days, two weeks unless set; `0`
-//! keeps no undo.
+//! and told to Sonarr or Radarr under both ids, and to Plex under the keys of
+//! both, when `arr.pushRefresh` is on. It can be undone for `merge.undoDays`
+//! days, two weeks unless set; `0` keeps no undo.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -690,6 +690,9 @@ pub async fn merge(
             ),
         ],
     );
+    // Plex, under the keys each of the two was matched by while it stood
+    // alone: the survivor answers under all of them now.
+    crate::arr::push::merged(state, &[&before, &gone]);
 
     let days = undo_days(state);
     Ok(Ok(Outcome {
@@ -826,7 +829,7 @@ async fn trail(
 /// the ids it keeps them by: the survivor's own, and the one the merged work
 /// was handed, which it answers under now. Done in the background: a client
 /// slow to answer holds up nothing, and what came of it is written down for
-/// the Sonarr & Radarr page.
+/// the Sonarr, Radarr & Plex page.
 fn tell_arr(state: &AppState, kind: MediaKind, works: Vec<(String, String, Option<i64>)>) {
     if !state.flag(crate::arr::push::SETTING, false) {
         return;
@@ -1050,6 +1053,9 @@ pub async fn unmerge(
                 ),
             ],
         );
+        // Plex, under the keys of each as it stands again.
+        let works: Vec<&MediaItem> = after.iter().chain([restored]).collect();
+        crate::arr::push::merged(state, &works);
     }
 
     Ok(Ok(Unmerge {

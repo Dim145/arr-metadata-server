@@ -9,8 +9,9 @@
 //! server keeps — TMDB's original, as the media store files it — is served
 //! from the store, as `/media/{key}` serves it; any other is fetched from
 //! image.tmdb.org at the size asked and handed on as it comes, and kept
-//! nowhere. The gate answers whatever the setting says now: Kodi keeps the
-//! address it was given for a month.
+//! nowhere — or is none, a 404, where the TMDB relay never asks TMDB
+//! (`tmdb.relayMode = local-only`). The gate answers whatever the setting
+//! says now: Kodi keeps the address it was given for a month.
 //!
 //! Only TMDB's own sizes and the crops its site asks it for, and only names
 //! of TMDB's pictures, are taken: the address asked is always TMDB's, so
@@ -216,7 +217,7 @@ pub fn base(state: &AppState) -> Option<String> {
         (status = 200, description = "The picture: the copy kept here, or TMDB's own at the size asked"),
         (status = 400, description = "Not one of TMDB's sizes, or not a picture's name as TMDB gives one"),
         (status = 403, description = "The caller's address is not on the list that guards the TMDB relay"),
-        (status = 404, description = "TMDB has no such picture at that size"),
+        (status = 404, description = "TMDB has no such picture at that size; or, with `tmdb.relayMode = local-only`, no copy of it is kept here, and TMDB is not asked"),
         (status = 429, description = "The caller's quota of pictures is spent for now; `Retry-After` says when to ask again"),
         (status = 502, description = "TMDB's pictures could not be reached"),
         (status = 503, description = "The TMDB relay is switched off, or as many pictures as are handed on from TMDB at once are under way (`Retry-After` says when to ask again)"),
@@ -266,6 +267,12 @@ pub async fn picture(
         if served.status() != StatusCode::NOT_FOUND {
             return served;
         }
+    }
+
+    // Nothing is asked of TMDB where its relay answers alone
+    // (`tmdb.relayMode = local-only`): a picture kept nowhere here is none.
+    if super::relay::mode(&state, super::relay::Service::Tmdb).alone() {
+        return AppError::NotFound.into_response();
     }
 
     // Handed on from TMDB, a few at a time whoever asks: each is bytes read
@@ -556,6 +563,7 @@ pub(crate) mod testing {
             &mut config.fankai.upstream,
             &mut config.fankai_wiki.upstream,
             &mut config.animethemes.upstream,
+            &mut config.plex_themes.upstream,
             &mut config.imdb.datasets,
             &mut config.anime_mapping.url,
         ] {

@@ -25,7 +25,7 @@ The **interface's door** is `AMS_BIND_ADDRESS` (`0.0.0.0:8080`). The **clients' 
 certificate from an authority the server makes; resolving those names to the server is what
 points a client at it. Behind both is one catalogue, filled from TMDB, TheTVDB, Sonarr's and
 Radarr's own services and Fanart.tv, and — when switched on — TVmaze, AniList, MyAnimeList,
-IMDb, Fankai and AnimeThemes.
+IMDb, Fankai, AnimeThemes and Plex's theme library.
 
 ## Quick start
 
@@ -150,7 +150,8 @@ switched on, [TVmaze](https://www.tvmaze.com), [AniList](https://anilist.co),
 [MyAnimeList](https://myanimelist.net) through its API or through
 [Tenrai](https://api.tenrai.org/documentation), a mirror written to Jikan's schema (a Jikan of
 your own last, the public one having closed), IMDb's datasets, [Fankai](https://fankai.fr)
-and its community's wiki, and [AnimeThemes](https://animethemes.moe); the [Fribb anime-lists](https://github.com/Fribb/anime-lists) map
+and its community's wiki, [AnimeThemes](https://animethemes.moe), and Plex's theme library for
+the theme music of series; the [Fribb anime-lists](https://github.com/Fribb/anime-lists) map
 anime between them, and [Wikidata](https://www.wikidata.org) ties the sites' ids together. Each
 provider's terms apply to what is fetched and kept, and every public page credits the sources
 that are on. This product uses the TMDB API but is not endorsed or certified by TMDB.

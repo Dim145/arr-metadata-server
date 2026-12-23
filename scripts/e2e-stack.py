@@ -1749,6 +1749,61 @@ def phase_plex(R, stack):
             native.call("DELETE", f"/items/{item['id']}/overrides/item/title")
         node = refreshed(key, "Directory", "title", "Breaking Bad")
         expect(node.get("title") == "Breaking Bad", f"Plex's title is {node.get('title')!r} after the lock was lifted")
+    # ── The other way: the server tells Plex of a change ──────────────────────
+    # The check above asks Plex to refresh the item itself. These do not: the
+    # server is given Plex's address, and what changes in the catalogue is to
+    # show in Plex because the server asked.
+    before = native.call("GET", "/admin/arr")
+    told = {}
+    try:
+        with R.check("plex: Plex is connected on the Sonarr, Radarr & Plex page, and the server's test lists the libraries on this agent"):
+            # This Plex takes these calls without a token — unclaimed, or from a
+            # network it allows: the token is a word, which the page asks for.
+            saved = native.call("PUT", "/admin/arr", {"plexUrl": base, "plexToken": "none-is-needed-here", "pushRefresh": True})
+            expect(saved.get("plex", {}).get("ready"), f"the connection is not ready: {saved.get('plex')}")
+            expect("none-is-needed-here" not in json.dumps(saved), "the token is read back")
+            tested = native.call("POST", "/admin/arr/test", {"app": "plex"})
+            expect(tested.get("ok"), f"the test answered {tested}")
+            libraries = tested["status"].get("libraries") or []
+            expect({"Films AMS", "Series AMS"} <= set(libraries), f"the test lists the libraries {libraries}")
+            R.note(f"plex: {tested['status'].get('appName')} {tested['status'].get('version')}, told of a change in {libraries}")
+            told["connected"] = True
+        with R.check("plex: a title locked in the catalogue shows in Plex with nobody refreshing the item there, and goes when the lock does"):
+            if not told:
+                raise Skipped("Plex is not connected to the server")
+            item = native.item("series", "tvdb", 81189)
+            expect(item is not None, "tvdb:81189 is not in the catalogue")
+            key = plex_get(base, f"/library/sections/{series_key}/all").findall("Directory")[0].get("ratingKey")
+
+            def shown():
+                return plex_get(base, f"/library/metadata/{key}").find("Directory")
+
+            def titled(title):
+                return lambda node: node is not None and node.get("title") == title
+
+            text = "Told to Plex by the e2e stack"
+            native.lock_title(item["id"], text)
+            try:
+                # Ten seconds of quiet here, then Plex's own refresh of the item.
+                node = eventually(shown, titled(text), wait=120)
+                expect(titled(text)(node), f"Plex's title is {node.get('title') if node is not None else None!r} two minutes after the lock {text!r}: it was not told, or did not refresh")
+            finally:
+                native.call("DELETE", f"/items/{item['id']}/overrides/item/title")
+            node = eventually(shown, titled("Breaking Bad"), wait=120)
+            expect(titled("Breaking Bad")(node), f"Plex's title is {node.get('title') if node is not None else None!r} two minutes after the lock was lifted")
+            told["key"] = key
+        with R.check("plex: the server's own record of it"):
+            if "key" not in told:
+                raise Skipped("no lock reached Plex")
+            pushes = [p for p in native.call("GET", "/admin/arr").get("pushes", []) if p.get("app") == "plex"]
+            sent = [p for p in pushes if p.get("outcome") == "sent" and str(p.get("arrId")) == str(told["key"])]
+            expect(sent, f"the page lists no refresh of the item {told['key']} sent to Plex: {pushes[:4]}")
+            expect("lock" in sent[0].get("reasons", []), f"the latest send was for {sent[0].get('reasons')}, not for a lock")
+            expect(not [p for p in pushes if p.get("outcome") == "failed"], f"a send to Plex failed: {[p.get('detail') for p in pushes if p.get('outcome') == 'failed'][:3]}")
+            R.note(f"plex: {sent[0].get('title')!r} told as {sent[0].get('detail')!r}")
+    finally:
+        # As it was found: the checks below ask Plex themselves.
+        native.call("PUT", "/admin/arr", {"plexUrl": "", "pushRefresh": bool(before.get("pushRefresh"))})
     with R.check("plex: a series library in French is given the French text, as the catalogue serves it"):
         english, french = provider_json("/library/metadata/show-tvdb-81189"), provider_json("/library/metadata/show-tvdb-81189", "fr")
         if english["summary"] == french["summary"]:

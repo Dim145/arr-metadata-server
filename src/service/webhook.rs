@@ -28,6 +28,7 @@
 //! topic, the secret that lets anyone post there: like a signing secret or a
 //! token, it is kept out of the log, and the API shows only its host.
 
+pub mod changes;
 mod digest;
 mod kinds;
 
@@ -59,9 +60,12 @@ use crate::{
     state::AppState,
 };
 
-/// The actions a destination is told of when nobody chose: what enters and
-/// leaves the catalogue, not every sign-in and refresh.
-pub const DEFAULT_EVENTS: &str = "item.imported,item.created,item.deleted,dataset.imported";
+/// The events a destination is told of when nobody chose: what enters and
+/// leaves the catalogue, and what a refresh finds that a person waits for —
+/// a new season, a status that changed, a date that moved — not every
+/// sign-in and refresh.
+pub const DEFAULT_EVENTS: &str = "item.imported,item.created,item.deleted,dataset.imported,\
+                                  item.season_added,item.status_changed,item.date_moved";
 
 /// Every event, those the server grows later included.
 pub const EVERY: &str = "*";
@@ -70,6 +74,14 @@ pub const EVERY: &str = "*";
 /// by name, with `system` for the actor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fact {
+    /// A refresh gave a series a season it did not have (see [`changes`]).
+    SeasonAdded,
+    /// A refresh changed the status of a series or a film: a series ended,
+    /// a film came out.
+    StatusChanged,
+    /// A refresh moved the day an episode to come airs, or a film to come
+    /// is out — or gave one that had none its day.
+    DateMoved,
     /// A work's refresh failed, where its refreshes had not been failing.
     RefreshFailed,
     /// A medium was given up on, its tries spent.
@@ -89,6 +101,9 @@ pub enum Fact {
 impl Fact {
     /// Every fact, in the order the Notifications page offers them.
     pub const ALL: &'static [Fact] = &[
+        Self::SeasonAdded,
+        Self::StatusChanged,
+        Self::DateMoved,
         Self::RefreshFailed,
         Self::MediaFailed,
         Self::UpdateAvailable,
@@ -99,6 +114,9 @@ impl Fact {
 
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::SeasonAdded => "item.season_added",
+            Self::StatusChanged => "item.status_changed",
+            Self::DateMoved => "item.date_moved",
             Self::RefreshFailed => "refresh.failed",
             Self::MediaFailed => "media.failed",
             Self::UpdateAvailable => "update.available",
@@ -106,6 +124,16 @@ impl Fact {
             Self::BackupCompleted => "backup.completed",
             Self::BackupFailed => "backup.failed",
         }
+    }
+
+    /// Whether `event` is a fact told by a headline: the first line of its
+    /// detail says it whole — `Frieren: season 2 added` — and a chat or a
+    /// phone is shown that line where another event shows its name. The
+    /// three a refresh finds for a person to read.
+    pub fn says_itself(event: &str) -> bool {
+        [Self::SeasonAdded, Self::StatusChanged, Self::DateMoved]
+            .iter()
+            .any(|fact| fact.as_str() == event)
     }
 }
 
@@ -292,6 +320,7 @@ pub async fn notify(state: &AppState, happening: Happening) {
         detail: happening.detail,
         at: at_now(),
         count: None,
+        data: None,
     };
     owe(state, &told).await;
 }
@@ -306,6 +335,7 @@ pub fn tell(state: &AppState, fact: Fact, target: Option<String>, detail: Option
         detail,
         at: at_now(),
         count: None,
+        data: None,
     };
     let state = state.clone();
     tokio::spawn(async move { owe(&state, &told).await });
@@ -339,6 +369,7 @@ pub fn refresh_failed(state: &AppState, id: &str, work: Option<&MediaItem>, erro
         )),
         at: at_now(),
         count: None,
+        data: None,
     };
     // Held a few minutes for a destination that groups failures, and told
     // with the others then (see `digest`); owed at once to the rest.
@@ -491,6 +522,41 @@ async fn owe(state: &AppState, told: &Told) {
 /// (`failure`) for a destination that groups them, hold it to be told with
 /// the others.
 async fn owe_holding(state: &AppState, told: &Told, failure: Option<&digest::Failure>) {
+    owe_under(state, told, failure, None).await;
+}
+
+/// Owe what can be found twice to every destination that wants it, once.
+/// `key` says what was found — the fact, the work, the copy of it the
+/// finding started from — and is the same for whoever finds it: two
+/// refreshes of one work made at once, by two instances, both read it as it
+/// was and both find what changed. The message's id and each delivery's own
+/// are made from the key, and the second to write them finds them written.
+async fn owe_once(state: &AppState, told: &Told, key: &str) {
+    owe_under(state, told, None, Some(key)).await;
+}
+
+/// An id made from what it names, the same wherever it is made: the first
+/// sixteen bytes of the SHA-256 of the parts, each ended by a line break.
+fn id_of(parts: &[&str]) -> uuid::Uuid {
+    use sha2::{Digest as _, Sha256};
+    let mut digest = Sha256::new();
+    for part in parts {
+        digest.update(part.as_bytes());
+        digest.update(b"\n");
+    }
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest.finalize()[..16]);
+    uuid::Uuid::from_bytes(bytes)
+}
+
+/// [`owe_holding`] and [`owe_once`]: a delivery each, under one message id —
+/// a new one, or the one `once` makes.
+async fn owe_under(
+    state: &AppState,
+    told: &Told,
+    failure: Option<&digest::Failure>,
+    once: Option<&str>,
+) {
     // Alone, the destinations as last read are the destinations: every
     // change to them is made here, and read again at once. Among several,
     // one may have been added elsewhere a moment ago, and the table is asked.
@@ -519,7 +585,12 @@ async fn owe_holding(state: &AppState, told: &Told, failure: Option<&digest::Fai
         }
     };
 
-    let message_id = kinds::message_id();
+    use repo::webhook::Once;
+
+    let message_id = match once {
+        Some(key) => format!("msg_{}", id_of(&[key]).simple()),
+        None => kinds::message_id(),
+    };
     let mut owed = false;
     for destination in wanting {
         if destination.grouped
@@ -531,18 +602,37 @@ async fn owe_holding(state: &AppState, told: &Told, failure: Option<&digest::Fai
                 .hold(&destination.id, told, failure.clone());
             continue;
         }
-        match repo::webhook::enqueue(
-            &state.db,
-            &destination.id,
-            &message_id,
-            &told.event,
-            &payload,
-            MOST_PENDING,
-        )
-        .await
-        {
-            Ok(true) => owed = true,
-            Ok(false) => tracing::warn!(
+        let written = match once {
+            Some(key) => {
+                let id = id_of(&[key, &destination.id]).to_string();
+                let owing = repo::webhook::Owing {
+                    id: &id,
+                    destination_id: &destination.id,
+                    message_id: &message_id,
+                    event: &told.event,
+                    payload: &payload,
+                };
+                repo::webhook::enqueue_once(&state.db, &owing, MOST_PENDING).await
+            }
+            None => repo::webhook::enqueue(
+                &state.db,
+                &destination.id,
+                &message_id,
+                &told.event,
+                &payload,
+                MOST_PENDING,
+            )
+            .await
+            .map(|owed| match owed {
+                true => Once::Owed,
+                false => Once::Full,
+            }),
+        };
+        match written {
+            Ok(Once::Owed) => owed = true,
+            // Whoever found the same thing first owed it.
+            Ok(Once::Already) => {}
+            Ok(Once::Full) => tracing::warn!(
                 destination = %destination.name,
                 event = %told.event,
                 "the event is not owed to this destination: {MOST_PENDING} deliveries already wait for it"
@@ -1300,6 +1390,7 @@ pub async fn test(state: &AppState, destination: &Destination, by: &str) -> Outc
         detail: Some(TEST_DETAIL.to_string()),
         at: at_now(),
         count: None,
+        data: None,
     };
     match kinds::post(
         kind,
@@ -1683,6 +1774,7 @@ mod tests {
                 detail: Some(format!("{named}: {error}")),
                 at: at_now(),
                 count: None,
+                data: None,
             };
             let failure = digest::Failure {
                 cause: digest::cause(error),
@@ -1740,15 +1832,22 @@ mod tests {
         assert!(wanted(&defaults, Action::ItemImported.as_str()));
         assert!(!wanted(&defaults, Action::SignedIn.as_str()));
         assert!(!wanted(&[], Action::ItemCreated.as_str()));
-        // The facts are asked for by name, as an action is, and not by default.
+        // The facts are asked for by name, as an action is, and not by
+        // default — but the three a refresh finds for a person to read.
         assert!(wanted(
             &names(&["item.created", "refresh.failed"]),
             "refresh.failed"
         ));
         assert!(wanted(&names(&["*"]), Fact::UpdateAvailable.as_str()));
         for fact in Fact::ALL {
-            assert!(!wanted(&defaults, fact.as_str()), "{}", fact.as_str());
+            assert_eq!(
+                wanted(&defaults, fact.as_str()),
+                Fact::says_itself(fact.as_str()),
+                "{}",
+                fact.as_str()
+            );
         }
+        assert!(wanted(&names(&["*"]), Fact::SeasonAdded.as_str()));
         assert_eq!(
             names_in(" item.deleted , list.created ,,"),
             ["item.deleted", "list.created"]
@@ -2591,6 +2690,7 @@ mod tests {
             detail: None,
             at: at_now(),
             count: None,
+            data: None,
         };
         let post = kinds::post(
             Kind::Ntfy,

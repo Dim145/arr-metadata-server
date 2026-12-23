@@ -62,6 +62,29 @@ impl Error {
         }
     }
 
+    /// An entry that does not exist, as AniList answers one asked at `at`
+    /// (2 November 2026): `404`, the field null in `data`. What a relay
+    /// that never asks AniList answers for an entry held nowhere here.
+    pub fn not_found(at: Location) -> Self {
+        Self {
+            message: "Not Found.".into(),
+            status: 404,
+            locations: vec![at],
+            beyond: false,
+        }
+    }
+
+    /// A refusal that is this server's own, in AniList's shape: its words,
+    /// the status it goes out with, and nowhere in the document.
+    pub fn refused(status: u16, message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            status,
+            locations: Vec::new(),
+            beyond: false,
+        }
+    }
+
     /// The error as AniList writes it: its message, its status, and its
     /// locations when it has any.
     pub fn to_json(&self) -> Value {
@@ -159,14 +182,9 @@ mod tests {
     }
 
     /// AniList's answer for an entry that does not exist, on 2 November
-    /// 2026: what a mode answering without AniList would give.
+    /// 2026: what a relay answering without AniList gives.
     fn not_found() -> Error {
-        Error {
-            message: "Not Found.".into(),
-            status: 404,
-            locations: vec![Location { line: 1, column: 3 }],
-            beyond: false,
-        }
+        Error::not_found(Location { line: 1, column: 3 })
     }
 
     #[test]

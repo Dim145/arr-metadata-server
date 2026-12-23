@@ -204,11 +204,11 @@ Loki, and the traces Tempo.
 settings — every one is described in the [settings reference](settings.md) — apart from those
 that have a page of their own: signing in and the APIs are on **Opening & APIs**, the order of
 the sources on **Sources**, the media store on **Media**, the cache's spaces on **Cache**,
-Sonarr's and Radarr's connections on **Sonarr & Radarr**, and the destinations of notifications
-on **Notifications**. The relays' own settings — whose key they ask with, what they answer
+Sonarr's, Radarr's and Plex's connections on **Sonarr, Radarr & Plex**, and the destinations of
+notifications on **Notifications**. The relays' own settings — whose key they ask with, what they answer
 themselves from the catalogue (`tmdb.relayMode`, `tvdb.relayMode`, `anilist.relayMode`: *Ask the
-service*, or *The catalogue first*, which answers the works held here in the service's shape
-without asking it),
+service*, *The catalogue first*, which answers the works held here in the service's shape
+without asking it, or *The catalogue alone*, which never asks the service),
 whether they answer with the last answer kept when their service fails (`relays.staleIfError`),
 where TMDB's clients fetch the pictures (`tmdb.images`) — are set on **Opening & APIs**, each with
 what it changes said under it, and listed here as well. How much of TMDB's crew and of its pictures

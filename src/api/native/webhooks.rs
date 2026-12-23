@@ -44,8 +44,9 @@ pub fn router() -> OpenApiRouter<AppState> {
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct WebhookEvents {
-    /// What happens on its own: a refresh failed, a medium given up on, a
-    /// newer release out.
+    /// What happens on its own: a season a refresh brought, a status or a
+    /// date it changed, a refresh failed, a medium given up on, a newer
+    /// release out.
     pub facts: Vec<&'static str>,
     /// The actions of the audit trail, in the order its filter offers them.
     pub actions: Vec<&'static str>,
@@ -191,7 +192,8 @@ pub struct DestinationInput {
     /// made here instead, and made anew at another origin.
     pub token: Option<String>,
     /// The events it is told of; `*` for every one. Left out on a new one,
-    /// what enters and leaves the catalogue.
+    /// what enters and leaves the catalogue and what a refresh finds that a
+    /// person waits for: a season added, a status changed, a date moved.
     pub events: Option<Vec<String>>,
     pub enabled: Option<bool>,
     /// Whether failed refreshes are told to it together: a few minutes'
@@ -894,6 +896,9 @@ mod tests {
         assert_eq!(
             offered.facts,
             [
+                "item.season_added",
+                "item.status_changed",
+                "item.date_moved",
                 "refresh.failed",
                 "media.failed",
                 "update.available",
@@ -903,13 +908,18 @@ mod tests {
             ]
         );
         assert_eq!(offered.actions.len(), Action::ALL.len());
+        // What a new destination is told of: what enters and leaves the
+        // catalogue, and the three facts a person waits for.
         assert_eq!(
             offered.defaults,
             [
                 "item.imported",
                 "item.created",
                 "item.deleted",
-                "dataset.imported"
+                "dataset.imported",
+                "item.season_added",
+                "item.status_changed",
+                "item.date_moved"
             ]
         );
         assert_eq!(

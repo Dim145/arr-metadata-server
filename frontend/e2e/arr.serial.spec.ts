@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { startSonarr, type ArrStub } from './support/arr-stub'
 
 /**
- * The Sonarr & Radarr page, against the small Sonarr in `support/`: a
+ * The Sonarr, Radarr & Plex page, against the small Sonarr in `support/`: a
  * connection tested and saved, the library read by the seed, and a lock put
  * on a series told to it as one command. It changes server-wide settings, so
  * it runs in the `server-wide` project, and puts back what it changed — and
@@ -19,6 +19,7 @@ test.describe.configure({ mode: 'serial' })
 interface Configuration {
   sonarr: { url: string; keySet: boolean; ready: boolean }
   radarr: { url: string; keySet: boolean; ready: boolean }
+  plex: { url: string; keySet: boolean; ready: boolean }
   pushRefresh: boolean
   pushes: { title?: string; outcome: string; arrId?: number }[]
 }
@@ -57,7 +58,7 @@ test.describe('the operator’s own Sonarr', () => {
 
     try {
       await page.goto('/admin/arr')
-      await expect(page.getByRole('heading', { level: 1, name: 'Sonarr & Radarr' })).toBeVisible()
+      await expect(page.getByRole('heading', { level: 1, name: 'Sonarr, Radarr & Plex' })).toBeVisible()
 
       // The address and the key, tested before they are kept.
       await page.locator('#arr-sonarr-url').fill(stub.url)
@@ -112,6 +113,64 @@ test.describe('the operator’s own Sonarr', () => {
       const put = await page.request.put('/api/v1/admin/arr', {
         data: { sonarrUrl: before.sonarr.url, sonarrKey: '', pushRefresh: before.pushRefresh },
       })
+      expect(put.ok()).toBe(true)
+    }
+  })
+})
+
+/**
+ * Plex, the third connection: an address and a token typed in its panel, a
+ * test that says so when nothing answers there, and the two kept — the token
+ * never shown again. No Plex is asked anything: the address is one nothing
+ * listens at, and telling of a change is left as it was. It stands aside on
+ * a server where a real Plex is connected, whose token could not be put back.
+ */
+test.describe('the operator’s own Plex', () => {
+  test.skip(!USERNAME || !PASSWORD, 'needs AMS_E2E_USER and AMS_E2E_PASSWORD')
+
+  test('is given an address and a token, a test against a closed port says so, and both are kept', async ({ page }) => {
+    await signIn(page)
+
+    const before = (await (await page.request.get('/api/v1/admin/arr')).json()) as Configuration
+    test.skip(before.plex.keySet, 'a real Plex is connected here')
+
+    // The address of a server that has gone: the port was the system's to
+    // give, and nothing listens on it any more.
+    const gone = await startSonarr([])
+    await gone.close()
+    const token = `e2e-${Date.now().toString(36)}-not-a-token`
+
+    try {
+      await page.goto('/admin/arr')
+      const panel = page.getByRole('region', { name: 'Plex', exact: true })
+      const tested = panel.getByRole('button', { name: /^(test|tester)$/i })
+      await expect(panel).toContainText(/only ever asked to refresh an item|jamais prié que d’actualiser un élément/i)
+
+      // Nothing is tried with an address alone: Plex answers its libraries to a token.
+      await panel.locator('#arr-plex-url').fill(gone.url)
+      await expect(tested).toBeDisabled()
+      await panel.locator('#arr-plex-key').fill(token)
+      await tested.click()
+      await expect(panel.getByRole('alert')).toContainText(
+        /it did not answer as it should|il n’a pas répondu comme il le devrait/i,
+        { timeout: 30_000 },
+      )
+      // What went wrong is said after it, and the token is no part of it.
+      await expect(panel.getByRole('alert')).not.toContainText(token)
+
+      await page.getByRole('button', { name: /save the connections|enregistrer les connexions/i }).click()
+      await expect(page.getByRole('status').filter({ hasText: /saved|enregistré/i })).toBeVisible()
+
+      // Kept, and never shown again: the address read back, the token said kept.
+      const saved = (await (await page.request.get('/api/v1/admin/arr')).json()) as Configuration
+      expect(saved.plex).toMatchObject({ url: gone.url, keySet: true })
+      expect(JSON.stringify(saved)).not.toContain(token)
+      await page.reload()
+      await expect(panel.locator('#arr-plex-url')).toHaveValue(gone.url)
+      await expect(panel.getByText(/a token is kept|un jeton est gardé/i)).toBeVisible()
+      await expect(panel.locator('#arr-plex-key')).toHaveCount(0)
+    } finally {
+      const put = await page.request.put('/api/v1/admin/arr', { data: { plexUrl: before.plex.url, plexToken: '' } })
       expect(put.ok()).toBe(true)
     }
   })

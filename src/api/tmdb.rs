@@ -180,6 +180,12 @@ enum Asking {
 /// `/3/trending/{movie,tv,all}/{window}` and `/3/discover/{movie,tv}`.
 /// `/3/configuration` gives this server's gate as the address of TMDB's
 /// pictures where an administrator chose so (`tmdb.images = server`).
+///
+/// Where TMDB is never asked (`tmdb.relayMode = local-only`), every answer
+/// is this server's: a work held here as the catalogue writes it, TMDB's own
+/// 404 for any other, the catalogue's works alone in a search or a list, a
+/// reference list as it was last kept or as it is written here, and a 403
+/// for what belongs to an account or a session.
 #[utoipa::path(
     get, path = "/3/{path}", tag = TAG,
     operation_id = "tmdb_proxy",
@@ -217,6 +223,16 @@ pub async fn proxy(State(state): State<AppState>, request: Request) -> AppResult
     // the query alone.
     let (parts, _) = request.into_parts();
 
+    // How the relay answers, as the setting stands now (`tmdb.relayMode`).
+    let mode = relay::mode(&state, relay::Service::Tmdb);
+
+    // Everything answered by this server alone where an administrator chose
+    // so (`local-only`): TMDB is never asked, whatever the path, and no key
+    // of TMDB's is looked for.
+    if mode.alone() {
+        return alone(&state, &parts).await;
+    }
+
     // A work this server holds, answered by this server itself in TMDB's
     // shape where an administrator chose so (`tmdb.relayMode =
     // local-first`): neither TMDB nor a key of TMDB's is needed for it, so
@@ -224,13 +240,118 @@ pub async fn proxy(State(state): State<AppState>, request: Request) -> AppResult
     // held nowhere here, a path not answered here — goes on to TMDB.
     if !v4
         && matches!(parts.method, Method::GET | Method::HEAD)
-        && relay::local_first(&state, relay::Service::Tmdb)
+        && mode.answers_here()
         && let Some(asked) = here::recognise(parts.uri.path())
-        && let Some(answer) = here::answer(&state, &parts, asked).await?
+        && let Some(answer) = here::answer(&state, &parts, asked, false).await?
     {
         return Ok(answer);
     }
     relayed(state, parts).await
+}
+
+/// What the relay answers where it never asks TMDB (`tmdb.relayMode =
+/// local-only`): every request, from this server alone.
+///
+/// A work held here is answered as `local-first` answers it ([`here`]) —
+/// what another resource of TMDB's holds of it being the empty list TMDB
+/// writes, and a series whose numbering by TMDB nothing here keeps being
+/// numbered as the catalogue numbers it. A work, a season, a collection or
+/// a path held nowhere here is TMDB's own "not found" (`status_code` 34);
+/// `find` by an id nothing is held under, TMDB's empty answer. A search, a
+/// page of `discover`, of what is trending or popular lists the catalogue's
+/// works alone ([`here::page_alone`]), and nothing where nothing matches. A
+/// reference list is the one TMDB was last answered, as the database keeps
+/// it, else one written here, else an empty one ([`reference_alone`]). A
+/// feed of changes lists the works changed here. What mints or uses a TMDB
+/// session — an account's pages, a request token, a guest session — is
+/// refused in TMDB's shape, as the rest of its v4 API is before this.
+///
+/// No key of TMDB's is needed, and none is read: a key issued here is as
+/// good as any, whatever `tmdb.relayCredential` says. `relays.staleIfError`
+/// has nothing to stand in for.
+async fn alone(state: &AppState, parts: &Parts) -> AppResult<Response> {
+    // Reading only, and a path of TMDB's: what the relay refuses before it
+    // asks TMDB is refused the same.
+    if !matches!(parts.method, Method::GET | Method::HEAD) {
+        return Err(AppError::Forbidden);
+    }
+    let path = parts.uri.path();
+    if climbs(path) {
+        return Err(AppError::BadRequest("that is not a TMDB path".into()));
+    }
+    if in_a_session(&parts.uri) {
+        return Ok(session_refused(state.config.server.public_url.as_deref()));
+    }
+
+    if let Some(kind) = changes::of(path) {
+        let mut page = wire::tmdb::empty_page();
+        with_changes_here(state, &mut page, kind, parts).await?;
+        return Ok(here::respond(parts, StatusCode::OK, &page));
+    }
+    if let Some(document) = reference_alone(state, parts).await {
+        return Ok(here::respond(parts, StatusCode::OK, &document));
+    }
+    if let Some(asked) = here::recognise(path) {
+        // What TMDB answers of what it does not hold: no result, no work
+        // found by that id, or no such thing.
+        let (status, missing) = match &asked {
+            here::Asked::Search { .. } => (StatusCode::OK, wire::tmdb::empty_page()),
+            here::Asked::Find { .. } => (StatusCode::OK, wire::tmdb::found(Vec::new(), Vec::new())),
+            _ => (StatusCode::NOT_FOUND, wire::tmdb::not_found()),
+        };
+        return Ok(match here::answer(state, parts, asked, true).await? {
+            Some(answer) => answer,
+            None => here::respond(parts, status, &missing),
+        });
+    }
+    if let Some(page) = here::page_alone(state, parts).await? {
+        return Ok(here::respond(parts, StatusCode::OK, &page));
+    }
+    Ok(here::respond(
+        parts,
+        StatusCode::NOT_FOUND,
+        &wire::tmdb::not_found(),
+    ))
+}
+
+/// A reference list of TMDB's where TMDB is never asked: the one it was
+/// last answered, as the database keeps it under what the relay files it by
+/// ([`reference_key`]), whatever its age; else the one this server writes
+/// itself — its configuration, its genres of films and of series — else the
+/// smallest document of that path's shape ([`wire::tmdb::empty_reference`]).
+/// The configuration gives this server's gate for pictures where an
+/// administrator chose so, as the relay's does. None for a path that is no
+/// reference list.
+async fn reference_alone(state: &AppState, parts: &Parts) -> Option<Value> {
+    let path = parts.uri.path();
+    let kept = match reference_key(state, &parts.uri) {
+        Some(filed_as) => relay::reference_kept(state, relay::Service::Tmdb, &filed_as, path).await,
+        None => None,
+    };
+    let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
+    let mut document = kept
+        .and_then(|(_, body)| serde_json::from_slice::<Value>(&body).ok())
+        .or_else(|| match segments.as_slice() {
+            ["3", "configuration"] => Some(wire::tmdb::configuration()),
+            ["3", "genre", kind @ ("movie" | "tv"), "list"] => {
+                let kind = match *kind {
+                    "movie" => MediaKind::Movie,
+                    _ => MediaKind::Series,
+                };
+                let asked = wire::tmdb::Language::new(
+                    &asked_language(&parts.uri),
+                    &language::stored(state),
+                );
+                Some(wire::tmdb::genre_list(kind, &asked))
+            }
+            _ => wire::tmdb::empty_reference(path),
+        })?;
+    if patch_target(path) == Some(Target::Configuration)
+        && let Some(base) = tmdb_images::base(state)
+    {
+        pictures_from(&mut document, &base);
+    }
+    Some(document)
 }
 
 /// TMDB's answer to a request, with this server's credentials or the
@@ -761,14 +882,39 @@ const NOT_PERMITTED: i64 = 3;
 /// watchlist would read to Radarr as one emptied, and a library cleaned
 /// against that list would lose its films.
 fn v4_refused(public_url: Option<&str>) -> Response {
-    let server = match public_url {
-        Some(url) => format!("arr-metadata-server {} at {url}", env!("CARGO_PKG_VERSION")),
-        None => format!("arr-metadata-server {}", env!("CARGO_PKG_VERSION")),
-    };
-    let message = format!(
+    let server = this_server(public_url);
+    refused_here(format!(
         "{server} answers for api.themoviedb.org and does not relay TMDB accounts or their \
          lists: of TMDB's v4 API, only public lists (/4/list/{{id}}) are relayed"
-    );
+    ))
+}
+
+/// What a request that mints or uses a TMDB session is answered where TMDB
+/// is never asked (`tmdb.relayMode = local-only`): the same `403` in TMDB's
+/// shape as [`v4_refused`], saying that this server answers alone. An
+/// account is TMDB's to answer for, and nothing is made up in its place.
+fn session_refused(public_url: Option<&str>) -> Response {
+    let server = this_server(public_url);
+    refused_here(format!(
+        "{server} answers for api.themoviedb.org from its own catalogue alone \
+         (tmdb.relayMode = local-only) and does not answer for TMDB accounts, their sessions \
+         or their lists"
+    ))
+}
+
+/// This server, as a refusal written in TMDB's shape names it: its version,
+/// and its public address when it has one.
+fn this_server(public_url: Option<&str>) -> String {
+    match public_url {
+        Some(url) => format!("arr-metadata-server {} at {url}", env!("CARGO_PKG_VERSION")),
+        None => format!("arr-metadata-server {}", env!("CARGO_PKG_VERSION")),
+    }
+}
+
+/// A refusal of this server's in TMDB's own shape: a `403` whose
+/// `status_code` is TMDB's for a request its key may not make, and whose
+/// message is this server's.
+fn refused_here(message: String) -> Response {
     let mut response = (
         StatusCode::FORBIDDEN,
         Json(json!({
@@ -1729,24 +1875,43 @@ mod here {
     }
 
     /// The answer this server gives itself, or none for TMDB to answer.
+    ///
+    /// `alone` says that TMDB is never asked (`tmdb.relayMode =
+    /// local-only`): nothing is read from it on the way — neither its
+    /// numbering of a series, nor what another resource of its holds of a
+    /// work, nor its half of a search — and none is then what the caller
+    /// answers as TMDB answers what it does not hold.
     pub async fn answer(
         state: &AppState,
         parts: &Parts,
         asked: Asked,
+        alone: bool,
     ) -> AppResult<Option<Response>> {
+        // More than TMDB appends to one document: TMDB's to refuse, and
+        // refused in its words where it is not asked.
+        if alone
+            && !matches!(asked, Asked::Search { .. } | Asked::Find { .. })
+            && appends(&parts.uri).len() > shape::MOST_APPENDED
+        {
+            return Ok(Some(respond(
+                parts,
+                StatusCode::BAD_REQUEST,
+                &shape::too_many_appended(),
+            )));
+        }
         let written = match asked {
-            Asked::Title { kind, id, part } => title(state, parts, kind, id, part).await?,
+            Asked::Title { kind, id, part } => title(state, parts, kind, id, part, alone).await?,
             Asked::Season { id, season, part } => {
-                season_or_episode(state, parts, id, season, None, part).await?
+                season_or_episode(state, parts, id, season, None, part, alone).await?
             }
             Asked::Episode {
                 id,
                 season,
                 episode,
                 part,
-            } => season_or_episode(state, parts, id, season, Some(episode), part).await?,
+            } => season_or_episode(state, parts, id, season, Some(episode), part, alone).await?,
             Asked::Find { external_id } => find(state, parts, &external_id).await?,
-            Asked::Search { kind } => return search(state, parts, kind).await,
+            Asked::Search { kind } => return search(state, parts, kind, alone).await,
             Asked::Collection { id, part } => collection(state, parts, id, part).await?,
         };
         Ok(written.map(|(status, document)| respond(parts, status, &document)))
@@ -1755,7 +1920,7 @@ mod here {
     /// A document written here: TMDB's type of answer, with no age — it is
     /// this server's own — and validators this server's layer puts on it.
     /// Counted apart, and said in the log.
-    fn respond(parts: &Parts, status: StatusCode, document: &Value) -> Response {
+    pub(super) fn respond(parts: &Parts, status: StatusCode, document: &Value) -> Response {
         crate::metrics::relay_local("tmdb");
         tracing::debug!(path = %parts.uri.path(), %status, "answered here in TMDB's shape");
         let body = serde_json::to_vec(document).unwrap_or_default();
@@ -1852,14 +2017,23 @@ mod here {
         /// What a document of a work is written from — reading TMDB's
         /// numbering of a series first where none is kept and its seasons
         /// are asked for (`seasons`), as Skyhook's TMDB edition reads it.
+        /// Where TMDB is never asked (`alone`), nothing is read from it:
+        /// a series whose numbering by TMDB nothing here keeps is numbered
+        /// as the catalogue numbers it, the only numbering there is.
         async fn of(
             state: &AppState,
             parts: &Parts,
             item: &MediaItem,
             seasons: bool,
+            alone: bool,
         ) -> AppResult<Self> {
             let snapshot = snapshot_of(state, item).await?;
-            let (orders, numbering) = numbering_of(state, item, snapshot.as_ref(), seasons).await?;
+            let (orders, numbering) =
+                numbering_of(state, item, snapshot.as_ref(), seasons && !alone).await?;
+            let numbering = match numbering {
+                Choice::Theirs if alone => Choice::Own,
+                kept => kept,
+            };
             let mut context = Self::with(state, parts, item, snapshot, numbering, true).await?;
             context.orders = orders;
             Ok(context)
@@ -2057,13 +2231,14 @@ mod here {
         kind: MediaKind,
         id: i64,
         part: Option<String>,
+        alone: bool,
     ) -> AppResult<Option<(StatusCode, Value)>> {
         let Some(item) = held(state, parts, kind, id).await? else {
             return Ok(None);
         };
         let appended = appends(&parts.uri);
         let nested = appended.iter().any(|name| name.starts_with("season/"));
-        let context = Context::of(state, parts, &item, nested).await?;
+        let context = Context::of(state, parts, &item, nested, alone).await?;
         let pictures = Kept {
             media: &state.media,
             gate: context.gate,
@@ -2089,8 +2264,8 @@ mod here {
             return Ok(match shape::title_part(&work, &name, &context.filters) {
                 Part::Doc(document) => Some((StatusCode::OK, document)),
                 // Another resource's: TMDB's to answer where it knows the
-                // work, else empty here.
-                Part::Elsewhere { empty } if tmdb_id.is_none() => {
+                // work and is asked at all, else empty here.
+                Part::Elsewhere { empty } if alone || tmdb_id.is_none() => {
                     empty.map(|empty| (StatusCode::OK, empty))
                 }
                 Part::Elsewhere { .. } | Part::Unknown => None,
@@ -2115,7 +2290,8 @@ mod here {
         let mut added = Map::new();
         for name in appended {
             if let Some(below) = name.strip_prefix("season/") {
-                if let Some(value) = nested_part(state, parts, &work, &context, below, &path).await
+                if let Some(value) =
+                    nested_part(state, parts, &work, &context, below, &path, alone).await
                 {
                     added.insert(name.clone(), value);
                 }
@@ -2124,8 +2300,8 @@ mod here {
             let value = match shape::title_part(&work, &name, &context.filters) {
                 Part::Doc(document) => Some(document),
                 Part::Elsewhere { empty } => match tmdb_id {
-                    Some(_) => graft(state, parts, &path(&name)).await.or(empty),
-                    None => empty,
+                    Some(_) if !alone => graft(state, parts, &path(&name)).await.or(empty),
+                    _ => empty,
                 },
                 Part::Unknown => None,
             };
@@ -2167,6 +2343,7 @@ mod here {
         context: &Context,
         below: &str,
         path: &(dyn Fn(&str) -> String + Sync),
+        alone: bool,
     ) -> Option<Value> {
         let segments: Vec<&str> = below.split('/').collect();
         let number = |text: &str| text.parse::<i32>().ok().filter(|n| *n >= 0);
@@ -2194,7 +2371,7 @@ mod here {
                 match shape::season_part(work, season, &rest.join("/"), filters) {
                     Part::Doc(document) => document,
                     Part::Elsewhere { empty } => {
-                        let theirs = if work.tmdb_id().is_some() {
+                        let theirs = if work.tmdb_id().is_some() && !alone {
                             graft(state, parts, &path(&format!("season/{below}"))).await
                         } else {
                             None
@@ -2218,11 +2395,12 @@ mod here {
         season: i32,
         episode: Option<i32>,
         part: Option<String>,
+        alone: bool,
     ) -> AppResult<Option<(StatusCode, Value)>> {
         let Some(item) = held(state, parts, MediaKind::Series, id).await? else {
             return Ok(None);
         };
-        let context = Context::of(state, parts, &item, true).await?;
+        let context = Context::of(state, parts, &item, true, alone).await?;
         if !context.numbers_seasons() {
             return Ok(None);
         }
@@ -2264,7 +2442,7 @@ mod here {
         if let Some(name) = part {
             return Ok(match part_of(&name) {
                 Part::Doc(document) => Some((StatusCode::OK, document)),
-                Part::Elsewhere { empty } if item.external_ids.tmdb.is_none() => {
+                Part::Elsewhere { empty } if alone || item.external_ids.tmdb.is_none() => {
                     empty.map(|empty| (StatusCode::OK, empty))
                 }
                 Part::Elsewhere { .. } | Part::Unknown => None,
@@ -2287,8 +2465,8 @@ mod here {
             let value = match part_of(&name) {
                 Part::Doc(document) => Some(document),
                 Part::Elsewhere { empty } => match item.external_ids.tmdb {
-                    Some(_) => graft(state, parts, &path(&name)).await.or(empty),
-                    None => empty,
+                    Some(_) if !alone => graft(state, parts, &path(&name)).await.or(empty),
+                    _ => empty,
                 },
                 Part::Unknown => None,
             };
@@ -2496,27 +2674,34 @@ mod here {
     /// less those it lists already; its count is both together. TMDB failing
     /// with nothing kept to stand in, the catalogue's alone. Any other page,
     /// or a term the catalogue finds nothing by, is TMDB's.
+    ///
+    /// Where TMDB is never asked (`alone`), the catalogue's works alone, a
+    /// page of twenty at a time ([`page`]), and none for a search without
+    /// a term, which the caller answers with an empty page.
     async fn search(
         state: &AppState,
         parts: &Parts,
         kind: Option<MediaKind>,
+        alone: bool,
     ) -> AppResult<Option<Response>> {
         let Some(term) = asked(&parts.uri, "query") else {
             return Ok(None);
         };
+        let year = year_asked(&parts.uri, kind);
+        if alone {
+            let drawn = Drawn {
+                kind,
+                term: Some(term.trim().to_string()),
+                year,
+                sort: repo::item::Sort::Relevance,
+                descending: None,
+            };
+            let listed = page(state, parts, drawn).await?;
+            return Ok(Some(respond(parts, StatusCode::OK, &listed)));
+        }
         if asked(&parts.uri, "page").is_some_and(|page| page.trim() != "1") {
             return Ok(None);
         }
-        let year = match kind {
-            Some(MediaKind::Movie) => {
-                asked(&parts.uri, "primary_release_year").or_else(|| asked(&parts.uri, "year"))
-            }
-            Some(MediaKind::Series) => {
-                asked(&parts.uri, "first_air_date_year").or_else(|| asked(&parts.uri, "year"))
-            }
-            None => None,
-        }
-        .and_then(|year| year.trim().parse::<i32>().ok());
 
         let ours = catalogue(state, parts, kind, term.trim(), year).await?;
         if ours.is_empty() {
@@ -2569,8 +2754,22 @@ mod here {
             include_adult: super::adult_shown(state, parts),
             ..Default::default()
         };
+        let found = repo::item::search(&state.db, &query).await?;
+        results_of(state, parts, found, kind.is_none()).await
+    }
+
+    /// The works a list of the catalogue's found, each as a page of TMDB's
+    /// lists one, with its kind — beside it too (`media_type`) on a page of
+    /// `several` kinds: those with an id in TMDB's dialect, switched on, for
+    /// adults where this server shows them.
+    async fn results_of(
+        state: &AppState,
+        parts: &Parts,
+        found: Vec<MediaItem>,
+        several: bool,
+    ) -> AppResult<Vec<(MediaKind, Value)>> {
         let mut results = Vec::new();
-        for found in repo::item::search(&state.db, &query).await? {
+        for found in found {
             let Some(item) = service::load(state, &found.id).await? else {
                 continue;
             };
@@ -2583,9 +2782,167 @@ mod here {
                 gate: context.gate,
             };
             let work = context.work(&item, id, &pictures);
-            results.push((item.kind, shape::result(&work, kind.is_none())));
+            results.push((item.kind, shape::result(&work, several)));
         }
         Ok(results)
+    }
+
+    /// The year a search of a kind of work is narrowed to, as TMDB reads
+    /// it: a film's release, a series' first airing, or `year` for either.
+    fn year_asked(uri: &Uri, kind: Option<MediaKind>) -> Option<i32> {
+        match kind {
+            Some(MediaKind::Movie) => {
+                asked(uri, "primary_release_year").or_else(|| asked(uri, "year"))
+            }
+            Some(MediaKind::Series) => {
+                asked(uri, "first_air_date_year").or_else(|| asked(uri, "year"))
+            }
+            None => None,
+        }
+        .and_then(|year| year.trim().parse::<i32>().ok())
+    }
+
+    // ─── pages of the catalogue's works, where TMDB is never asked ───────
+
+    /// What a page of the catalogue's works is drawn by.
+    struct Drawn {
+        /// The kind of work listed: both on a page of `multi` or `all`.
+        kind: Option<MediaKind>,
+        term: Option<String>,
+        year: Option<i32>,
+        sort: repo::item::Sort,
+        /// None for the order's own direction.
+        descending: Option<bool>,
+    }
+
+    /// A page of the catalogue's works in TMDB's shape: the page asked,
+    /// twenty to a page as TMDB lists them, counted as the catalogue counts
+    /// what the list holds. A work with no id in TMDB's dialect is counted
+    /// and not listed.
+    async fn page(state: &AppState, parts: &Parts, drawn: Drawn) -> AppResult<Value> {
+        let number = asked(&parts.uri, "page")
+            .and_then(|page| page.trim().parse::<i64>().ok())
+            .filter(|page| *page >= 1)
+            .unwrap_or(1);
+        let several = drawn.kind.is_none();
+        let query = repo::item::Query {
+            term: drawn.term,
+            kind: drawn.kind,
+            year: drawn.year,
+            sort: drawn.sort,
+            descending: drawn.descending,
+            // By its letters alone: nothing is looked up to forgive a
+            // misspelling.
+            tolerance: Some(Vec::new()),
+            limit: shape::PAGE_SIZE,
+            offset: (number - 1).saturating_mul(shape::PAGE_SIZE),
+            include_adult: super::adult_shown(state, parts),
+            ..Default::default()
+        };
+        let (found, total) = repo::item::search_counted(&state.db, &query).await?;
+        let results = results_of(state, parts, found, several)
+            .await?
+            .into_iter()
+            .map(|(_, result)| result)
+            .collect();
+        Ok(shape::page_of(number, results, total))
+    }
+
+    /// A page of results other than a search of works, where TMDB is never
+    /// asked (`tmdb.relayMode = local-only`): what is trending or popular,
+    /// the best rated and `discover` list the catalogue's works of that
+    /// kind — the most popular first, or the best rated, or as `discover`
+    /// asks them sorted and of the year it asks. A `discover` narrowed by
+    /// anything this server does not read — a genre, a date, a company, a
+    /// score — lists nothing, rather than works that may not answer it; so
+    /// do the pages the catalogue has nothing to list on: people, companies
+    /// and keywords, and what is in cinemas or on the air by the day. None
+    /// for a path that is no page of results.
+    pub(super) async fn page_alone(state: &AppState, parts: &Parts) -> AppResult<Option<Value>> {
+        use repo::item::Sort;
+
+        let segments: Vec<&str> = parts.uri.path().trim_matches('/').split('/').collect();
+        let listed = |kind, sort| Drawn {
+            kind,
+            term: None,
+            year: None,
+            sort,
+            descending: None,
+        };
+        let (movie, series) = (Some(MediaKind::Movie), Some(MediaKind::Series));
+        let drawn = match segments.as_slice() {
+            ["3", "trending", "movie", _] | ["3", "movie", "popular"] => {
+                listed(movie, Sort::Popularity)
+            }
+            ["3", "trending", "tv", _] | ["3", "tv", "popular"] => listed(series, Sort::Popularity),
+            ["3", "trending", "all", _] => listed(None, Sort::Popularity),
+            ["3", "movie", "top_rated"] => listed(movie, Sort::Rating),
+            ["3", "tv", "top_rated"] => listed(series, Sort::Rating),
+            ["3", "discover", kind @ ("movie" | "tv")] => {
+                let kind = match *kind {
+                    "movie" => MediaKind::Movie,
+                    _ => MediaKind::Series,
+                };
+                match discovered(&parts.uri, kind) {
+                    Some(drawn) => drawn,
+                    None => return Ok(Some(shape::empty_page())),
+                }
+            }
+            ["3", "search" | "discover", _]
+            | ["3", "trending", _, _]
+            | ["3", "person", "popular"]
+            | ["3", "movie", "now_playing" | "upcoming"]
+            | ["3", "tv", "on_the_air" | "airing_today"] => return Ok(Some(shape::empty_page())),
+            _ => return Ok(None),
+        };
+        Ok(Some(page(state, parts, drawn).await?))
+    }
+
+    /// What a `discover` of a kind of work draws from the catalogue: the
+    /// order it asks (`sort_by` — by popularity, by score, by date, by
+    /// title; TMDB's own, the most popular first, for any other) and the
+    /// year it asks. None where it narrows by anything else — a parameter
+    /// named `with_…` or `without_…`, a bound (`….gte`, `….lte`), a
+    /// certification.
+    fn discovered(uri: &Uri, kind: MediaKind) -> Option<Drawn> {
+        use repo::item::Sort;
+
+        let narrowed = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes()).any(
+            |(name, value)| {
+                let name = name.to_ascii_lowercase();
+                !value.trim().is_empty()
+                    && (name.starts_with("with_")
+                        || name.starts_with("without_")
+                        || name.ends_with(".gte")
+                        || name.ends_with(".lte")
+                        || name == "certification")
+            },
+        );
+        if narrowed {
+            return None;
+        }
+        let sorted = asked(uri, "sort_by").unwrap_or_default();
+        let (by, direction) = sorted
+            .trim()
+            .rsplit_once('.')
+            .unwrap_or((sorted.trim(), ""));
+        let sort = match by {
+            "vote_average" => Sort::Rating,
+            "primary_release_date" | "release_date" | "first_air_date" => Sort::Release,
+            "title" | "original_title" | "name" | "original_name" => Sort::Title,
+            _ => Sort::Popularity,
+        };
+        Some(Drawn {
+            kind: Some(kind),
+            term: None,
+            year: year_asked(uri, Some(kind)),
+            sort,
+            descending: match direction {
+                "asc" => Some(false),
+                "desc" => Some(true),
+                _ => None,
+            },
+        })
     }
 
     /// The catalogue's works laid before TMDB's page, less those of TMDB's
@@ -6256,5 +6613,368 @@ mod local {
         let (status, found) = get(&state, target).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(found["tv_results"], json!([]), "TMDB's own answer");
+    }
+
+    // ─── the catalogue alone: `tmdb.relayMode = local-only` ─────────────────
+
+    /// TMDB, for a relay that must never ask it: whatever it is asked is
+    /// kept, and each test ends on that being nothing.
+    fn never(_: &Asked) -> (StatusCode, Value) {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({ "success": false, "status_code": 11 }),
+        )
+    }
+
+    /// TMDB with one of its reference lists, and nothing else.
+    fn lists(asked: &Asked) -> (StatusCode, Value) {
+        match asked.path.as_str() {
+            "/3/configuration/countries" => (
+                StatusCode::OK,
+                json!([{ "iso_3166_1": "FR", "english_name": "France", "native_name": "France" }]),
+            ),
+            _ => never(asked),
+        }
+    }
+
+    /// The whole server, its TMDB relay answering alone, with a film TMDB
+    /// knows as `tmdb_id` held under `title`: the server, and the film's id
+    /// in the catalogue.
+    async fn alone_with(stand_in: &StandIn, tmdb_id: i64, title: &str) -> (AppState, String) {
+        let state = testing::server(stand_in).await;
+        testing::choose(&state, "tmdb.relayMode", "local-only").await;
+        let mut film = held_film();
+        film.title = title.into();
+        film.slug = title.to_lowercase().replace(' ', "-");
+        film.external_ids.tmdb = Some(tmdb_id);
+        // Seven digits, as IMDb writes an id.
+        film.external_ids.imdb = Some(format!("tt{tmdb_id}0"));
+        testing::store(&state, &film, &[]).await;
+        crate::service::listing::after_write(&state, &film.id).await;
+        (state, film.id)
+    }
+
+    #[tokio::test]
+    async fn alone_a_film_held_here_is_answered_as_the_catalogue_first_answers_it() {
+        let stand_in = StandIn::start(never).await;
+        let (state, _) = alone_with(&stand_in, 991_101, "Pellicule seule L1").await;
+        // Each client's own key, and a key issued here: no key of TMDB's is
+        // needed where TMDB is never asked.
+        testing::choose(&state, "tmdb.relayCredential", "client").await;
+
+        let target = "/3/movie/991101?language=fr-FR&append_to_response=credits,external_ids&api_key=ams_issued";
+        let (status, alone) = get(&state, target).await;
+        assert_eq!(status, StatusCode::OK, "{alone}");
+        assert_eq!(alone["id"], json!(991_101));
+        assert_eq!(alone["title"], json!("Pellicule seule L1"));
+        assert_eq!(alone["imdb_id"], json!("tt9911010"));
+        assert_eq!(alone["credits"]["cast"][0]["id"], json!(819));
+
+        // Exactly what the catalogue first answers of it.
+        testing::choose(&state, "tmdb.relayMode", "local-first").await;
+        let (status, first) = get(&state, target).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(alone, first);
+        assert!(stand_in.asked().is_empty(), "{:?}", stand_in.asked());
+
+        // What only TMDB holds of it is the empty document TMDB writes,
+        // where the catalogue first asks TMDB.
+        testing::choose(&state, "tmdb.relayMode", "local-only").await;
+        let (status, film) = get(
+            &state,
+            "/3/movie/991101?append_to_response=watch/providers,reviews,similar",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{film}");
+        assert_eq!(film["watch/providers"]["results"], json!({}));
+        assert_eq!(film["reviews"]["results"], json!([]));
+        assert_eq!(film["similar"]["results"], json!([]));
+        let (status, providers) = get(&state, "/3/movie/991101/watch/providers").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(providers, json!({ "id": 991_101, "results": {} }));
+        // A find by one of its ids, held here.
+        let (status, found) = get(&state, "/3/find/tt9911010?external_source=imdb_id").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(found["movie_results"][0]["id"], json!(991_101));
+        assert!(stand_in.asked().is_empty(), "{:?}", stand_in.asked());
+    }
+
+    #[tokio::test]
+    async fn alone_what_is_held_nowhere_here_is_tmdbs_own_not_found() {
+        // The stand-in knows the film 603: it is never asked for it.
+        let stand_in = StandIn::start(tmdb).await;
+        let (state, _) = alone_with(&stand_in, 991_102, "Pellicule seule L2").await;
+
+        for missing in [
+            "/3/movie/603",
+            "/3/tv/603",
+            "/3/tv/603/season/1",
+            "/3/tv/603/season/1/episode/1",
+            "/3/collection/990001",
+            "/3/person/819",
+            "/3/movie/603/watch/providers",
+            "/3/network/213",
+            "/4/list/1",
+            "/3/nothing/of/tmdbs",
+        ] {
+            let answer = answered(&state, missing).await;
+            assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{missing}");
+            assert_eq!(
+                answer.headers()[header::CONTENT_TYPE],
+                "application/json;charset=utf-8",
+                "{missing}"
+            );
+            let body = axum::body::to_bytes(answer.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body).unwrap(),
+                json!({
+                    "success": false,
+                    "status_code": 34,
+                    "status_message": "The resource you requested could not be found.",
+                }),
+                "{missing}"
+            );
+        }
+        // A find by an id nothing is held under: TMDB's empty answer.
+        let (status, found) = get(&state, "/3/find/tt9905821?external_source=imdb_id").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            found,
+            json!({ "movie_results": [], "person_results": [], "tv_results": [],
+                    "tv_episode_results": [], "tv_season_results": [] })
+        );
+        // More documents appended than TMDB takes: its own refusal.
+        let many: Vec<String> = (0..21).map(|n| format!("part{n}")).collect();
+        let (status, refused) = get(
+            &state,
+            &format!("/3/movie/991102?append_to_response={}", many.join(",")),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(refused["status_code"], json!(27));
+        assert!(stand_in.asked().is_empty(), "{:?}", stand_in.asked());
+    }
+
+    #[tokio::test]
+    async fn alone_a_search_and_a_list_hold_the_catalogues_works_alone() {
+        // The stand-in lists two films for any search, and fails a search
+        // of series: neither shows.
+        let stand_in = StandIn::start(tmdb).await;
+        let (state, _) = alone_with(&stand_in, 991_103, "Bobine introuvable ailleurs L3").await;
+
+        let (status, page) = get(&state, "/3/search/movie?query=Bobine%20introuvable").await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(page["page"], json!(1));
+        assert_eq!(page["total_results"], json!(1), "{page}");
+        assert_eq!(page["total_pages"], json!(1));
+        let ids: Vec<i64> = page["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|result| result["id"].as_i64())
+            .collect();
+        assert_eq!(ids, [991_103], "the catalogue's works alone");
+        let (status, multi) = get(&state, "/3/search/multi?query=Bobine%20introuvable").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(multi["results"][0]["media_type"], json!("movie"));
+
+        // Nothing matches: an empty page, in TMDB's shape.
+        let empty = json!({ "page": 1, "results": [], "total_pages": 0, "total_results": 0 });
+        for nothing in [
+            "/3/search/movie?query=zzqx-rien-de-tel",
+            "/3/search/tv?query=Bobine%20introuvable",
+            "/3/search/movie?query=Bobine%20introuvable&page=2",
+            "/3/search/person?query=Edward",
+            "/3/search/company?query=Bobine",
+            "/3/discover/movie?with_genres=18",
+            "/3/movie/now_playing",
+            "/3/tv/on_the_air",
+            "/3/person/popular",
+        ] {
+            let (status, page) = get(&state, nothing).await;
+            assert_eq!(status, StatusCode::OK, "{nothing}");
+            let expected = if nothing.ends_with("page=2") {
+                json!({ "page": 2, "results": [], "total_pages": 1, "total_results": 1 })
+            } else {
+                empty.clone()
+            };
+            assert_eq!(page, expected, "{nothing}");
+        }
+
+        // What is trending, popular, best rated or discovered is the
+        // catalogue's.
+        for listed in [
+            "/3/trending/movie/week",
+            "/3/trending/all/day",
+            "/3/movie/popular",
+            "/3/movie/top_rated",
+            "/3/discover/movie",
+            "/3/discover/movie?sort_by=primary_release_date.desc",
+        ] {
+            let (status, page) = get(&state, listed).await;
+            assert_eq!(status, StatusCode::OK, "{listed}");
+            assert_eq!(page["results"][0]["id"], json!(991_103), "{listed}: {page}");
+            assert_eq!(page["total_results"], json!(1), "{listed}");
+        }
+        let (_, series) = get(&state, "/3/tv/popular").await;
+        assert_eq!(series["results"], json!([]));
+        assert!(stand_in.asked().is_empty(), "{:?}", stand_in.asked());
+    }
+
+    #[tokio::test]
+    async fn alone_a_reference_list_is_the_one_kept_or_written_here() {
+        let stand_in = StandIn::start(lists).await;
+        let (state, _) = alone_with(&stand_in, 991_104, "Pellicule seule L4").await;
+
+        // Written here: where TMDB serves its pictures, and its genres.
+        let (status, configuration) = get(&state, "/3/configuration").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            configuration["images"]["secure_base_url"],
+            json!("https://image.tmdb.org/t/p/")
+        );
+        assert!(
+            configuration["images"]["poster_sizes"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("original"))
+        );
+        assert_eq!(configuration["change_keys"], json!([]));
+        let (status, genres) = get(&state, "/3/genre/movie/list?language=fr-FR").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            genres["genres"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({ "id": 18, "name": "Drame" })),
+            "{genres}"
+        );
+        let (_, genres) = get(&state, "/3/genre/tv/list").await;
+        assert!(
+            genres["genres"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({ "id": 18, "name": "Drama" })),
+            "{genres}"
+        );
+
+        // Never kept, and not written here: the smallest document of its
+        // shape.
+        for (path, smallest) in [
+            ("/3/configuration/countries", json!([])),
+            ("/3/configuration/languages", json!([])),
+            ("/3/configuration/jobs", json!([])),
+            (
+                "/3/certification/movie/list",
+                json!({ "certifications": {} }),
+            ),
+            ("/3/watch/providers/regions", json!({ "results": [] })),
+            ("/3/watch/providers/movie", json!({ "results": [] })),
+        ] {
+            let (status, document) = get(&state, path).await;
+            assert_eq!(status, StatusCode::OK, "{path}");
+            assert_eq!(document, smallest, "{path}");
+        }
+        assert!(stand_in.asked().is_empty(), "{:?}", stand_in.asked());
+
+        // Kept while TMDB was asked: the list it last answered stands, and
+        // TMDB is not asked for it again.
+        testing::choose(&state, "tmdb.relayMode", "relay").await;
+        let (status, theirs) = get(&state, "/3/configuration/countries").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(theirs[0]["iso_3166_1"], json!("FR"));
+        assert_eq!(stand_in.asked().len(), 1);
+        testing::choose(&state, "tmdb.relayMode", "local-only").await;
+        let (status, kept) = get(&state, "/3/configuration/countries").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(kept, theirs);
+        assert_eq!(stand_in.asked().len(), 1, "{:?}", stand_in.asked());
+    }
+
+    #[tokio::test]
+    async fn alone_what_is_an_accounts_is_refused_here_and_the_feeds_are_this_servers() {
+        let stand_in = StandIn::start(never).await;
+        let (state, film) = alone_with(&stand_in, 991_105, "Pellicule seule L5").await;
+
+        // A session, an account, a request token: refused here, in TMDB's
+        // shape, and never relayed.
+        for theirs in [
+            "/3/account/1/favorite/movies?session_id=abc",
+            "/3/authentication/token/new",
+            "/3/authentication/guest_session/new",
+            "/3/movie/991105/account_states?session_id=abc",
+            "/3/guest_session/abc/rated/movies",
+        ] {
+            let refused = answered(&state, theirs).await;
+            assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{theirs}");
+            assert!(
+                refused
+                    .extensions()
+                    .get::<crate::api::relay::RefusedHere>()
+                    .is_some(),
+                "{theirs}"
+            );
+            let body = axum::body::to_bytes(refused.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let document: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(document["success"], json!(false), "{theirs}");
+            assert_eq!(document["status_code"], json!(3), "{theirs}");
+            let message = document["status_message"].as_str().unwrap();
+            assert!(message.contains("tmdb.relayMode = local-only"), "{message}");
+        }
+        // The rest of the v4 API is refused as it ever was.
+        let v4 = answered(&state, "/4/account/1/lists").await;
+        assert_eq!(v4.status(), StatusCode::FORBIDDEN);
+        // Nothing is written through the relay.
+        let rating = Request::builder()
+            .method("POST")
+            .uri("/3/movie/991105/rating")
+            .body(Body::from(r#"{"value":8}"#))
+            .unwrap();
+        assert!(matches!(
+            proxy(State(state.clone()), rating).await,
+            Err(crate::error::AppError::Forbidden)
+        ));
+
+        // A feed of changes lists the works changed here, and no other.
+        let lock = repo::change::NewChange {
+            cause: repo::change::Cause::Lock,
+            scope: "item".into(),
+            field: "title".into(),
+            language: String::new(),
+            before: Some(json!("Avant")),
+            after: Some(json!("Pellicule seule L5")),
+            provider: None,
+            was_locked: false,
+        };
+        repo::change::record(&state.db, &film, Some("admin"), &[lock])
+            .await
+            .expect("the change is written");
+        let (status, changes) = get(&state, "/3/movie/changes").await;
+        assert_eq!(status, StatusCode::OK, "{changes}");
+        let changed: Vec<i64> = changes["results"]
+            .as_array()
+            .expect("a list of changes")
+            .iter()
+            .filter_map(|change| change["id"].as_i64())
+            .collect();
+        assert_eq!(changed, [991_105], "{changes}");
+        let (status, series) = get(&state, "/3/tv/changes").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(series["results"], json!([]));
+
+        // A picture kept nowhere here is none: image.tmdb.org is not asked.
+        let picture = crate::api::tmdb_images::picture(
+            State(state.clone()),
+            axum::http::Method::GET,
+            axum::extract::Path(("w500".into(), "kqjL17yufvn9OVLyXYpvtyrFfak.jpg".into())),
+            axum::http::HeaderMap::new(),
+        )
+        .await;
+        assert_eq!(picture.status(), StatusCode::NOT_FOUND);
+        assert!(stand_in.asked().is_empty(), "{:?}", stand_in.asked());
     }
 }

@@ -233,8 +233,8 @@ id here whose number no other holds.
 
 ## Connecting your Sonarr and Radarr
 
-Open **Sonarr & Radarr** in the administration (`/admin/arr`; administrators
-only). For each of the two:
+Open **Sonarr, Radarr & Plex** in the administration (`/admin/arr`;
+administrators only). For each of the two:
 
 - **Address.** Where this server reaches it, with its URL base when it has one:
   `http://sonarr:8989` on a shared Docker network, `http://192.168.1.20:8989` on
@@ -257,23 +257,36 @@ requests are made directly, whatever `HTTP_PROXY` says.
 why it did not answer: the key refused, nothing at that address, or a Radarr where
 Sonarr was expected.
 
+A third panel connects your **Plex Media Server**, when its libraries take their
+metadata from this server's [provider](plex.md): its address (`http://plex:32400`),
+checked and reached as the two others are, and its token in place of an API key,
+kept and sent to its own address alone in the same way. Plex is told of a change
+with them; what it is asked, and what it is never asked, is in
+[Telling Plex of a change](plex.md#telling-plex-of-a-change).
+
 | Setting | Default | What it does |
 |---|---|---|
 | `arr.sonarrUrl`, `arr.radarrUrl` | unset | Where each is reached. Empty, that one is not connected. |
 | `arr.sonarrKey`, `arr.radarrKey` | unset | Its API key. A secret: written once, never read back. |
+| `arr.plexUrl` | unset | Where the Plex Media Server is reached. Empty, Plex is not connected. |
+| `arr.plexToken` | unset | Its token, sent as `X-Plex-Token`. A secret: written once, never read back. |
 | `arr.pushRefresh` | `false` | Tell them of a change, below. |
 
 These settings are set on the page, which checks an address as an address before
 it keeps it. The generic settings endpoint refuses them. The page is the API's
 too, for administrators:
 
-- `GET /api/v1/admin/arr` — both connections (`url`, `keySet`, `ready`), whether
-  telling is on, how many works wait to be told of, and what was told lately.
+- `GET /api/v1/admin/arr` — the connections, `sonarr`, `radarr` and `plex`
+  (`url`, `keySet`, `ready`), whether telling is on, how many works wait to be
+  told of, and what was told lately.
 - `PUT /api/v1/admin/arr` — `sonarrUrl`, `sonarrKey`, `radarrUrl`, `radarrKey`,
-  `pushRefresh`: a field left out stays, an empty one removes. Every change is in
-  the audit trail as `setting.changed`; a key's value never is.
-- `POST /api/v1/admin/arr/test` — `app` (`sonarr` or `radarr`), and optionally
-  `url` and `key`, to try what is typed before it is kept.
+  `plexUrl`, `plexToken`, `pushRefresh`: a field left out stays, an empty one
+  removes. Every change is in the audit trail as `setting.changed`; a key's or a
+  token's value never is.
+- `POST /api/v1/admin/arr/test` — `app` (`sonarr`, `radarr` or `plex`), and
+  optionally `url` and `key` — for Plex, its token — to try what is typed before
+  it is kept. Plex's answer lists the libraries that take their metadata here
+  (`status.libraries`).
 
 ## Telling them of a change
 
@@ -303,12 +316,18 @@ ten seconds after the last change to it, or a minute after the first, however lo
 the burst goes on. A work that Sonarr or Radarr does not hold is noted as *Not held
 there*. An app that is not connected is not told. One that does not answer is asked
 once, not once for each work: the first is written down as failed, the rest wait for
-the next pass, and the log says so once. Each instance tells of the changes made on
-it.
+the next pass, and the log says so once. They wait for that app alone: the others,
+which were told, are not told again. Each instance tells of the changes made on it.
+
+A [Plex Media Server that is connected](plex.md#telling-plex-of-a-change) is told
+of the same changes at the same moment, series and films alike: it is asked to
+refresh the item in each of its libraries that takes its metadata from this server.
 
 The page lists what was told lately — the work, to which app, when, why (*Lock*,
 *Edit*, *Sync*, *Refresh*) and how it went (*Sent*, *Not held there*, *Failed*,
-with the reason). The latest fifty are shown; the newest 300 are kept.
+with the reason). The latest fifty are shown; the newest 300 are kept. A reason is
+what the app answered, cut down to a line, its key or its token struck out of it
+first.
 
 ## After a merge
 
@@ -327,8 +346,9 @@ match is given the kept work's own key.
 
 These ids answer for good: an id handed out once is not taken back, unless the merge is undone
 within `merge.undoDays`. With **Tell them of a change** on, a merge tells Sonarr (a series) or
-Radarr (a film) of both works at once, under the ids it holds them by, and so does an undo; the
-page lists them under *Merge*.
+Radarr (a film) of both works at once, under the ids it holds them by, and Plex, under the
+rating keys it matched each of the two by, and so does an undo; the page lists them under
+*Merge*.
 
 ## Filling the catalogue from their library
 
@@ -347,7 +367,7 @@ held here*, or *held there under no id to look it up by* once the catalogue no
 longer holds it.
 
 It starts by hand, from the panel *Fill the catalogue from their library* of the
-Sonarr & Radarr page or from the tasks on the **Jobs** page (`/admin/jobs`), and
+Sonarr, Radarr & Plex page or from the tasks on the **Jobs** page (`/admin/jobs`), and
 only while one of the two is connected. It imports one work after another, with half a second between two
 fetches. A work held already is passed over, so it can run again at any time and
 fetch only what came since, and it can be stopped between two works.

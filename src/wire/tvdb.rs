@@ -1922,6 +1922,29 @@ pub fn success(data: impl Into<Value>) -> Value {
     json!({ "status": "success", "data": data.into() })
 }
 
+/// A reference list of TheTVDB's this server writes itself, from what it
+/// holds of TheTVDB's vocabulary, for a relay that never asks TheTVDB and
+/// kept none of its own: its genres (`genres`), by id, name and slug, and
+/// the statuses of a series (`series/statuses`). `list` is the path after
+/// `/v4/`. None for any other list: nothing is held here to write it from.
+pub fn reference(list: &str) -> Option<Value> {
+    match list {
+        "genres" => Some(success(
+            GENRES
+                .iter()
+                .map(|(id, name, slug)| json!({ "id": id, "name": name, "slug": slug }))
+                .collect::<Vec<Value>>(),
+        )),
+        "series/statuses" => Some(success(
+            ["continuing", "ended", "upcoming"]
+                .into_iter()
+                .map(|status| series_status(Some(status)))
+                .collect::<Vec<Value>>(),
+        )),
+        _ => None,
+    }
+}
+
 /// The id a season of the aired order TheTVDB gave none is given: made of
 /// TMDB's id for it, else of the work's and its number. Negative, and never
 /// one of TheTVDB's.

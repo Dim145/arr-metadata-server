@@ -5,16 +5,20 @@
 //! memory holds nothing, not even a stale copy (`api::relay::stand_in`).
 //!
 //! Never AniList's: its terms want nothing stored, and the table refuses
-//! any relay but TMDB's and TheTVDB's. Nothing older than [`KEEP_DAYS`] is
-//! read back, and [`purge`] deletes it; and no relay keeps more than
-//! [`MOST_ROWS`], the oldest going first ([`write`]).
+//! any relay but TMDB's and TheTVDB's. Nothing older than [`KEEP_DAYS`]
+//! stands in for a service that fails ([`cutoff`]); none is deleted for its
+//! age all the same — each is written over when its service answers it
+//! again, and a relay that never asks its service (`local-only`) answers
+//! with the one kept, however old (`api::relay::reference_kept`). No relay
+//! keeps more than [`MOST_ROWS`], the oldest going first ([`write`]).
 
 use anyhow::Result;
 
 use crate::db::{Db, RowExt, to_rfc3339};
 
-/// The most days a document is kept and served: TMDB's terms allow six
-/// months, and TheTVDB's lists keep to the same rule.
+/// The most days a document stands in for a service that fails: TMDB's
+/// terms allow six months, and TheTVDB's lists keep to the same rule. Not
+/// how long it is kept: nothing deletes one for its age.
 pub const KEEP_DAYS: i64 = 180;
 
 /// The most documents one relay keeps. Its reference lists are a few dozen,
@@ -33,7 +37,8 @@ pub struct Document {
     pub fetched_at: String,
 }
 
-/// The instant before which a document is past keeping: [`KEEP_DAYS`] ago.
+/// The instant before which a document no longer stands in: [`KEEP_DAYS`]
+/// ago.
 pub fn cutoff() -> String {
     to_rfc3339(chrono::Utc::now() - chrono::TimeDelta::days(KEEP_DAYS))
 }
@@ -76,7 +81,8 @@ pub async fn write(db: &Db, relay: &str, key: &str, document: &Document) -> Resu
 }
 
 /// The document `relay` kept under `key`, unless it was fetched before
-/// `not_before` — [`cutoff`], for one that may still be served.
+/// `not_before` — [`cutoff`], for one that may still stand in; the empty
+/// string, for one of any age.
 pub async fn read(db: &Db, relay: &str, key: &str, not_before: &str) -> Result<Option<Document>> {
     let row = sqlx::query(db.sql(
         "SELECT content_type, body, fetched_at FROM relay_document
@@ -96,16 +102,6 @@ pub async fn read(db: &Db, relay: &str, key: &str, not_before: &str) -> Result<O
         })
     })
     .transpose()
-}
-
-/// Delete the documents fetched before `before` (RFC 3339) — [`cutoff`],
-/// for those past keeping. How many went.
-pub async fn purge(db: &Db, before: &str) -> Result<u64> {
-    let result = sqlx::query(db.sql("DELETE FROM relay_document WHERE fetched_at < ?"))
-        .bind(before)
-        .execute(db.pool())
-        .await?;
-    Ok(result.rows_affected())
 }
 
 #[cfg(test)]
@@ -151,7 +147,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_list_past_six_months_is_neither_served_nor_kept() {
+    async fn a_list_past_six_months_no_longer_stands_in_and_is_kept_all_the_same() {
         let db = db().await;
         let old = to_rfc3339(chrono::Utc::now() - chrono::TimeDelta::days(KEEP_DAYS + 1));
         let recent = to_rfc3339(chrono::Utc::now() - chrono::TimeDelta::days(KEEP_DAYS - 1));
@@ -165,7 +161,7 @@ mod tests {
         assert_eq!(
             read(&db, "tvdb", "/v4/languages", &cutoff()).await.unwrap(),
             None,
-            "past keeping, not served"
+            "past standing in"
         );
         assert!(
             read(&db, "tvdb", "/v4/genres", &cutoff())
@@ -174,13 +170,22 @@ mod tests {
                 .is_some()
         );
 
-        assert_eq!(purge(&db, &cutoff()).await.unwrap(), 1);
-        let left = sqlx::query(db.sql("SELECT cache_key FROM relay_document"))
-            .fetch_all(db.pool())
+        // Kept whatever its age, for a relay that asks nobody; and another
+        // list written beside it takes nothing away.
+        write(&db, "tvdb", "/v4/countries", &document("[]", &now()))
             .await
             .unwrap();
-        assert_eq!(left.len(), 1);
-        assert_eq!(left[0].text("cache_key").unwrap(), "/v4/genres");
+        write(&db, "tmdb", "/3/configuration", &document("{}", &now()))
+            .await
+            .unwrap();
+        assert_eq!(
+            read(&db, "tvdb", "/v4/languages", "")
+                .await
+                .unwrap()
+                .map(|kept| kept.fetched_at),
+            Some(old)
+        );
+        assert_eq!(rows_of(&db, "tvdb").await, 3);
     }
 
     async fn rows_of(db: &Db, relay: &str) -> i64 {

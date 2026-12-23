@@ -100,6 +100,7 @@ pub struct Config {
     pub fankai: Fankai,
     pub fankai_wiki: FankaiWiki,
     pub animethemes: AnimeThemes,
+    pub plex_themes: PlexThemes,
     pub anime_mapping: AnimeMapping,
     pub wikidata: Wikidata,
     /// Which provider wins when two disagree, most trusted first: the first
@@ -432,6 +433,34 @@ pub struct AnimeThemes {
     /// Seeds the `animethemes.enabled` setting once; the interface decides
     /// after.
     pub enabled: bool,
+}
+
+/// Plex's theme library: the theme music of the series, asked of Plex's own
+/// service — never of a Plex Media Server — with the operator's account
+/// token.
+#[derive(Clone)]
+pub struct PlexThemes {
+    /// Plex's metadata service: the one address the token is sent to.
+    pub upstream: String,
+    /// Where the themes themselves are, fetched with no token: an address
+    /// Plex answers with is fetched only when it is at this origin. No
+    /// variable gives it: nothing elsewhere is a theme of Plex's.
+    pub audio: String,
+    /// The operator's Plex account token. Without one nothing is asked.
+    pub token: Option<String>,
+    /// Seeds the `plex.themes` setting once; the interface decides after.
+    pub enabled: bool,
+}
+
+impl std::fmt::Debug for PlexThemes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PlexThemes")
+            .field("upstream", &self.upstream)
+            .field("audio", &self.audio)
+            .field("token", &masked(&self.token))
+            .field("enabled", &self.enabled)
+            .finish()
+    }
 }
 
 /// AniList: scores, titles and flags for anime. No key.
@@ -861,6 +890,17 @@ impl Config {
                 ),
                 enabled: flag(&["AMS_ANIMETHEMES_ENABLED"], false)?,
             },
+            plex_themes: PlexThemes {
+                upstream: var_or(
+                    &["AMS_PLEX_THEMES_UPSTREAM"],
+                    "https://metadata.provider.plex.tv",
+                )
+                .trim_end_matches('/')
+                .to_string(),
+                audio: crate::providers::plex::THEMES_AT.to_string(),
+                token: opt(&["AMS_PLEX_TOKEN", "PLEX_TOKEN"]),
+                enabled: flag(&["AMS_PLEX_THEMES_ENABLED"], false)?,
+            },
             fankai_wiki: FankaiWiki {
                 upstream: var_or(
                     &["AMS_FANKAI_WIKI_UPSTREAM"],
@@ -924,6 +964,7 @@ impl Config {
                         "fankai",
                         "fankaiwiki",
                         "animethemes",
+                        "plex",
                     ]
                     .iter()
                     .map(|s| s.to_string())
@@ -1059,6 +1100,7 @@ impl Config {
             self.tvdb.pin.clone(),
             self.fanart.api_key.clone(),
             self.mal.client_id.clone(),
+            self.plex_themes.token.clone(),
             self.security.oidc_client_secret.clone(),
             self.security
                 .bootstrap_admin
@@ -1379,6 +1421,37 @@ mod tests {
         assert_eq!(
             masked_url("sqlite://data/ams.db?mode=rwc"),
             "sqlite://data/ams.db"
+        );
+
+        let plex = format!(
+            "{:?}",
+            PlexThemes {
+                upstream: "https://metadata.provider.plex.tv".into(),
+                audio: "https://tvthemes.plexapp.com".into(),
+                token: Some("plex-token-value".into()),
+                enabled: true,
+            }
+        );
+        assert!(!plex.contains("plex-token-value"), "{plex}");
+        assert!(plex.contains("metadata.provider.plex.tv"), "{plex}");
+    }
+
+    /// The Plex account token is one of the secrets the log masks wherever
+    /// one turns up, as the keys of the other sources are.
+    #[test]
+    fn the_plex_token_is_a_secret_the_log_masks() {
+        let mut config = Config::read_env().expect("a configuration");
+        config.plex_themes.token = Some("plex-token-of-the-test".into());
+        assert!(
+            config
+                .secrets()
+                .contains(&"plex-token-of-the-test".to_string())
+        );
+        config.plex_themes.token = None;
+        assert!(
+            !config
+                .secrets()
+                .contains(&"plex-token-of-the-test".to_string())
         );
     }
 }

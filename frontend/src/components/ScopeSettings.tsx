@@ -60,7 +60,7 @@ export const SERVER: Scope = { scope: 'server', id: '-' }
 export const GROUPS = [
   { id: 'answering', prefixes: ['tmdb'] },
   { id: 'providers', prefixes: ['skyhook', 'radarr', 'sonarr', 'tvdb'] },
-  { id: 'sources', prefixes: ['tvmaze', 'anilist', 'mal', 'imdb', 'fankai', 'animethemes', 'wikidata'] },
+  { id: 'sources', prefixes: ['tvmaze', 'anilist', 'mal', 'imdb', 'fankai', 'animethemes', 'plex', 'wikidata'] },
   { id: 'refresh', prefixes: ['refresh'] },
   // Kept on the Opening & APIs page, where each is explained with what it
   // governs; never drawn among the rest.
@@ -80,8 +80,8 @@ export const GROUPS = [
   { id: 'webhooks', prefixes: ['webhooks'] },
   // Kept on the Sources page, where the columns are put in order.
   { id: 'order', prefixes: ['sources'] },
-  // Kept on the Sonarr & Radarr page, where an address is tested before it
-  // is kept and a key goes one way.
+  // Kept on the Sonarr, Radarr & Plex page, where an address is tested
+  // before it is kept and a key goes one way.
   { id: 'arr', prefixes: ['arr'] },
 ] as const
 

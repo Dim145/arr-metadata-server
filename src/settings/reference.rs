@@ -182,7 +182,8 @@ const GROUPS: &[Group] = &[
     Group {
         title: "Further sources",
         lead: "On **Settings › Further sources**: sources beyond the four the server starts \
-               with, each off until switched on, none needing a key. See \
+               with, each off until switched on, none needing a key — Plex's theme library \
+               aside, which is asked with a Plex account token. See \
                [Further sources](sources.md#further-sources).",
         entries: &[
             seeded(
@@ -290,6 +291,18 @@ const GROUPS: &[Group] = &[
                  with, found by the MyAnimeList or AniList entry of its first season. One call \
                  per fetch of an anime, and the sound itself, a few megabytes, once, where the \
                  media store keeps the themes. A series that is no anime has none there.",
+            ),
+            seeded(
+                "plex.themes",
+                &["AMS_PLEX_THEMES_ENABLED"],
+                "The theme music of the series, from Plex's theme library: thirty seconds of MP3, \
+                 for about six series in ten, asked of Plex's own service — never of a Plex \
+                 Media Server — with the Plex account token `AMS_PLEX_TOKEN` holds, which goes \
+                 nowhere else. It needs that token, and a media store that keeps the themes \
+                 (`media.store`, `media.audio`): the address Plex gives is signed and expires, \
+                 so the sound is fetched once and kept. One lookup per series, remembered thirty \
+                 days. A theme given by hand, by Fankai or by AnimeThemes comes first, and a \
+                 film has none. See [Plex's theme library](sources.md#plexs-theme-library).",
             ),
         ],
     },
@@ -550,7 +563,12 @@ const GROUPS: &[Group] = &[
                  a series, its seasons and episodes, a `find` by one of its ids, a collection one \
                  of whose films it holds — itself, in TMDB's shape, from the catalogue, \
                  corrections and works entered by hand included, puts the catalogue's works \
-                 first in searches, and asks TMDB for the rest. See [The relays](relays.md).",
+                 first in searches, and asks TMDB for the rest; `local-only` never asks TMDB: \
+                 it answers the same works the same way, TMDB's own \"not found\" for a work \
+                 held nowhere here, the catalogue's works alone in a search or a list, a \
+                 reference list as it was last kept, as this server writes it, or empty, and \
+                 refuses what belongs to an account. See [Running \
+                 offline](relays.md#running-offline).",
             ),
             set(
                 "tvdb.relayMode",
@@ -559,7 +577,11 @@ const GROUPS: &[Group] = &[
                  server holds — its record and its characters, its episodes in any order, its \
                  seasons and episodes, one of its characters asked alone — itself, in TheTVDB's \
                  shape, from the catalogue, puts the catalogue's works first in searches, and \
-                 asks TheTVDB for the rest. See [The relays](relays.md).",
+                 asks TheTVDB for the rest; `local-only` never asks TheTVDB, not even to sign \
+                 in: it answers the same works the same way, TheTVDB's own \"not found\" for \
+                 what is held nowhere here, the catalogue's works alone in a search, a reference \
+                 list as it was last kept, as this server writes it, or empty, and refuses what \
+                 belongs to a user. See [Running offline](relays.md#running-offline).",
             ),
             set(
                 "anilist.relayMode",
@@ -569,8 +591,12 @@ const GROUPS: &[Group] = &[
                  MyAnimeList's id, a work or one of its seasons or cours, a page of such entries \
                  named by their ids and their schedules, AniList's genres — and asks AniList for \
                  the rest: searches, pages of its catalogue, anything of an account or of \
-                 somebody, and anything only AniList can say. See [AniList's \
-                 clients](relays.md#anilists-clients).",
+                 somebody, and anything only AniList can say; `local-only` never asks AniList: \
+                 it answers the same queries the same way, AniList's own \"Not Found.\" for an \
+                 entry held nowhere here, the entries held here alone in a search or a page, \
+                 and refuses a mutation and anything of an account; a token of somebody's own \
+                 goes nowhere. See [AniList's clients](relays.md#anilists-clients) and \
+                 [Running offline](relays.md#running-offline).",
             ),
         ],
     },
@@ -639,8 +665,9 @@ const GROUPS: &[Group] = &[
     },
     Group {
         title: "Sonarr and Radarr",
-        lead: "On the **Sonarr & Radarr** page: the operator's own Sonarr and Radarr, reached \
-               the other way, to tell them of a change and to read what they hold. Written \
+        lead: "On the **Sonarr, Radarr & Plex** page: the operator's own Sonarr and Radarr, \
+               reached the other way, to tell them of a change and to read what they hold — \
+               and their Plex Media Server, told of a change too. Written \
                through `PUT /api/v1/admin/arr`, which checks an address as an address before it \
                keeps it. See \
                [Connecting your Sonarr and Radarr](sonarr-radarr.md#connecting-your-sonarr-and-radarr).",
@@ -661,10 +688,22 @@ const GROUPS: &[Group] = &[
             ),
             set("arr.radarrKey", "Radarr's API key."),
             set(
+                "arr.plexUrl",
+                "Where this server reaches the Plex Media Server whose libraries take their \
+                 metadata from [its provider](plex.md): `http://plex:32400`. Empty, Plex is not \
+                 connected.",
+            ),
+            set(
+                "arr.plexToken",
+                "That Plex Media Server's token, sent as `X-Plex-Token`. See \
+                 [Telling Plex of a change](plex.md#telling-plex-of-a-change).",
+            ),
+            set(
                 "arr.pushRefresh",
                 "Ask Sonarr or Radarr to read a work again as soon as it changes here — a lock, \
-                 an edit, a sync, a refresh that changed it — rather than at their next refresh. \
-                 See [Telling them of a change](sonarr-radarr.md#telling-them-of-a-change).",
+                 an edit, a sync, a refresh that changed it — rather than at their next refresh; \
+                 and Plex, when it is connected, to refresh the item. See \
+                 [Telling them of a change](sonarr-radarr.md#telling-them-of-a-change).",
             ),
         ],
     },
@@ -689,7 +728,8 @@ const GROUPS: &[Group] = &[
             ),
             set(
                 "media.audio",
-                "The themes: a Fan-Kai's, an anime's opening, a few megabytes each.",
+                "The themes: a Fan-Kai's, an anime's opening, the one Plex's theme library has \
+                 for a series, a few megabytes each.",
             ),
             set(
                 "media.webp",

@@ -363,6 +363,12 @@ Seerr finds a series entered by hand in its search, the catalogue's works coming
 first, and hands Sonarr the TheTVDB id it reads in the series' ids, which Sonarr
 adds it by. See [Answering from the catalogue](relays.md#answering-from-the-catalogue).
 
+Set to *local-only*, the relay never asks TMDB: Seerr, Jellyfin and Kodi go on
+reading the works the catalogue holds, find nothing else, and need no key of
+TMDB's — a server with no way out, or one that outlives TMDB. The TheTVDB and
+AniList relays take the same value. See
+[Running offline](relays.md#running-offline).
+
 ### TheTVDB and AniList clients
 
 Some clients ask TheTVDB and AniList themselves, whatever they get from TMDB:
@@ -461,6 +467,11 @@ Kometa read an entry so, Seanime its entries by their ids, and Jellyfin's plugin
 an entry refreshed since this version kept the ids of its tags and studios.
 Searches by title, and pages of AniList's whole catalogue, are still AniList's.
 See [Answering from the catalogue](relays.md#anilists-clients).
+
+With `tvdb.relayMode` or `anilist.relayMode` set to `local-only`, TheTVDB or
+AniList is never asked: a client signs in to TheTVDB here, reads the works the
+catalogue holds and searches them alone, and is told "not found" for the rest,
+as the service says it. See [Running offline](relays.md#running-offline).
 
 Both relays are switches on **Opening & APIs** (`api.tvdb`, `api.anilist`),
 listed with the others; a member's key is kept off every relay until *Members

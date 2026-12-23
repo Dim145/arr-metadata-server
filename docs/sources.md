@@ -204,8 +204,8 @@ refreshed before this was recorded needs one full refresh first. The same throug
 
 ## Further sources
 
-Eight more, each off until switched on under **Settings → Further sources**.
-None needs a key.
+Nine more, each off until switched on under **Settings → Further sources**.
+None needs a key; Plex's theme library is asked with a Plex account token.
 
 | Source | Brings | Costs |
 | --- | --- | --- |
@@ -216,6 +216,7 @@ None needs a key.
 | **Fankai** | the Fan-Kai productions — anime recut into films, each as a series with its sagas as seasons — from Fankai's own metadata service | one call per saga, and three more per production fetch |
 | **Wiki Fankai** | for each Fan-Kai, the anime it was cut from and the Fan-Kai that follows it — only while Fankai is on | one call per Fan-Kai fetch |
 | **AnimeThemes** | the theme music of an anime series: the opening it began with | one call per anime fetch, and the sound once, a few megabytes, where [the media store](media.md) keeps the themes |
+| **Plex's theme library** | the theme music of a series: the half minute Plex's own agent gives it, for about six series in ten — with a Plex account token (`AMS_PLEX_TOKEN`), and only where [the media store](media.md) keeps the themes | one lookup per series, remembered thirty days, and the sound once, a megabyte or so |
 | **Wikidata** | the links its items make between the sites' ids (`wikidata.enabled`), which lead an id a client asks by to the work held here under another | eighty-eight short queries a week |
 
 TVmaze's servers take fifteen to twenty seconds, now and then, over what their
@@ -390,9 +391,71 @@ address, it is played on the work's page, given to Plex as the series' theme, an
 written beside the show by [the export](exports.md) as `theme.ogg`. A theme chosen by
 hand, or an address locked in `themeMusic`, is kept over it.
 
-A series that is no anime has no theme here but one given by hand. Plex's own library
-of themes answers Plex's own agent alone, and the other lists of themes are of links to
-YouTube.
+A series that is no anime has no theme from AnimeThemes: one given by hand, or the one
+[Plex's theme library](#plexs-theme-library) has for it. The other lists of themes are
+of links to YouTube.
+
+### Plex's theme library
+
+With `plex.themes` on, a series is given the theme Plex's own agent gives it: half a
+minute of MP3, from the library Plex keeps for its media servers. Plex's online service,
+`metadata.provider.plex.tv`, is asked which show an id stands for — TMDB's id, else
+TheTVDB's, else IMDb's — and its answer names the theme where Plex has one. Plex's
+cloud alone: a Plex Media Server is never called, yours included.
+
+**This source needs the media store switched on** — `AMS_MEDIA_STORAGE`, which is `off`
+until set, and the store keeping the themes (`media.store`, `media.audio`). The address
+Plex gives for a theme is signed and expires, so it is nothing a work can keep: the file
+is fetched once and kept, and the store is where. It needs a Plex account token too.
+Without either, nothing is asked, and the **Sources** page shows the source off.
+
+It is asked with a Plex account token, which `AMS_PLEX_TOKEN` gives: yours, of an
+account of your own. The token is sent to that one service, in a header and never in an
+address; it is read from the environment alone, so it is in no setting, no backup and
+nothing the MCP server reads, and it is masked wherever the log or an error would write
+it: an answer of Plex's that says it back is rid of it before it is cut down to a
+message. Of what Plex answers, this server keeps what it reads again and nothing else —
+when it asked, by which id, and the theme's address without its signature.
+
+The address Plex answers with is signed and expires, and answers 403 without its
+signature: nothing a work can keep. So the sound is fetched at once — from
+`tvthemes.plexapp.com`, over https, with no token, and from nowhere else, whatever the
+answer names — and kept by [the media store](media.md). The work keeps the
+theme's address without its signature, as the name the copy is filed under, and is
+served the copy. From there the theme is one like any other: played on the work's page,
+given to Plex as the series' theme, written beside the show by
+[the export](exports.md) as `theme.mp3`, counted among the media kept, and gone with the
+work. The copy is all there is to give: a series whose copy the store does not hold has
+no theme — on its page, for Plex, in the API or in the export — rather than an address
+that answers nobody.
+
+One lookup per series, the first time it is refreshed with the source on, and what Plex
+said is remembered thirty days: a series it has no theme for is not asked about at every
+refresh, nor one whose theme is kept. A sync that names the source asks at once. The
+lookups are a second apart; Plex allows five hundred in a window it does not name. A
+store emptied loses the sounds with the rest, and each series asks again at its next
+refresh.
+
+A series fetched while a client waits for it — Sonarr adding it, Plex matching one this
+server did not hold — waits five seconds on Plex at the most, for its turn, the lookup
+and the sound together. Past that it is stored without its theme, nothing is remembered
+of Plex, and its next refresh, which nobody waits on, asks again and takes the time it
+needs.
+
+A theme chosen by hand comes first, then Fankai's, then an anime's opening from
+AnimeThemes while that is on, then Plex's: [the order of the sources](editing.md#the-order-of-the-sources),
+in which `plex` is last unless moved. Plex is asked only where its theme could be the
+series' — not for one a source before it gave a theme this time, nor for one whose
+theme somebody chose — so an anime is given Plex's MP3 while AnimeThemes is off or has
+no opening for it. A film is never asked about: Plex keeps themes for series alone.
+Switched off, or left without its token or its store, the source gives nothing, and a
+series loses the theme it had from it at its next refresh.
+
+Measured in December 2026 on a library this server already described: of fifteen series
+none had a theme here, and Plex has one for ten. Plex documents none of this, and it
+changed once already: until December 2026 the library answered
+`tvthemes.plexapp.com/<TheTVDB id>.mp3` to anybody. It may change again, or close; a
+lookup that fails leaves a series the theme it has.
 
 ### TVmaze's index
 
@@ -453,10 +516,10 @@ asked nothing while a client waits, and nothing of a work is written from them.
 They serve where the id a client asks by leads to nothing held here:
 
 - **to the work held under another of its ids**: TMDB's `/3/find` by an IMDb,
-  TheTVDB or Wikidata id, in either mode of the relay; TheTVDB's search by an id
-  elsewhere (`search/remoteid`) with `tvdb.relayMode = local-first`; Sonarr's and
-  Radarr's `imdb:` and `tmdb:` terms; an AniList entry the catalogue ties to no
-  AniList id, with `anilist.relayMode = local-first` — see
+  TheTVDB or Wikidata id, in any mode of the relay; TheTVDB's search by an id
+  elsewhere (`search/remoteid`) with `tvdb.relayMode` set to `local-first` or
+  `local-only`; Sonarr's and Radarr's `imdb:` and `tmdb:` terms; an AniList entry
+  the catalogue ties to no AniList id, with `anilist.relayMode` set to either — see
   [Answering from the catalogue](relays.md#answering-from-the-catalogue);
 - **to the ids a work is fetched by**, where TMDB does not answer, has no key, or
   knows no work by an IMDb id: TMDB is asked by the TMDB id the links give, and for
@@ -576,12 +639,16 @@ while it is on; see [The API](api.md#connecting-claude-code-or-open-webui).
 - **AnimeThemes** is a volunteers' project, for non-commercial use. It is asked
   one query per anime, under its ninety a minute, and of the sounds it holds the
   one opening a series is given is fetched, once.
+- **Plex's theme library** is Plex's own service, asked with your Plex account
+  and under Plex's terms of service: one lookup per series, a second apart, and
+  the theme it has for it fetched once. Plex publishes no API for it and makes
+  no promise about it.
 
 Each source has its own switch, and a source switched off is asked nothing and
 credited nowhere; what it gave while on stays as it is. The further sources are
 settings — `tvmaze.enabled`, `anilist.enabled`, `mal.enabled`, `imdb.enabled`,
 `imdb.akas`, `imdb.episodes`, `tvmaze.index`, `wikidata.enabled`,
-`fankai.enabled`, `fankai.wiki` and `animethemes.enabled`, under **Settings › Further sources** — as
+`fankai.enabled`, `fankai.wiki`, `animethemes.enabled` and `plex.themes`, under **Settings › Further sources** — as
 are Skyhook's and Radarr's services (`skyhook.enrich`, `skyhook.fallback`,
 `radarr.enrich`, `radarr.fallback`). TheTVDB and Fanart.tv are on while they
 have a key and `AMS_TVDB_ENABLED` or `AMS_FANART_ENABLED` is not `false`; TMDB

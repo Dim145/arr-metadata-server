@@ -236,6 +236,38 @@ test.describe('the relays', () => {
     ).toBeChecked()
   })
 
+  test('a relay told to answer from the catalogue alone says what that changes, and keeps the choice', async ({
+    page,
+  }) => {
+    const mode = async () =>
+      ((await (await page.request.get('/api/v1/settings/server/-')).json()) as { key: string; value: string }[]).find(
+        (value) => value.key === 'anilist.relayMode',
+      )?.value
+    const before = (await mode()) ?? 'relay'
+    const choice = page.getByRole('radiogroup', {
+      name: /what the anilist relay answers itself|ce que le relais anilist répond lui-même/i,
+    })
+    const alone = choice.getByRole('radio', { name: /the catalogue alone|le catalogue seul/i })
+    try {
+      await page.goto('/admin/access')
+      // The service asked, the catalogue first, the catalogue alone.
+      await expect(choice.getByRole('radio')).toHaveCount(3)
+      await choice.getByText(/the catalogue alone|le catalogue seul/i).click()
+      await expect(alone).toBeChecked()
+      await expect(page.getByText(/anilist is never asked|rien n’est jamais demandé à anilist/i)).toBeVisible()
+
+      // Kept by the server, and still the one chosen when the page is read again.
+      await expect.poll(mode).toBe('local-only')
+      await page.reload()
+      await expect(alone).toBeChecked()
+      await expect(page.getByText(/anilist is never asked|rien n’est jamais demandé à anilist/i)).toBeVisible()
+    } finally {
+      await setting(page.request, 'anilist.relayMode', before)
+    }
+    await page.reload()
+    await expect(alone).toBeChecked({ checked: before === 'local-only' })
+  })
+
   test('the interface’s door keeps its page at the root: AniList is reached by its name alone', async ({ page }) => {
     const root = await page.request.post('/', { data: { query: '{ Media(id: 1) { id } }' } })
     expect(root.headers()['content-type'] ?? '').not.toContain('application/json')

@@ -107,7 +107,9 @@ pub struct MediaItem {
     pub trailer_youtube_id: Option<String>,
     /// Where the work's theme music is, as its provider keeps it: an address,
     /// like an image's. Fankai keeps one for every Fan-Kai, AnimeThemes the
-    /// openings of anime.
+    /// openings of anime, Plex's theme library half a minute for many a
+    /// series — under an address that answers only when Plex signs it, so
+    /// that one is served from the media store or not at all.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme_music: Option<String>,
     /// What TheTVDB adds to the series' name to tell it from another of the

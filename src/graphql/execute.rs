@@ -190,9 +190,20 @@ pub enum FieldError {
     /// An argument of a value the field does not take: why.
     Invalid(String),
     /// A field the service would answer, which this server cannot answer
-    /// as the service would: an identifier only the service gives, what an
-    /// account holds.
+    /// as the service would: a list only the service keeps, what its
+    /// moderators note. The service's schema lets it be null, and a lenient
+    /// projection writes it so.
     Unanswerable,
+    /// What an account holds of the object — whether it is among a member's
+    /// favourites — which the service's schema never has null: the service's
+    /// to answer for whoever signed the query, and this is what it answers
+    /// anybody who signed nothing. A lenient projection writes that.
+    Anybodys(Value),
+    /// A value the service's schema never has null, which the object lacks:
+    /// an identifier only the service gives. Nothing may stand in for it, a
+    /// null least of all: a lenient projection leaves the object out of the
+    /// list it is in.
+    Lacking,
 }
 
 /// Why a selection could not be laid over a document written here.
@@ -223,6 +234,27 @@ pub struct Projection<'p, 'a> {
     spent: Cell<usize>,
     /// What the answer weighs so far, written out.
     weight: Cell<usize>,
+    /// Whether what an object cannot answer as the service would is made
+    /// up for — a null where the schema lets one be, what anybody is
+    /// answered, an object left out of its list — rather than leaving the
+    /// whole document to the service.
+    lenient: bool,
+}
+
+/// Why the laying out of a value stopped.
+enum Stop {
+    /// The document is not answered here.
+    Failure(Failure),
+    /// An object lacks a value its type never has null
+    /// ([`FieldError::Lacking`]), in a lenient projection: the list it is in
+    /// goes on without it.
+    Lacking,
+}
+
+impl From<Failure> for Stop {
+    fn from(failure: Failure) -> Self {
+        Self::Failure(failure)
+    }
 }
 
 impl<'p, 'a> Projection<'p, 'a> {
@@ -231,7 +263,22 @@ impl<'p, 'a> Projection<'p, 'a> {
             prepared,
             spent: Cell::new(0),
             weight: Cell::new(0),
+            lenient: false,
         }
+    }
+
+    /// The same, for an answer nobody else will give: the rest of the
+    /// document is answered around what an object cannot answer as the
+    /// service would, and never with a null where the service's schema has
+    /// none. A field the schema lets be null is written null
+    /// ([`FieldError::Unanswerable`]); what an account holds is written as
+    /// anybody is answered it ([`FieldError::Anybodys`]); and an object that
+    /// lacks a value its type never has null ([`FieldError::Lacking`]) is
+    /// left out of the list it is in. The limits on what one answer holds
+    /// stand.
+    pub fn lenient(mut self) -> Self {
+        self.lenient = true;
+        self
     }
 
     /// What `field` holds, laid out as its selection asks: an object's
@@ -242,7 +289,13 @@ impl<'p, 'a> Projection<'p, 'a> {
         field: &Field<'p, 'a>,
         resolved: Resolved<'_>,
     ) -> Result<Value, Failure> {
-        self.lay(field, resolved, 0)
+        match self.lay(field, resolved, 0) {
+            Ok(value) => Ok(value),
+            Err(Stop::Failure(failure)) => Err(failure),
+            // In no list: the field itself is without it, and a field asked
+            // at the root may be null.
+            Err(Stop::Lacking) => Ok(Value::Null),
+        }
     }
 
     /// Count `bytes` more of the answer.
@@ -260,10 +313,10 @@ impl<'p, 'a> Projection<'p, 'a> {
         field: &Field<'p, 'a>,
         resolved: Resolved<'_>,
         deep: usize,
-    ) -> Result<Value, Failure> {
+    ) -> Result<Value, Stop> {
         let spent = self.spent.get() + 1;
         if spent > MOST_VALUES || deep > MOST_DEEP {
-            return Err(Failure::Unanswerable);
+            return Err(Failure::Unanswerable.into());
         }
         self.spent.set(spent);
 
@@ -278,16 +331,24 @@ impl<'p, 'a> Projection<'p, 'a> {
                             field.name
                         ),
                         [field.at],
-                    )));
+                    ))
+                    .into());
                 }
                 self.weigh(written(&value))?;
                 Ok(value)
             }
-            Resolved::List(items) => items
-                .into_iter()
-                .map(|item| self.lay(field, item, deep + 1))
-                .collect::<Result<Vec<_>, _>>()
-                .map(Value::Array),
+            Resolved::List(items) => {
+                let mut laid = Vec::with_capacity(items.len());
+                for item in items {
+                    match self.lay(field, item, deep + 1) {
+                        Ok(value) => laid.push(value),
+                        // Left out, and the list goes on.
+                        Err(Stop::Lacking) => {}
+                        Err(stop) => return Err(stop),
+                    }
+                }
+                Ok(Value::Array(laid))
+            }
             Resolved::Object(object) => {
                 let typename = object.typename();
                 if !field.has_selection() {
@@ -298,10 +359,15 @@ impl<'p, 'a> Projection<'p, 'a> {
                             field.name, field.name
                         ),
                         [field.at],
-                    )));
+                    ))
+                    .into());
                 }
                 let mut laid = Map::new();
-                for asked in self.prepared.collect(typename, &field.selections)? {
+                let asked = self
+                    .prepared
+                    .collect(typename, &field.selections)
+                    .map_err(Failure::from)?;
+                for asked in asked {
                     self.weigh(asked.key.len() + 4)?;
                     let value = if asked.name == "__typename" {
                         self.weigh(typename.len() + 2)?;
@@ -316,7 +382,8 @@ impl<'p, 'a> Projection<'p, 'a> {
                                         asked.name
                                     ),
                                     [asked.at],
-                                )));
+                                ))
+                                .into());
                             }
                             Err(FieldError::UnknownArgument(argument)) => {
                                 return Err(Failure::Invalid(Error::invalid(
@@ -326,7 +393,8 @@ impl<'p, 'a> Projection<'p, 'a> {
                                         asked.name
                                     ),
                                     [asked.at],
-                                )));
+                                ))
+                                .into());
                             }
                             Err(FieldError::Invalid(why)) => {
                                 return Err(Failure::Invalid(Error::invalid(
@@ -335,9 +403,24 @@ impl<'p, 'a> Projection<'p, 'a> {
                                         asked.name
                                     ),
                                     [asked.at],
-                                )));
+                                ))
+                                .into());
                             }
-                            Err(FieldError::Unanswerable) => return Err(Failure::Unanswerable),
+                            Err(FieldError::Unanswerable) if self.lenient => {
+                                self.weigh(4)?;
+                                Value::Null
+                            }
+                            Err(FieldError::Anybodys(value)) if self.lenient => {
+                                // A scalar, as a value is: nothing is asked
+                                // below it.
+                                self.lay(&asked, Resolved::Value(value), deep + 1)?
+                            }
+                            Err(FieldError::Lacking) if self.lenient => return Err(Stop::Lacking),
+                            Err(
+                                FieldError::Unanswerable
+                                | FieldError::Anybodys(_)
+                                | FieldError::Lacking,
+                            ) => return Err(Failure::Unanswerable.into()),
                         }
                     };
                     laid.insert(asked.key.to_string(), value);
@@ -418,7 +501,18 @@ mod tests {
                     id: self.id + n,
                     depth: self.depth + 1,
                 }))),
-                "isFavourite" => Err(FieldError::Unanswerable),
+                // An account's, which the schema never has null.
+                "isFavourite" => Err(FieldError::Anybodys(json!(false))),
+                // The moderators', which it lets be null.
+                "modNotes" => Err(FieldError::Unanswerable),
+                // The service's own number for it, never null: every other
+                // entry was kept without it.
+                "serial" if self.id % 2 == 0 => Err(FieldError::Lacking),
+                "serial" => Ok(Resolved::Value(json!(self.id * 100))),
+                "first" => Ok(Resolved::object(Show {
+                    id: self.id + 1,
+                    depth: self.depth + 1,
+                })),
                 _ => Err(FieldError::Unknown),
             }
         }
@@ -524,6 +618,71 @@ mod tests {
             laid("{ Media { next { isFavourite } } }"),
             Err(Failure::Unanswerable)
         );
+    }
+
+    /// The first root field of `query`, laid out of entry 1, leniently or
+    /// not.
+    fn laid_of(query: &str, lenient: bool) -> Result<Value, Failure> {
+        let prepared = Prepared::new(query, &Map::new(), None).map_err(Failure::Invalid)?;
+        let fields = prepared.root_fields().map_err(Failure::Invalid)?;
+        let projection = match lenient {
+            true => Projection::new(&prepared).lenient(),
+            false => Projection::new(&prepared),
+        };
+        projection.complete(&fields[0], Resolved::object(Show { id: 1, depth: 0 }))
+    }
+
+    #[test]
+    fn a_lenient_projection_answers_around_what_an_object_cannot_and_never_with_a_null_the_schema_forbids()
+     {
+        let query = "{ Media { id isFavourite modNotes next { id isFavourite } } }";
+        assert_eq!(laid_of(query, false), Err(Failure::Unanswerable));
+        let lenient = laid_of(query, true).unwrap();
+        assert_eq!(lenient["id"], json!(1));
+        // What an account holds: as anybody is answered it, not null.
+        assert_eq!(lenient["isFavourite"], json!(false));
+        // What the schema lets be null: null.
+        assert_eq!(lenient["modNotes"], Value::Null);
+        assert_eq!(lenient["next"][2], json!({ "id": 4, "isFavourite": false }));
+
+        // An entry that lacks what its type never has null is left out of
+        // its list, rather than written with a null in it: entries 2 and 4
+        // have no serial.
+        let listed = "{ Media { serial next { id serial } } }";
+        assert_eq!(laid_of(listed, false), Err(Failure::Unanswerable));
+        assert_eq!(
+            laid_of(listed, true).unwrap(),
+            json!({ "serial": 100, "next": [{ "id": 3, "serial": 300 }] })
+        );
+        // Asked for what they do have, they are all there.
+        assert_eq!(
+            laid_of("{ Media { next { id } } }", true).unwrap(),
+            json!({ "next": [{ "id": 2 }, { "id": 3 }, { "id": 4 }] })
+        );
+        // Lacked deeper within an element, the element of the nearest list
+        // goes: entry 3's first is entry 4, which has none.
+        assert_eq!(
+            laid_of("{ Media { next { id first { serial } } } }", true).unwrap(),
+            json!({ "next": [
+                { "id": 2, "first": { "serial": 300 } },
+                { "id": 4, "first": { "serial": 500 } }
+            ] })
+        );
+        // In no list at all, the field asked at the root is null: entry 1's
+        // first is entry 2.
+        assert_eq!(
+            laid_of("{ Media { id first { serial } } }", true),
+            Ok(Value::Null)
+        );
+
+        // Something asked below what is no object is refused as ever, and
+        // so is what the schema does not have.
+        for refused in ["{ Media { isFavourite { x } } }", "{ Media { idd } }"] {
+            assert!(
+                matches!(laid_of(refused, true), Err(Failure::Invalid(_))),
+                "{refused}"
+            );
+        }
     }
 
     #[test]

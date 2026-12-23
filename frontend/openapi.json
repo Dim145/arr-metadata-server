@@ -15,7 +15,7 @@
           "AniList compatibility"
         ],
         "summary": "Relay a GraphQL query to AniList, with this server's locks written into\nthe entries of the answer.",
-        "description": "Only reached by the name `graphql.anilist.co`, on the clients' door: the\ninterface's door serves its own page at this path.",
+        "description": "Only reached by the name `graphql.anilist.co`, on the clients' door: the\ninterface's door serves its own page at this path.\n\nWhere AniList is never asked (`anilist.relayMode = local-only`), every\nanswer is this server's: an entry held here in AniList's shape, AniList's\nown 404 `Not Found.` for any other, the entries held here alone in a\nsearch or a page, and a 403 for a mutation or for anything of an account.\nA token of somebody's own goes nowhere.",
         "operationId": "anilist_relay",
         "responses": {
           "200": {
@@ -50,7 +50,7 @@
           "TMDB compatibility"
         ],
         "summary": "Relay any TMDB v3 request, with this server's locks written in on the way\nback.",
-        "description": "The request goes upstream with this server's own credentials substituted\nfor whatever the client sent — or, when `tmdb.relayCredential` is\n`client`, with the client's own TMDB key or token as it came, a key issued\nhere being refused with a 401 that says why. If the path addresses a\ntitle a person locked fields on, those fields are written into the\nupstream document before it is returned, so the client gets TMDB's full\nresponse with the operator's corrections in it. A text — a title, an\noverview — is written as it is locked for the language the client asked\n(`language=`, TMDB's `en-US` when none is): locked in that language, or in\nevery one. One locked in another language alone leaves TMDB's own text in\nthe one asked.\n\nEvery TMDB v3 path is accepted; see TMDB's own documentation for their\nshapes. Patched: `/3/movie/{id}`, `/3/tv/{id}` — with the seasons and\nthe episodes asked with it (`append_to_response=season/1,…`) —\n`/3/tv/{id}/season/{n}`, `/3/tv/{id}/season/{n}/episode/{e}`, and the\nresults of `/3/search/{movie,tv,multi}`,\n`/3/trending/{movie,tv,all}/{window}` and `/3/discover/{movie,tv}`.\n`/3/configuration` gives this server's gate as the address of TMDB's\npictures where an administrator chose so (`tmdb.images = server`).",
+        "description": "The request goes upstream with this server's own credentials substituted\nfor whatever the client sent — or, when `tmdb.relayCredential` is\n`client`, with the client's own TMDB key or token as it came, a key issued\nhere being refused with a 401 that says why. If the path addresses a\ntitle a person locked fields on, those fields are written into the\nupstream document before it is returned, so the client gets TMDB's full\nresponse with the operator's corrections in it. A text — a title, an\noverview — is written as it is locked for the language the client asked\n(`language=`, TMDB's `en-US` when none is): locked in that language, or in\nevery one. One locked in another language alone leaves TMDB's own text in\nthe one asked.\n\nEvery TMDB v3 path is accepted; see TMDB's own documentation for their\nshapes. Patched: `/3/movie/{id}`, `/3/tv/{id}` — with the seasons and\nthe episodes asked with it (`append_to_response=season/1,…`) —\n`/3/tv/{id}/season/{n}`, `/3/tv/{id}/season/{n}/episode/{e}`, and the\nresults of `/3/search/{movie,tv,multi}`,\n`/3/trending/{movie,tv,all}/{window}` and `/3/discover/{movie,tv}`.\n`/3/configuration` gives this server's gate as the address of TMDB's\npictures where an administrator chose so (`tmdb.images = server`).\n\nWhere TMDB is never asked (`tmdb.relayMode = local-only`), every answer\nis this server's: a work held here as the catalogue writes it, TMDB's own\n404 for any other, the catalogue's works alone in a search or a list, a\nreference list as it was last kept or as it is written here, and a 403\nfor what belongs to an account or a session.",
         "operationId": "tmdb_proxy",
         "parameters": [
           {
@@ -608,7 +608,7 @@
         "tags": [
           "Server"
         ],
-        "summary": "Connect Sonarr and Radarr, and say whether a change is told to them. Each\nfield left out stays; all of it is checked before any of it is written.",
+        "summary": "Connect Sonarr, Radarr and Plex, and say whether a change is told to\nthem. Each field left out stays; all of it is checked before any of it is\nwritten.",
         "description": "A key is kept for the origin it was given with — the address's scheme,\nhost and port. An address moved to another origin is refused unless the\nkey comes with it (or is emptied); an address removed takes the key with\nit.",
         "operationId": "arr_configure",
         "requestBody": {
@@ -646,6 +646,7 @@
           "Server"
         ],
         "summary": "Ask Sonarr or Radarr who it is — `/api/v3/system/status` — with the\naddress and the key given, or the stored ones: to check a connection\nbefore relying on it. The key kept is tried only at the origin it was\nkept for: another address is tried with the key given with it.",
+        "description": "Plex is asked who it is — `/identity` — and for its libraries, which say\nwhether its token is taken: the answer lists those that take their\nmetadata from this server (`libraries`), the ones a change is told to.",
         "operationId": "arr_test",
         "requestBody": {
           "content": {
@@ -5572,7 +5573,7 @@
           "Catalogue"
         ],
         "summary": "Merge a work into another, in one transaction.",
-        "description": "The merged work's seasons, episodes, pictures, credits, other titles,\ntranslations, orders, releases, the copies its sources gave, its locks,\nits journal and its places in selections move onto the survivor, but\nwhere the survivor holds the same — a season of the same number, an\nepisode at the same place, a picture at the same address — whose own\nstands. Its locks move where the survivor locks nothing of the same; a\nfield kept from it (`keep`) is the survivor's lock, set to its value\nwhere it held none. Its identifiers become the survivor's where it has\nnone of their source, and its id, its slug and each identifier answer\nwith the survivor from now on, for the site, the API, Sonarr, Radarr and\nPlex alike. The merged work stays as a tombstone, hidden from every list,\nuntil the merge is undone (`merge.undoDays`). Written to the survivor's\njournal (`merge`) and the audit trail (`item.merged`, with what the\nsurvivor was and became); told to Sonarr or Radarr under both ids when\n`arr.pushRefresh` is on.",
+        "description": "The merged work's seasons, episodes, pictures, credits, other titles,\ntranslations, orders, releases, the copies its sources gave, its locks,\nits journal and its places in selections move onto the survivor, but\nwhere the survivor holds the same — a season of the same number, an\nepisode at the same place, a picture at the same address — whose own\nstands. Its locks move where the survivor locks nothing of the same; a\nfield kept from it (`keep`) is the survivor's lock, set to its value\nwhere it held none. Its identifiers become the survivor's where it has\nnone of their source, and its id, its slug and each identifier answer\nwith the survivor from now on, for the site, the API, Sonarr, Radarr and\nPlex alike. The merged work stays as a tombstone, hidden from every list,\nuntil the merge is undone (`merge.undoDays`). Written to the survivor's\njournal (`merge`) and the audit trail (`item.merged`, with what the\nsurvivor was and became); told to Sonarr or Radarr under both ids, and to\nPlex under the keys of both, when `arr.pushRefresh` is on.",
         "operationId": "merge_merge_into",
         "parameters": [
           {
@@ -9852,7 +9853,7 @@
             "description": "The caller's address is not on the list that guards the TMDB relay"
           },
           "404": {
-            "description": "TMDB has no such picture at that size"
+            "description": "TMDB has no such picture at that size; or, with `tmdb.relayMode = local-only`, no copy of it is kept here, and TMDB is not asked"
           },
           "429": {
             "description": "The caller's quota of pictures is spent for now; `Retry-After` says when to ask again"
@@ -10560,7 +10561,7 @@
           "TheTVDB compatibility"
         ],
         "summary": "Sign a TheTVDB client in.",
-        "description": "A key issued here is taken as the client's token: it is answered as it\ncame, and every call after carries it — whether or not this server holds\na TheTVDB key of its own, since the pages answered here need none. Any\nother key is TheTVDB's to judge, where the surface lets a caller through\nby address: TheTVDB is asked with that key and its PIN alone, whatever\nelse the client wrote beside them. Under a key policy nothing else is\naccepted. With each client's own key relayed (`tvdb.relayCredential =\nclient`), a key issued here is refused with a 401 that says why, and any\nother is signed in with at TheTVDB. The key may be named `apikey`, as\nTheTVDB documents it, or `apiKey`, as Seerr writes it.",
+        "description": "A key issued here is taken as the client's token: it is answered as it\ncame, and every call after carries it — whether or not this server holds\na TheTVDB key of its own, since the pages answered here need none. Any\nother key is TheTVDB's to judge, where the surface lets a caller through\nby address: TheTVDB is asked with that key and its PIN alone, whatever\nelse the client wrote beside them. Under a key policy nothing else is\naccepted. With each client's own key relayed (`tvdb.relayCredential =\nclient`), a key issued here is refused with a 401 that says why, and any\nother is signed in with at TheTVDB. The key may be named `apikey`, as\nTheTVDB documents it, or `apiKey`, as Seerr writes it.\n\nWhere TheTVDB is never asked (`tvdb.relayMode = local-only`), nobody is\nsigned in there: a key TheTVDB would have judged is taken as the\nclient's token as one issued here is, where the surface lets its caller\nthrough by address — the reads that follow are answered here, and need\nno token of TheTVDB's.",
         "operationId": "thetvdb_login",
         "requestBody": {
           "content": {
@@ -10601,7 +10602,7 @@
           "TheTVDB compatibility"
         ],
         "summary": "Relay any TheTVDB v4 read, with this server's locks written in on the way\nback.",
-        "description": "A bearer token that is a key issued here is this server's business: the\noperator's own TheTVDB token takes its place, and the client's copy never\nleaves. Any other token is the client's own, and travels as it came. A\ncaller with no token who authenticated with a key — in the header or the\nquery — is asked for with the operator's token too. The operator's own\naccount, `user` and what hangs off it, is nobody else's: refused with\nthe operator's token, read with a client's own. With each client's own\nkey relayed (`tvdb.relayCredential = client`), the operator's token is\nnever used, and a key issued here is refused with a 401 that says why.\n\nA page of episodes in an order this server keeps — a TMDB group's, one\nmade here, the aired order while another is frozen as it, `altdvd` and\n`alttwo` that TheTVDB answers empty — is answered here, with or without\na TheTVDB key of the server's own.\n\nWhere an administrator chose so (`tvdb.relayMode = local-first`), a work\nthis catalogue holds — switched on, one the caller may see, by its\nTheTVDB id or the number Sonarr keeps it under — is written here in\nTheTVDB's shape, from the catalogue and from TheTVDB's record of it as\nlast fetched, and TheTVDB is not asked: a series and its translations, a\npage of its episodes in any order it holds, a season, an episode, a\nfilm. A search lists the works the catalogue finds before TheTVDB's own,\non its first page, and alone when TheTVDB fails. A work's text in a\nlanguage held nowhere here is TheTVDB's, or its 404 for a work it does\nnot know.\n\nEvery v4 path is accepted; see TheTVDB's own documentation for their\nshapes. The documents about a work of this catalogue are the ones patched:\n`series/{id}` and `movies/{id}`, both `/extended` — with the translations,\nseasons and episodes asked with them — and `/translations/{lang}`; a page\nof a series' episodes in any of its orders, `[/{lang}]`; `seasons/{id}`\nand its `/extended`; one episode, `/extended` and `/translations/{lang}`.",
+        "description": "A bearer token that is a key issued here is this server's business: the\noperator's own TheTVDB token takes its place, and the client's copy never\nleaves. Any other token is the client's own, and travels as it came. A\ncaller with no token who authenticated with a key — in the header or the\nquery — is asked for with the operator's token too. The operator's own\naccount, `user` and what hangs off it, is nobody else's: refused with\nthe operator's token, read with a client's own. With each client's own\nkey relayed (`tvdb.relayCredential = client`), the operator's token is\nnever used, and a key issued here is refused with a 401 that says why.\n\nA page of episodes in an order this server keeps — a TMDB group's, one\nmade here, the aired order while another is frozen as it, `altdvd` and\n`alttwo` that TheTVDB answers empty — is answered here, with or without\na TheTVDB key of the server's own.\n\nWhere an administrator chose so (`tvdb.relayMode = local-first`), a work\nthis catalogue holds — switched on, one the caller may see, by its\nTheTVDB id or the number Sonarr keeps it under — is written here in\nTheTVDB's shape, from the catalogue and from TheTVDB's record of it as\nlast fetched, and TheTVDB is not asked: a series and its translations, a\npage of its episodes in any order it holds, a season, an episode, a\nfilm. A search lists the works the catalogue finds before TheTVDB's own,\non its first page, and alone when TheTVDB fails. A work's text in a\nlanguage held nowhere here is TheTVDB's, or its 404 for a work it does\nnot know.\n\nWhere TheTVDB is never asked (`tvdb.relayMode = local-only`), every\nanswer is this server's: a work held here as above, TheTVDB's own 404\nfor any other, the catalogue's works alone in a search, `updates` as the\nworks changed here, and a reference list as it was last kept, as it is\nwritten here, or empty.\n\nEvery v4 path is accepted; see TheTVDB's own documentation for their\nshapes. The documents about a work of this catalogue are the ones patched:\n`series/{id}` and `movies/{id}`, both `/extended` — with the translations,\nseasons and episodes asked with them — and `/translations/{lang}`; a page\nof a series' episodes in any of its orders, `[/{lang}]`; `seasons/{id}`\nand its `/extended`; one episode, `/extended` and `/translations/{lang}`.",
         "operationId": "thetvdb_relay",
         "parameters": [
           {
@@ -11073,10 +11074,11 @@
       },
       "App": {
         "type": "string",
-        "description": "Sonarr or Radarr.",
+        "description": "Sonarr, Radarr or a Plex Media Server.",
         "enum": [
           "sonarr",
-          "radarr"
+          "radarr",
+          "plex"
         ]
       },
       "ArrConfiguration": {
@@ -11084,6 +11086,7 @@
         "required": [
           "sonarr",
           "radarr",
+          "plex",
           "pushRefresh",
           "waiting",
           "pushes"
@@ -11094,6 +11097,10 @@
           },
           "radarr": {
             "$ref": "#/components/schemas/ArrConnection"
+          },
+          "plex": {
+            "$ref": "#/components/schemas/ArrConnection",
+            "description": "The Plex Media Server whose libraries take their metadata from this\nserver's provider."
           },
           "pushRefresh": {
             "type": "boolean",
@@ -11115,7 +11122,7 @@
       },
       "ArrConnection": {
         "type": "object",
-        "description": "One of the two, as set.",
+        "description": "One of the three, as set.",
         "required": [
           "app",
           "url",
@@ -11132,7 +11139,7 @@
           },
           "keySet": {
             "type": "boolean",
-            "description": "Whether a key is kept. It is never sent back."
+            "description": "Whether a key is kept — for Plex, its token. It is never sent back."
           },
           "ready": {
             "type": "boolean",
@@ -11178,7 +11185,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "The id the work is served under."
+            "description": "The id the work is served under, to Sonarr or Radarr. Plex is served\nit under a rating key, which is no number: the detail names it."
           },
           "arrId": {
             "type": [
@@ -11186,7 +11193,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Its own id there, when it holds the work."
+            "description": "Its own id there, when it holds the work: Plex's ratingKey, for Plex."
           },
           "outcome": {
             "$ref": "#/components/schemas/ArrPushOutcome"
@@ -11203,7 +11210,7 @@
               "string",
               "null"
             ],
-            "description": "The command it went in, or what went wrong."
+            "description": "The command it went in — for Plex, the rating key the item is filed\nunder and its library — or what went wrong."
           }
         }
       },
@@ -11226,7 +11233,7 @@
         "properties": {
           "appName": {
             "type": "string",
-            "description": "`Sonarr` or `Radarr`."
+            "description": "`Sonarr`, `Radarr` or `Plex Media Server`."
           },
           "version": {
             "type": "string"
@@ -11237,6 +11244,16 @@
               "null"
             ],
             "description": "The name it was given, when it was given one."
+          },
+          "libraries": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Plex alone: its libraries that take their metadata from this server,\nby their titles — the ones a change is told to. None of them, and\nnothing here is ever refreshed there."
           }
         }
       },
@@ -11261,7 +11278,7 @@
               "string",
               "null"
             ],
-            "description": "The key to try with; the stored one when left out — which is tried\nonly at the origin it was kept for, the stored address's scheme, host\nand port."
+            "description": "The key to try with — for Plex, its token; the stored one when left\nout — which is tried only at the origin it was kept for, the stored\naddress's scheme, host and port."
           }
         }
       },
@@ -11322,6 +11339,20 @@
               "string",
               "null"
             ]
+          },
+          "plexUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the Plex Media Server is reached: `http://plex:32400`."
+          },
+          "plexToken": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its token, kept and moved as a key is."
           },
           "pushRefresh": {
             "type": [
@@ -18418,7 +18449,7 @@
               "string",
               "null"
             ],
-            "description": "Where the work's theme music is, as its provider keeps it: an address,\nlike an image's. Fankai keeps one for every Fan-Kai, AnimeThemes the\nopenings of anime."
+            "description": "Where the work's theme music is, as its provider keeps it: an address,\nlike an image's. Fankai keeps one for every Fan-Kai, AnimeThemes the\nopenings of anime, Plex's theme library half a minute for many a\nseries — under an address that answers only when Plex signs it, so\nthat one is served from the media store or not at all."
           },
           "titleQualifier": {
             "type": [
@@ -24217,7 +24248,7 @@
             "items": {
               "type": "string"
             },
-            "description": "`tmdb`, `tvdb`, `fanart`, `tvmaze`, `anilist`, `mal`, `tenrai`, `imdb`, `fankai`,\n`fankaiwiki`, `animethemes`: those switched on and able to answer, in that order. `tenrai` stands\nbeside `mal` while MyAnimeList is reached through Tenrai, the mirror that serves\nsince Jikan's public API closed, so that it is credited for what it serves."
+            "description": "`tmdb`, `tvdb`, `fanart`, `tvmaze`, `anilist`, `mal`, `tenrai`, `imdb`, `fankai`,\n`fankaiwiki`, `animethemes`, `plex`: those switched on and able to answer, in that order. `tenrai` stands\nbeside `mal` while MyAnimeList is reached through Tenrai, the mirror that serves\nsince Jikan's public API closed, so that it is credited for what it serves. `plex` is\nPlex's theme library, a source of theme music; not the provider Plex Media Server calls."
           }
         }
       },
@@ -25911,7 +25942,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The events it is told of; `*` for every one. Left out on a new one,\nwhat enters and leaves the catalogue."
+            "description": "The events it is told of; `*` for every one. Left out on a new one,\nwhat enters and leaves the catalogue and what a refresh finds that a\nperson waits for: a season added, a status changed, a date moved."
           },
           "enabled": {
             "type": [
@@ -25943,7 +25974,7 @@
             "items": {
               "type": "string"
             },
-            "description": "What happens on its own: a refresh failed, a medium given up on, a\nnewer release out."
+            "description": "What happens on its own: a season a refresh brought, a status or a\ndate it changed, a refresh failed, a medium given up on, a newer\nrelease out."
           },
           "actions": {
             "type": "array",
@@ -26025,6 +26056,13 @@
             "format": "int32",
             "description": "How many things it tells of together — failed refreshes grouped for\na destination — when there are more than one.",
             "minimum": 0
+          },
+          "data": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "What it says in fields, for a program to read beside the line of its\ndetail: the work and what a refresh changed of it, for the facts a\nrefresh finds (`changes`). A standard destination is posted them in\nits `data`, beside the actor, the target and the detail; a `json`\none, as `data`."
           }
         }
       },

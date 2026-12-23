@@ -80,11 +80,13 @@ pub fn inspect(bytes: &[u8], wanted: Kind) -> Result<Inspected> {
 /// `wanted` is what it is to be, where that is known: an MP4 box is a sound
 /// unless a picture was asked for.
 fn sniff(bytes: &[u8], wanted: Option<Kind>) -> Result<(&'static str, &'static str, Kind)> {
-    let Some(found) = infer::get(bytes) else {
-        bail!("not a picture or a sound this server keeps");
+    let named = match infer::get(bytes) {
+        Some(found) => found.mime_type(),
+        None if begins_as_mp3(bytes) => "audio/mpeg",
+        None => bail!("not a picture or a sound this server keeps"),
     };
 
-    let ext = match found.mime_type() {
+    let ext = match named {
         "image/jpeg" => "jpg",
         "image/png" => "png",
         "image/webp" => "webp",
@@ -106,6 +108,57 @@ fn sniff(bytes: &[u8], wanted: Option<Kind>) -> Result<(&'static str, &'static s
         .copied()
         .expect("every extension above is listed");
     Ok((ext, content_type, kind))
+}
+
+/// Whether the bytes begin as an MP3 the sniffer does not name. It knows one
+/// by its tag, or by three of the headers a frame may have: not the header
+/// of a frame with a checksum (`FF FA`, as some of Plex's theme library
+/// are), nor MPEG 2.5's. Four such bytes are what anything may begin with,
+/// so the frame they measure has to be followed by another of the same
+/// sound — unless the bytes stop first, as the head of a file does.
+fn begins_as_mp3(bytes: &[u8]) -> bool {
+    let Some((version, rate, length)) = mp3_frame(bytes) else {
+        return false;
+    };
+    match bytes.get(length..) {
+        Some(rest) if rest.len() >= 4 => {
+            mp3_frame(rest).is_some_and(|(v, r, _)| v == version && r == rate)
+        }
+        _ => true,
+    }
+}
+
+/// A frame of MPEG audio, layer III, read off its header: the version of
+/// MPEG, the samples a second, and how many bytes the frame takes.
+fn mp3_frame(bytes: &[u8]) -> Option<(u8, u32, usize)> {
+    const KBPS_1: [u32; 16] = [
+        0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0,
+    ];
+    const KBPS_2: [u32; 16] = [
+        0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0,
+    ];
+    let [0xFF, b1, b2, _] = *bytes.first_chunk::<4>()? else {
+        return None;
+    };
+    // Eleven bits set, then the version, then the layer: III is `01`.
+    if b1 & 0xE0 != 0xE0 || (b1 >> 1) & 3 != 1 {
+        return None;
+    }
+    let version = (b1 >> 3) & 3;
+    let (kbps, rates, per) = match version {
+        3 => (KBPS_1, [44_100, 48_000, 32_000], 144),
+        2 => (KBPS_2, [22_050, 24_000, 16_000], 72),
+        0 => (KBPS_2, [11_025, 12_000, 8_000], 72),
+        _ => return None,
+    };
+    let kbps = kbps[usize::from(b2 >> 4)];
+    let rate = *rates.get(usize::from((b2 >> 2) & 3))?;
+    if kbps == 0 {
+        return None;
+    }
+    let padding = usize::from((b2 >> 1) & 1);
+    let length = usize::try_from(per * kbps * 1000 / rate).ok()? + padding;
+    Some((version, rate, length))
 }
 
 /// How much a file may weigh, from its first bytes alone — what an upload
@@ -993,6 +1046,61 @@ mod tests {
         assert!(limit_for_head(b"", None).is_err());
         assert_eq!(max_bytes(Kind::Image), MAX_IMAGE_BYTES);
         assert_eq!(max_bytes(Kind::Audio), MAX_AUDIO_BYTES);
+    }
+
+    /// An MP3 with no tag is known by the header of its first frame, and the
+    /// sniffer names three of those: not one of a frame with a checksum,
+    /// which Plex's theme library holds (a series' theme there begins
+    /// `FF FA A0 04`), nor MPEG 2.5's. Such bytes are an MP3 where the frame
+    /// the header measures is followed by another of the same sound; four
+    /// bytes anything may begin with are not.
+    #[test]
+    fn an_mp3_with_no_tag_is_known_by_its_frames_whatever_their_header() {
+        fn frames(header: [u8; 4], length: usize) -> Vec<u8> {
+            let mut out = Vec::new();
+            for _ in 0..3 {
+                out.extend_from_slice(&header);
+                out.resize(out.len() + length - 4, 0);
+            }
+            out
+        }
+        for (header, length) in [
+            // MPEG 1 with a checksum, 160 kbps at 44.1 kHz.
+            ([0xFF, 0xFA, 0xA0, 0x04], 522),
+            // MPEG 2.5, 64 kbps at 11.025 kHz.
+            ([0xFF, 0xE3, 0x80, 0x04], 417),
+        ] {
+            let sound = frames(header, length);
+            let found = inspect(&sound, Kind::Audio).expect("an MP3");
+            assert_eq!((found.ext, found.content_type), ("mp3", "audio/mpeg"));
+            assert!(inspect(&sound, Kind::Image).is_err(), "{header:02X?}");
+            // Its head alone, as an upload is first read: a sound.
+            assert_eq!(
+                limit_for_head(&sound[..HEAD_BYTES.min(sound.len())], None).unwrap(),
+                (Kind::Audio, MAX_AUDIO_BYTES),
+                "{header:02X?}"
+            );
+        }
+        // A frame's padding bit makes it a byte longer: the next begins there.
+        let mut padded = vec![0xFF, 0xFA, 0xA2, 0x04];
+        padded.resize(523, 0);
+        padded.extend_from_slice(&[0xFF, 0xFA, 0xA0, 0x04]);
+        assert!(inspect(&padded, Kind::Audio).is_ok());
+
+        // The same four bytes, and no frame where they say the next begins.
+        let mut alone = vec![0xFF, 0xFA, 0xA0, 0x04];
+        alone.resize(2_000, 0x41);
+        assert!(inspect(&alone, Kind::Audio).is_err());
+        // A header naming no bitrate, no rate, another layer, no version.
+        for header in [
+            [0xFF, 0xFA, 0xF0, 0x04],
+            [0xFF, 0xFA, 0xAC, 0x04],
+            [0xFF, 0xFC, 0xA0, 0x04],
+            [0xFF, 0xEA, 0xA0, 0x04],
+        ] {
+            let sound = frames(header, 522);
+            assert!(inspect(&sound, Kind::Audio).is_err(), "{header:02X?}");
+        }
     }
 
     fn jpeg(width: u32, height: u32) -> Vec<u8> {

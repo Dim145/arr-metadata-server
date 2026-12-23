@@ -574,7 +574,8 @@ pub fn key_issued_here_refused(service: &str, setting: &str) -> Response {
 // ─── What is kept of an answer, and what stands in when the service fails ───
 
 pub use kept::{
-    Ask, Fetched, STALE_IF_ERROR, Service, answer, changed_here, is_reference, local_first, unsent,
+    Ask, Fetched, STALE_IF_ERROR, Service, answer, changed_here, is_reference, mode,
+    reference_kept, unsent,
 };
 
 /// What is kept of an answer, and what stands in when its service fails:
@@ -647,8 +648,8 @@ mod kept {
             matches!(self, Self::Anilist)
         }
 
-        /// The setting that says whether its relay answers the works held
-        /// here itself ([`local_first`]).
+        /// The setting that says what its relay answers itself, and whether
+        /// it asks the service at all ([`mode`]).
         pub const fn mode_setting(self) -> Option<&'static str> {
             match self {
                 Self::Tmdb => Some("tmdb.relayMode"),
@@ -658,16 +659,53 @@ mod kept {
         }
     }
 
-    /// Whether the relay of `service` answers a work this server holds
-    /// itself, in the service's shape, before asking the service
-    /// (`*.relayMode = local-first`); `relay`, the default, asks the service
-    /// for everything. What it answers so is counted apart
-    /// ([`crate::metrics::relay_local`]).
-    pub fn local_first(state: &AppState, service: Service) -> bool {
+    /// How the relay of a service answers (`*.relayMode`). What it answers
+    /// itself is counted apart ([`crate::metrics::relay_local`]).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Mode {
+        /// The service is asked for everything: the default.
+        Relay,
+        /// A work held here is answered here, in the service's shape; the
+        /// service is asked for the rest.
+        LocalFirst,
+        /// Everything is answered here — from the catalogue, and from what
+        /// this server keeps or can build itself: the service is never
+        /// asked. What is held nowhere here is the service's own "not
+        /// found", a search lists the catalogue's works alone, and what
+        /// belongs to a member of the service is refused.
+        LocalOnly,
+    }
+
+    impl Mode {
+        /// The mode a value of `*.relayMode` names; `relay` for any other.
+        pub fn named(value: &str) -> Self {
+            match value {
+                "local-first" => Self::LocalFirst,
+                "local-only" => Self::LocalOnly,
+                _ => Self::Relay,
+            }
+        }
+
+        /// Whether a work held here is answered here, before the service
+        /// is asked or without it.
+        pub const fn answers_here(self) -> bool {
+            !matches!(self, Self::Relay)
+        }
+
+        /// Whether the service is never asked: what [`Self::LocalOnly`]
+        /// promises, and every path of its relay must keep.
+        pub const fn alone(self) -> bool {
+            matches!(self, Self::LocalOnly)
+        }
+    }
+
+    /// The mode the relay of `service` is in (`*.relayMode`), read as the
+    /// setting stands now: a change shows at the next request.
+    pub fn mode(state: &AppState, service: Service) -> Mode {
         service
             .mode_setting()
             .and_then(|key| state.settings.resolve(key, None, None))
-            .is_some_and(|mode| mode == "local-first")
+            .map_or(Mode::Relay, |value| Mode::named(&value))
     }
 
     /// The setting that lets what a relay kept stand in for a service that
@@ -1021,9 +1059,12 @@ mod kept {
 
     /// Keep a reference list a relay's service answered in the database, under
     /// `filed_as` ([`Ask::reference`]): a whole document of a path
-    /// [`is_reference`] names, written as the service wrote it — TMDB's and
-    /// TheTVDB's alone. What is past keeping goes as it is written. A failure
-    /// is said in the log and costs the answer nothing.
+    /// [`is_reference`] names, written as the service wrote it, in place of
+    /// the one kept before — TMDB's and TheTVDB's alone. No list goes for its
+    /// age, this one's or another's: they are few and small, and a relay that
+    /// never asks its service again ([`Mode::LocalOnly`]) has nothing else to
+    /// answer with ([`reference_kept`]). A failure is said in the log and
+    /// costs the answer nothing.
     pub async fn keep_reference(
         state: &AppState,
         service: Service,
@@ -1055,19 +1096,14 @@ mod kept {
                 error = format_args!("{e:#}"),
                 "a reference list could not be kept"
             );
-            return;
-        }
-        if let Err(e) = relay_document::purge(&state.db, &relay_document::cutoff()).await {
-            tracing::warn!(
-                error = format_args!("{e:#}"),
-                "the reference lists past keeping could not be deleted"
-            );
         }
     }
 
     /// The reference list a relay's service answered last under `filed_as`,
     /// kept in the database, while it is under [`relay_document::KEEP_DAYS`]
-    /// old: what stands in when the memory holds nothing.
+    /// old: what stands in when the memory holds nothing. An older one is
+    /// kept all the same, and stands in for nothing: [`reference_kept`]
+    /// reads it.
     pub async fn reread_reference(
         state: &AppState,
         service: Service,
@@ -1104,6 +1140,35 @@ mod kept {
             Bytes::from(document.body),
             StoodIn::Database { age },
         ))
+    }
+
+    /// The reference list a relay's service answered last under `filed_as`,
+    /// kept in the database, whatever its age — its type and its body: what
+    /// a relay that never asks its service ([`Mode::LocalOnly`]) answers
+    /// with, where [`reread_reference`] stands in for a while only. Nothing
+    /// deletes a list for its age: it is there until the service answers it
+    /// again ([`keep_reference`]).
+    pub async fn reference_kept(
+        state: &AppState,
+        service: Service,
+        filed_as: &str,
+        path: &str,
+    ) -> Option<(String, Bytes)> {
+        if !service.keeps_references() || !is_reference(path) {
+            return None;
+        }
+        match relay_document::read(&state.db, service.name(), filed_as, "").await {
+            Ok(found) => found.map(|kept| (kept.content_type, Bytes::from(kept.body))),
+            Err(e) => {
+                tracing::warn!(
+                    relay = service.name(),
+                    path,
+                    error = format_args!("{e:#}"),
+                    "a reference list could not be read"
+                );
+                None
+            }
+        }
     }
 
     /// An exchange under way: what it comes to, the answer or the error.
@@ -1808,6 +1873,76 @@ mod kept {
         }
 
         #[tokio::test]
+        async fn a_reference_list_is_kept_whatever_its_age_and_keeping_another_takes_none_away() {
+            let state = crate::api::native::testing::server().await;
+            // TheTVDB's languages, as it answered them seven months ago:
+            // this server has asked it nothing since.
+            let path = "/v4/languages";
+            let filed_as = "https://tvdb.test:/v4/languages?#age";
+            let old = crate::db::to_rfc3339(
+                Utc::now() - chrono::TimeDelta::days(relay_document::KEEP_DAYS + 30),
+            );
+            relay_document::write(
+                &state.db,
+                "tvdb",
+                filed_as,
+                &relay_document::Document {
+                    content_type: "application/json".into(),
+                    body: r#"{"status":"success","data":[{"id":"fra"}]}"#.into(),
+                    fetched_at: old,
+                },
+            )
+            .await
+            .unwrap();
+
+            // Past standing in for a TheTVDB that fails…
+            assert!(
+                reread_reference(&state, Service::Tvdb, filed_as, path)
+                    .await
+                    .is_none()
+            );
+            // …and what a relay that asks nobody answers with.
+            let kept = || async {
+                reference_kept(&state, Service::Tvdb, filed_as, path)
+                    .await
+                    .map(|(_, body)| body)
+            };
+            let languages = Bytes::from_static(br#"{"status":"success","data":[{"id":"fra"}]}"#);
+            assert_eq!(kept().await, Some(languages.clone()));
+
+            // A relay keeps a list today — TMDB's, then another of
+            // TheTVDB's: the old one does not go for its age.
+            keep_reference(
+                &state,
+                Service::Tmdb,
+                "https://tmdb.test:/3/configuration?#age",
+                "/3/configuration",
+                &document(r#"{"images":{"base_url":"x"}}"#),
+            )
+            .await;
+            keep_reference(
+                &state,
+                Service::Tvdb,
+                "https://tvdb.test:/v4/genres?#age",
+                "/v4/genres",
+                &document(r#"{"status":"success","data":[]}"#),
+            )
+            .await;
+            assert_eq!(kept().await, Some(languages));
+            assert!(
+                reference_kept(
+                    &state,
+                    Service::Tvdb,
+                    "https://tvdb.test:/v4/genres?#age",
+                    "/v4/genres"
+                )
+                .await
+                .is_some(),
+                "and the one kept today is kept"
+            );
+        }
+
+        #[tokio::test]
         async fn a_reference_list_is_kept_in_the_database_and_stands_in_when_memory_has_nothing() {
             let state = crate::api::native::testing::server().await;
             let calls = Arc::new(AtomicUsize::new(0));
@@ -2072,6 +2207,12 @@ pub(crate) mod testing {
             Self { at, asked }
         }
 
+        /// Everything it was asked, in order: none, for a relay that
+        /// answers alone.
+        pub fn asked(&self) -> Vec<Asked> {
+            self.asked.lock().expect("the list").clone()
+        }
+
         /// What it was asked at a path, in order.
         pub fn asked_at(&self, path: &str) -> Vec<Asked> {
             self.asked
@@ -2120,6 +2261,7 @@ pub(crate) mod testing {
             &mut config.fankai.upstream,
             &mut config.fankai_wiki.upstream,
             &mut config.animethemes.upstream,
+            &mut config.plex_themes.upstream,
             &mut config.imdb.datasets,
             &mut config.anime_mapping.url,
         ] {
@@ -2169,6 +2311,40 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What [`mode`] gives, and no more than that: that each relay asks it
+    /// at every request, so that a mode chosen between two is the one the
+    /// second is answered in, is shown where each relay answers —
+    /// `a_mode_chosen_between_two_requests_is_the_one_the_next_is_answered_in`
+    /// for TheTVDB's and for AniList's, and Seerr's way to a series entered
+    /// by hand for TMDB's (`by_hand_tests`).
+    #[tokio::test]
+    async fn the_mode_a_setting_names_is_given_as_the_setting_stands_now() {
+        use kept::Mode;
+
+        assert_eq!(Mode::named("relay"), Mode::Relay);
+        assert_eq!(Mode::named("local-first"), Mode::LocalFirst);
+        assert_eq!(Mode::named("local-only"), Mode::LocalOnly);
+        // A value no relay knows asks the service, as the default does.
+        assert_eq!(Mode::named("offline"), Mode::Relay);
+        assert!(!Mode::Relay.answers_here() && !Mode::Relay.alone());
+        assert!(Mode::LocalFirst.answers_here() && !Mode::LocalFirst.alone());
+        assert!(Mode::LocalOnly.answers_here() && Mode::LocalOnly.alone());
+
+        let stand_in = testing::StandIn::start(|_| (StatusCode::OK, serde_json::json!({}))).await;
+        let state = testing::server(&stand_in).await;
+        for service in [Service::Tmdb, Service::Tvdb, Service::Anilist] {
+            let setting = service.mode_setting().expect("a setting");
+            assert_eq!(mode(&state, service), Mode::Relay, "{setting}");
+            // Chosen hot: the next request reads it, no restart.
+            testing::choose(&state, setting, "local-only").await;
+            assert_eq!(mode(&state, service), Mode::LocalOnly, "{setting}");
+            testing::choose(&state, setting, "local-first").await;
+            assert_eq!(mode(&state, service), Mode::LocalFirst, "{setting}");
+        }
+        // Nothing of it is a call to a service.
+        assert!(stand_in.asked().is_empty());
+    }
 
     fn host(value: &str) -> HeaderMap {
         let mut headers = HeaderMap::new();

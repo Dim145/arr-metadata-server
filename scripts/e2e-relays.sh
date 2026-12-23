@@ -315,6 +315,36 @@ curl -fsS -b "$COOKIES" -o /dev/null -X PUT "$BASE/api/v1/settings/server/-" \
   -H 'content-type: application/json' -d '{"key":"tvdb.relayMode","value":"relay"}'
 ok
 
+step "with tvdb.relayMode=local-only, TheTVDB is never asked: held, not held, a search, a list, a sign-in"
+curl -fsS -b "$COOKIES" -o /dev/null -X PUT "$BASE/api/v1/settings/server/-" \
+  -H 'content-type: application/json' -d '{"key":"tvdb.relayMode","value":"local-only"}'
+asked_reset
+tvdb -H "Authorization: Bearer ${TOKEN}" "$TVDB_DOOR/v4/series/${TVDB_ID}/extended" \
+  | py "d = json.load(sys.stdin)['data']; assert d['id'] == ${TVDB_ID} and d['name'] == 'Locked Series Title', d" \
+  || fail "the series held here was not written here"
+ANSWER=$(tvdb -w '\n%{http_code}' -H "Authorization: Bearer ${TOKEN}" "$TVDB_DOOR/v4/series/999999001/extended")
+[ "${ANSWER##*$'\n'}" = "404" ] || fail "expected TheTVDB's 404 for a series held nowhere here, got ${ANSWER##*$'\n'}"
+printf '%s' "${ANSWER%$'\n'*}" | py "d = json.load(sys.stdin); assert d['status'] == 'failure' and d['data'] is None, d" \
+  || fail "not TheTVDB's own failure: $ANSWER"
+tvdb -H "Authorization: Bearer ${TOKEN}" "$TVDB_DOOR/v4/search?query=Relay%20Series&type=series" \
+  | py "d = json.load(sys.stdin); assert d['data'][0]['tvdb_id'] == '${TVDB_ID}' and d['links']['total_items'] == len(d['data']), d" \
+  || fail "the search does not hold the catalogue's series alone"
+tvdb -H "Authorization: Bearer ${TOKEN}" "$TVDB_DOOR/v4/search?query=zzqx-nothing-of-the-kind" \
+  | py "d = json.load(sys.stdin); assert d['status'] == 'success' and d['data'] == [], d" \
+  || fail "a search that finds nothing is not an empty page"
+tvdb -H "Authorization: Bearer ${TOKEN}" "$TVDB_DOOR/v4/genres" \
+  | py "d = json.load(sys.stdin); assert d['status'] == 'success' and len(d['data']) > 10, d" \
+  || fail "TheTVDB's genres were not written here"
+tvdb -X POST "$TVDB_DOOR/v4/login" -H 'content-type: application/json' -d "{\"apikey\":\"${KEY}\"}" \
+  | py "d = json.load(sys.stdin); assert d['data']['token'] == '${KEY}', d" \
+  || fail "the sign-in was not answered here"
+code=$(tvdb -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${TOKEN}" "$TVDB_DOOR/v4/user/favorites")
+[ "$code" = "403" ] || fail "expected 403 for a user's own pages, got $code"
+[ "$(asked_count '')" = "0" ] || fail "TheTVDB was asked $(asked_count '') times"
+curl -fsS -b "$COOKIES" -o /dev/null -X PUT "$BASE/api/v1/settings/server/-" \
+  -H 'content-type: application/json' -d '{"key":"tvdb.relayMode","value":"relay"}'
+ok
+
 # ── TheTVDB, with each client's own key ───────────────────────────────────
 echo "TheTVDB relay, tvdb.relayCredential=client"
 
@@ -468,6 +498,32 @@ curl -fsS "$BASE/v1/tvdb/shows/en/${TVDB_OWN}" | py "assert json.load(sys.stdin)
   || fail "Skyhook's dialect does not answer that number"
 ok
 
+step "local-only: TMDB is never asked — held, not held, a search, the configuration, a session"
+curl -fsS -b "$COOKIES" -o /dev/null -X PUT "$BASE/api/v1/settings/server/-" \
+  -H 'content-type: application/json' -d '{"key":"tmdb.relayMode","value":"local-only"}'
+asked_reset
+tmdb -fsS "$TMDB_DOOR/3/tv/${OWN}?api_key=$KEY&append_to_response=watch/providers" \
+  | py "d = json.load(sys.stdin); assert d['id'] == $OWN and d['watch/providers'] == {'results': {}}, d" \
+  || fail "the series held here was not answered from the catalogue"
+ANSWER=$(tmdb -w '\n%{http_code}' "$TMDB_DOOR/3/movie/999999001?api_key=$KEY")
+[ "${ANSWER##*$'\n'}" = "404" ] || fail "expected TMDB's 404 for a film held nowhere here, got ${ANSWER##*$'\n'}"
+printf '%s' "${ANSWER%$'\n'*}" | py "d = json.load(sys.stdin); assert d['success'] is False and d['status_code'] == 34, d" \
+  || fail "not TMDB's own not-found: $ANSWER"
+tmdb -fsS "$TMDB_DOOR/3/search/tv?query=wombelune&api_key=$KEY" \
+  | py "d = json.load(sys.stdin); assert [r['id'] for r in d['results']] == [$OWN] and d['total_results'] == 1, d" \
+  || fail "the search does not hold the catalogue's series alone"
+tmdb -fsS "$TMDB_DOOR/3/search/movie?query=zzqx-nothing-of-the-kind&api_key=$KEY" \
+  | py "d = json.load(sys.stdin); assert d['results'] == [] and d['total_results'] == 0, d" \
+  || fail "a search that finds nothing is not an empty page"
+tmdb -fsS "$TMDB_DOOR/3/configuration?api_key=$KEY" \
+  | py "d = json.load(sys.stdin); assert 'original' in d['images']['poster_sizes'], d" \
+  || fail "TMDB's configuration was not written here"
+code=$(tmdb -o /dev/null -w '%{http_code}' "$TMDB_DOOR/3/account/1/favorite/movies?api_key=$KEY&session_id=abc")
+[ "$code" = "403" ] || fail "expected 403 for an account's pages, got $code"
+# TMDB is not the stand-in in this run: the answers themselves say it was not
+# asked — a search of the one series entered by hand, a session refused here.
+ok
+
 step "relay mode: the same document is TMDB's to answer"
 curl -fsS -b "$COOKIES" -o /dev/null -X PUT "$BASE/api/v1/settings/server/-" \
   -H 'content-type: application/json' -d '{"key":"tmdb.relayMode","value":"relay"}'
@@ -502,6 +558,29 @@ step "local-first: an entry held nowhere here is AniList's to answer"
 anilist -fsS -o /dev/null -X POST "$ANILIST_DOOR/" -H 'content-type: application/json' \
   -d '{"query":"{ Media(id: 5) { id } }"}'
 [ "$(asked_count /)" = "1" ] || fail "AniList was not asked for an entry held nowhere here"
+ok
+
+step "local-only: AniList is never asked — held, not held, a search, a mutation"
+curl -fsS -b "$COOKIES" -o /dev/null -X PUT "$BASE/api/v1/settings/server/-" \
+  -H 'content-type: application/json' -d '{"key":"anilist.relayMode","value":"local-only"}'
+asked_reset
+anilist -fsS -X POST "$ANILIST_DOOR/" -H 'content-type: application/json' \
+  -d "{\"query\":\"{ Media(id: ${ANILIST_ID}) { id title { english } } }\"}" \
+  | py "d = json.load(sys.stdin)['data']['Media']; assert d['id'] == ${ANILIST_ID} and d['title']['english'] == 'Locked Anime Title', d" \
+  || fail "the entry held here was not answered from the catalogue"
+ANSWER=$(anilist -w '\n%{http_code}' -X POST "$ANILIST_DOOR/" -H 'content-type: application/json' \
+  -d '{"query":"{ Media(id: 5) { id } }"}')
+[ "${ANSWER##*$'\n'}" = "404" ] || fail "expected AniList's 404 for an entry held nowhere here, got ${ANSWER##*$'\n'}"
+printf '%s' "${ANSWER%$'\n'*}" | py "d = json.load(sys.stdin); assert d['errors'][0]['message'] == 'Not Found.' and d['data'] == {'Media': None}, d" \
+  || fail "not AniList's own not-found: $ANSWER"
+anilist -fsS -X POST "$ANILIST_DOOR/" -H 'content-type: application/json' \
+  -d '{"query":"{ Page { pageInfo { total } media(search: \"zzqx nothing of the kind\") { id } } }"}' \
+  | py "d = json.load(sys.stdin)['data']['Page']; assert d == {'pageInfo': {'total': 0}, 'media': []}, d" \
+  || fail "a search that finds nothing is not an empty page"
+code=$(anilist -o /dev/null -w '%{http_code}' -X POST "$ANILIST_DOOR/" -H 'content-type: application/json' \
+  -H 'Authorization: Bearer their-anilist-token' -d "$MUTATION")
+[ "$code" = "403" ] || fail "expected 403 for a mutation, got $code"
+[ "$(asked_count /)" = "0" ] || fail "AniList was asked $(asked_count /) times"
 ok
 
 step "relay mode: the entry held here is AniList's to answer again"

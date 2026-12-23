@@ -230,8 +230,8 @@ pub struct MergeRequest {
 /// Plex alike. The merged work stays as a tombstone, hidden from every list,
 /// until the merge is undone (`merge.undoDays`). Written to the survivor's
 /// journal (`merge`) and the audit trail (`item.merged`, with what the
-/// survivor was and became); told to Sonarr or Radarr under both ids when
-/// `arr.pushRefresh` is on.
+/// survivor was and became); told to Sonarr or Radarr under both ids, and to
+/// Plex under the keys of both, when `arr.pushRefresh` is on.
 #[utoipa::path(
     post, path = "/items/{id}/merge", tag = TAG,
     operation_id = "merge_merge_into",

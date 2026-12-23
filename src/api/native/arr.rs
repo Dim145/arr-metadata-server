@@ -1,6 +1,7 @@
-//! The operator's own Sonarr and Radarr, as an administrator connects them:
-//! where each is and its key, whether a change here is told to them, what
-//! was told lately — and a test that asks each who it is.
+//! The operator's own Sonarr, Radarr and Plex Media Server, as an
+//! administrator connects them: where each is and its key — Plex's token —,
+//! whether a change here is told to them, what was told lately — and a test
+//! that asks each who it is.
 //!
 //! Set here as a whole rather than one setting at a time, as the identity
 //! provider is: an address is checked as an address before it is kept, and
@@ -39,10 +40,16 @@ pub fn router() -> OpenApiRouter<AppState> {
 const LATEST: i64 = 50;
 
 /// Why a key kept is neither tried nor kept at a new address: it was given
-/// for the Sonarr or Radarr at the old one, and is sent to no other — not
-/// by a test, not by the commands and the reads that would follow a save.
-const KEY_FOR_ANOTHER: &str =
-    "the API key kept was given for another address: type it again to use this one";
+/// for the Sonarr, the Radarr or the Plex at the old one, and is sent to no
+/// other — not by a test, not by the commands and the reads that would
+/// follow a save.
+fn key_for_another(app: App) -> String {
+    format!(
+        "{}: the {} kept was given for another address: type it again to use this one",
+        app.name(),
+        app.secret()
+    )
+}
 
 /// Whether the address a key was kept with is at the origin of `address`:
 /// its scheme, host and port. A key kept with no address is kept with none.
@@ -53,14 +60,14 @@ fn kept_for(state: &AppState, app: App, address: &str) -> bool {
         .is_some_and(|kept| crate::outbound::same_origin(&kept, address))
 }
 
-/// One of the two, as set.
+/// One of the three, as set.
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ArrConnection {
     pub app: App,
     /// The address set, or empty.
     pub url: String,
-    /// Whether a key is kept. It is never sent back.
+    /// Whether a key is kept — for Plex, its token. It is never sent back.
     pub key_set: bool,
     /// An address and a key both set: this server reaches it.
     pub ready: bool,
@@ -71,6 +78,9 @@ pub struct ArrConnection {
 pub struct ArrConfiguration {
     pub sonarr: ArrConnection,
     pub radarr: ArrConnection,
+    /// The Plex Media Server whose libraries take their metadata from this
+    /// server's provider.
+    pub plex: ArrConnection,
     /// Whether a change here is told to them.
     pub push_refresh: bool,
     /// Works changed here and not told yet, on the instance answering.
@@ -100,6 +110,7 @@ async fn read(state: &AppState) -> AppResult<ArrConfiguration> {
     Ok(ArrConfiguration {
         sonarr: connection(state, App::Sonarr),
         radarr: connection(state, App::Radarr),
+        plex: connection(state, App::Plex),
         push_refresh: state.flag(push::SETTING, false),
         waiting: push::waiting(),
         pushes: history::latest(&state.db, LATEST).await?,
@@ -122,7 +133,7 @@ async fn configuration(
     Ok(Json(read(&state).await?))
 }
 
-#[derive(Deserialize, ToSchema)]
+#[derive(Default, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ArrUpdate {
     /// Left out, the address stays; empty, it is removed — and the key kept
@@ -134,11 +145,16 @@ pub struct ArrUpdate {
     pub sonarr_key: Option<String>,
     pub radarr_url: Option<String>,
     pub radarr_key: Option<String>,
+    /// Where the Plex Media Server is reached: `http://plex:32400`.
+    pub plex_url: Option<String>,
+    /// Its token, kept and moved as a key is.
+    pub plex_token: Option<String>,
     pub push_refresh: Option<bool>,
 }
 
-/// Connect Sonarr and Radarr, and say whether a change is told to them. Each
-/// field left out stays; all of it is checked before any of it is written.
+/// Connect Sonarr, Radarr and Plex, and say whether a change is told to
+/// them. Each field left out stays; all of it is checked before any of it is
+/// written.
 ///
 /// A key is kept for the origin it was given with — the address's scheme,
 /// host and port. An address moved to another origin is refused unless the
@@ -167,6 +183,7 @@ async fn configure(
     for (app, url, key) in [
         (App::Sonarr, &update.sonarr_url, &update.sonarr_key),
         (App::Radarr, &update.radarr_url, &update.radarr_key),
+        (App::Plex, &update.plex_url, &update.plex_token),
     ] {
         if let Some(url) = url {
             let url = url.trim();
@@ -192,10 +209,7 @@ async fn configure(
                     .is_some();
                 match &kept {
                     Some(address) if !kept_for(&state, app, address) => {
-                        return Err(AppError::BadRequest(format!(
-                            "{}: {KEY_FOR_ANOTHER}",
-                            app.name()
-                        )));
+                        return Err(AppError::BadRequest(key_for_another(app)));
                     }
                     None if had_one => changes.push((app.key_setting(), None)),
                     _ => {}
@@ -283,9 +297,9 @@ pub struct ArrTest {
     pub app: App,
     /// The address to try; the stored one when left out.
     pub url: Option<String>,
-    /// The key to try with; the stored one when left out — which is tried
-    /// only at the origin it was kept for, the stored address's scheme, host
-    /// and port.
+    /// The key to try with — for Plex, its token; the stored one when left
+    /// out — which is tried only at the origin it was kept for, the stored
+    /// address's scheme, host and port.
     pub key: Option<String>,
 }
 
@@ -305,6 +319,10 @@ pub struct ArrTestOutcome {
 /// address and the key given, or the stored ones: to check a connection
 /// before relying on it. The key kept is tried only at the origin it was
 /// kept for: another address is tried with the key given with it.
+///
+/// Plex is asked who it is — `/identity` — and for its libraries, which say
+/// whether its token is taken: the answer lists those that take their
+/// metadata from this server (`libraries`), the ones a change is told to.
 #[utoipa::path(
     post, path = "/admin/arr/test", tag = super::meta::TAG,
     operation_id = "arr_test",
@@ -345,15 +363,13 @@ async fn test(
                 .at(Scope::Server, "", app.key_setting())
                 .ok_or_else(|| {
                     AppError::BadRequest(format!(
-                        "there is no API key of {} to try with",
+                        "there is no {} of {} to try with",
+                        app.secret(),
                         app.name()
                     ))
                 })?;
             if !kept_for(&state, app, address.as_str()) {
-                return Err(AppError::BadRequest(format!(
-                    "{}: {KEY_FOR_ANOTHER}",
-                    app.name()
-                )));
+                return Err(AppError::BadRequest(key_for_another(app)));
             }
             kept
         }
@@ -394,9 +410,8 @@ mod tests {
             Json(ArrUpdate {
                 sonarr_url: Some(" http://sonarr:8989/ ".into()),
                 sonarr_key: Some("0123456789abcdef".into()),
-                radarr_url: None,
-                radarr_key: None,
                 push_refresh: Some(true),
+                ..ArrUpdate::default()
             }),
         )
         .await
@@ -417,9 +432,8 @@ mod tests {
             Json(ArrUpdate {
                 sonarr_url: Some("http://169.254.169.254/".into()),
                 sonarr_key: Some(String::new()),
-                radarr_url: None,
-                radarr_key: None,
                 push_refresh: Some(false),
+                ..ArrUpdate::default()
             }),
         )
         .await;
@@ -436,9 +450,7 @@ mod tests {
             Json(ArrUpdate {
                 sonarr_url: Some(String::new()),
                 sonarr_key: Some(String::new()),
-                radarr_url: None,
-                radarr_key: None,
-                push_refresh: None,
+                ..ArrUpdate::default()
             }),
         )
         .await
@@ -452,9 +464,7 @@ mod tests {
         ArrUpdate {
             sonarr_url: url.map(str::to_string),
             sonarr_key: key.map(str::to_string),
-            radarr_url: None,
-            radarr_key: None,
-            push_refresh: None,
+            ..ArrUpdate::default()
         }
     }
 
@@ -594,5 +604,134 @@ mod tests {
         .0;
         assert_eq!(cleared.sonarr.url, "");
         assert!(!cleared.sonarr.key_set);
+    }
+    #[tokio::test]
+    async fn plex_is_connected_by_an_address_and_a_token_kept_as_a_key_is() {
+        use crate::arr::plex::tests::{Shelf, plex};
+
+        const TOKEN: &str = "plex-token-0002-HnWq4R";
+        let state = crate::api::native::testing::server().await;
+        let admin = || Extension(Identity::Anonymous);
+        let shelves = || {
+            vec![
+                Shelf::ours(1, "movie", "Films", &[]),
+                Shelf {
+                    key: 2,
+                    kind: "show",
+                    title: "Plex's own",
+                    agent: "tv.plex.agents.series",
+                    items: Vec::new(),
+                },
+            ]
+        };
+        let here = plex(TOKEN, shelves()).await;
+        let there = plex(TOKEN, shelves()).await;
+        let trying = |url: Option<&str>, key: Option<&str>| {
+            test(
+                State(state.clone()),
+                admin(),
+                Json(ArrTest {
+                    app: App::Plex,
+                    url: url.map(str::to_string),
+                    key: key.map(str::to_string),
+                }),
+            )
+        };
+        let plex_at = |url: Option<&str>, token: Option<&str>| ArrUpdate {
+            plex_url: url.map(str::to_string),
+            plex_token: token.map(str::to_string),
+            ..ArrUpdate::default()
+        };
+
+        // Tried before it is saved: who answers, and which of its libraries
+        // take their metadata here.
+        let Json(tried) = trying(Some(&here.at), Some(TOKEN)).await.expect("tried");
+        assert_eq!(tried.error, None);
+        let status = tried.status.expect("a status");
+        assert_eq!(status.app_name, "Plex Media Server");
+        assert_eq!(status.version, "1.43.6.10300-0a1b2c3d4");
+        assert_eq!(status.libraries, Some(vec!["Films".to_string()]));
+
+        // A token Plex does not take is said, in words that do not repeat it.
+        let Json(tried) = trying(Some(&here.at), Some("not-the-token-0003"))
+            .await
+            .expect("tried");
+        assert!(!tried.ok);
+        assert_eq!(tried.error.as_deref(), Some("Plex refused the token"));
+
+        let Json(saved) = configure(
+            State(state.clone()),
+            admin(),
+            ClientIp::NONE,
+            Json(plex_at(Some(&format!(" {}/ ", here.at)), Some(TOKEN))),
+        )
+        .await
+        .expect("saved");
+        assert_eq!(saved.plex.url, here.at);
+        assert!(saved.plex.key_set && saved.plex.ready);
+        assert!(!saved.sonarr.ready && !saved.radarr.ready);
+        let shown = serde_json::to_string(&saved).unwrap();
+        assert!(!shown.contains(TOKEN), "{shown}");
+        assert!(shown.contains(r#""app":"plex""#), "{shown}");
+
+        // The token kept is tried where it was kept, and goes to no other
+        // address: neither by a test nor by a save.
+        let Json(tried) = trying(None, None).await.expect("tried");
+        assert!(tried.ok, "{:?}", tried.error);
+        let refused = trying(Some(&there.at), None).await;
+        assert!(
+            matches!(
+                &refused,
+                Err(AppError::BadRequest(why))
+                    if why.contains("another address") && why.contains("the token kept")
+            ),
+            "{:?}",
+            refused.err()
+        );
+        let refused = configure(
+            State(state.clone()),
+            admin(),
+            ClientIp::NONE,
+            Json(plex_at(Some(&there.at), None)),
+        )
+        .await;
+        assert!(matches!(refused, Err(AppError::BadRequest(_))));
+        assert!(there.asked().is_empty());
+        assert_eq!(read(&state).await.unwrap().plex.url, here.at);
+
+        // A link-local address is no Plex's, as it is no Sonarr's.
+        let refused = configure(
+            State(state.clone()),
+            admin(),
+            ClientIp::NONE,
+            Json(plex_at(Some("http://169.254.169.254:32400"), Some(TOKEN))),
+        )
+        .await;
+        assert!(matches!(refused, Err(AppError::BadRequest(_))));
+
+        // The address taken away takes its token along.
+        let Json(cleared) = configure(
+            State(state.clone()),
+            admin(),
+            ClientIp::NONE,
+            Json(plex_at(Some(""), None)),
+        )
+        .await
+        .expect("cleared");
+        assert_eq!(cleared.plex.url, "");
+        assert!(!cleared.plex.key_set && !cleared.plex.ready);
+        assert_eq!(
+            state
+                .settings
+                .at(Scope::Server, "", App::Plex.key_setting()),
+            None
+        );
+
+        // Nothing but reads was asked of either.
+        for plex in [&here, &there] {
+            assert!(plex.strayed().is_empty(), "{:?}", plex.strayed());
+            assert!(plex.refreshed().is_empty());
+            assert!(plex.asked().iter().all(|s| s.method == "GET"));
+        }
     }
 }

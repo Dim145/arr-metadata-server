@@ -62,7 +62,9 @@
 #                      series and a film entered by hand, in libraries of their
 #                      own on the same agent, matched as show-id-… and
 #                      movie-id-…, with the catalogue's title, summary, season
-#                      and episodes, and no id elsewhere
+#                      and episodes, and no id elsewhere; and Plex connected
+#                      to the server the other way: a title locked here shows
+#                      in Plex with nobody refreshing the item there
 #   plexkey            the server restarted with AMS_PLEX_AUTH=apikey: /plex
 #                      refused without a key; Plex given /plex/<key> instead,
 #                      a lock reaching it there, a key never issued answered

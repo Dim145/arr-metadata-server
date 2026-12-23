@@ -55,10 +55,14 @@ pub const FOR_WRITERS: &str = "could not be fetched";
 /// Whether an address is one this server would fetch at all: a web address,
 /// not one of its own, not one the guard refuses on sight, and not a kind of
 /// file it never keeps. TMDB files some networks' logos as SVG, which this
-/// server does not serve.
+/// server does not serve. Nor a theme of Plex's library as a work keeps it,
+/// without its signature: it answers 403 to anybody, and its sound is
+/// fetched by its source, from the address Plex signs when asked
+/// (`service::gather`).
 pub fn fetchable(url: &str, guard: Guard) -> bool {
     (url.starts_with("https://") || url.starts_with("http://"))
         && super::Media::key_in(url).is_none()
+        && !crate::providers::plex::is_unsigned_theme(url)
         && url::Url::parse(url).is_ok_and(|parsed| guard.refusal(&parsed).is_none())
         && !url
             .split(['?', '#'])
@@ -161,6 +165,16 @@ mod tests {
         ));
         assert!(!fetchable(
             "https://image.tmdb.org/t/p/original/logo.SVG?x=1",
+            guard
+        ));
+        // A theme of Plex's library as a work keeps it, which answers
+        // nobody; signed, it is an address like any other.
+        assert!(!fetchable(
+            "https://tvthemes.plexapp.com/5d9c086c46115600200aa2fe.mp3",
+            guard
+        ));
+        assert!(fetchable(
+            "https://tvthemes.plexapp.com/5d9c086c46115600200aa2fe.mp3?verify=1798675200-a",
             guard
         ));
 

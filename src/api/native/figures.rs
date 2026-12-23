@@ -343,6 +343,10 @@ async fn health(
                 on: state.flag("animethemes.enabled", false),
             },
             Source {
+                name: "plex",
+                on: crate::service::gather::plex_themes_on(&state),
+            },
+            Source {
                 name: "skyhook",
                 on: state.flag("skyhook.fallback", false) || state.flag("skyhook.enrich", false),
             },
