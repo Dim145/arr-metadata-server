@@ -203,7 +203,7 @@ tokio-util = { version = "0.7.20", features = ["io", "io-util"] }
 # unauthenticated caller could grow without end (GHSA-4432-vg92-fqh6), and
 # before 3.9 its client, which the tests use, read a server's answer whole
 # however long it ran (RUSTSEC-2026-0462).
-rmcp = { version = "~3.13", default-features = false, features = ["server", "transport-streamable-http-server"] }
+rmcp = { version = "~3.14", default-features = false, features = ["server", "transport-streamable-http-server"] }
 
 [features]
 # rav1e's assembly: an AVIF copy in less than half the time (see
@@ -227,7 +227,7 @@ quick-xml = "0.42"
 syn = { version = "3.0.10", default-features = false, features = ["full", "parsing", "visit"] }
 # The SDK's own client, which the MCP endpoint's tests talk to it with: over
 # the reqwest already here, in plain HTTP.
-rmcp = { version = "~3.13", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
+rmcp = { version = "~3.14", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
 
 [profile.release]
 opt-level = 3
