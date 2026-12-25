@@ -28,11 +28,12 @@ import {
   airTime,
   airValue,
   episodeCode,
+  episodeName,
   episodesOf,
   hasAired,
-  seasonPoster,
   seasonName,
   seasonNumbers,
+  seasonPoster,
 } from '../lib/media'
 import { airsWhenOn, releaseDay, releasedNotAired } from '../lib/platforms'
 import type { Episode, EpisodeOrder, MediaItem, PlacedEpisode } from '../lib/types'
@@ -130,7 +131,7 @@ function SeasonSheet({
     ? placedIn(item, order, number)
     : episodesOf(item, number).map((episode) => ({ episode, placed: undefined, own: false }))
   const episodes = rows.map((r) => r.episode)
-  const name = seasonName(meta?.title, number, t.work.season)
+  const name = seasonName(meta?.title, number, t.work.season, item)
   const sheet = seasonPoster(item, number)
   const numbers = order ? orderSeasons(order) : seasonNumbers(item)
   const { before, after } = order ? adjacent(numbers, number) : adjacentSeasons(item, number)
@@ -284,7 +285,7 @@ function SeasonSheet({
         {numbers.length > 2 ? (
           <ol className="-mx-4 mt-2 flex items-center gap-1.5 overflow-x-auto px-4 py-1 [scrollbar-width:none] sm:mx-0 sm:justify-center-safe sm:px-0">
             {numbers.map((n) => {
-              const title = seasonName(item.seasons?.find((s) => s.seasonNumber === n)?.title, n, t.work.season)
+              const title = seasonName(item.seasons?.find((s) => s.seasonNumber === n)?.title, n, t.work.season, item)
               const current = n === number
 
               return (
@@ -358,6 +359,7 @@ function SeasonStep({
     suffix ? undefined : item.seasons?.find((s) => s.seasonNumber === number)?.title,
     number,
     t.work.season,
+    item,
   )
 
   return (
@@ -461,7 +463,7 @@ function EpisodeEntry({
             !own && 'transition-colors duration-150 group-hover:text-vermillion',
           )}
         >
-          {episode.title || t.episode.untitled(shown.episodeNumber)}
+          {episodeName(episode.title, shown.episodeNumber, t.episode.untitled)}
         </h2>
 
         <p className="mt-1 font-mono text-caption text-bone-faint tabular-nums">

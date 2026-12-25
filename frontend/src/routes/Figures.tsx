@@ -77,7 +77,7 @@ export function Figures() {
     const year = Number.parseInt(c.name, 10)
     return {
       key: c.name,
-      name: c.name,
+      name: Number.isFinite(year) ? t.figures.decade(year) : c.name,
       count: c.count,
       to: Number.isFinite(year) ? browse({ yearFrom: String(year), yearTo: String(year + 9) }) : undefined,
     }

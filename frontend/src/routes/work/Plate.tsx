@@ -19,7 +19,7 @@ import * as fmt from '../../lib/format'
 import { useMe } from '../../lib/hooks'
 import { useI18n } from '../../lib/i18n'
 import { listedGenres, providerName } from '../../lib/labels'
-import { airTime, airsWhen, backdrop, episodeCode, episodesOf, hasAired, headlineRating, nextEpisode, poster, seasonName } from '../../lib/media'
+import { airTime, airsWhen, backdrop, episodeCode, episodeName, episodesOf, hasAired, headlineRating, nextEpisode, poster, seasonName } from '../../lib/media'
 import { releaseDay, releasedNotAired } from '../../lib/platforms'
 import { countryName } from '../../lib/releases'
 import { around, formatDay } from '../../lib/seasons'
@@ -57,7 +57,7 @@ export function Plate({ item, region, onTrailer }: { item: MediaItem; region: st
 
   return (
     <header className="relative mx-[calc(50%-50vw)] w-screen">
-      <div className="relative h-56 overflow-hidden sm:h-72 lg:h-[22rem]">
+      <div className="dissolve relative h-56 overflow-hidden sm:h-72 lg:h-[24rem]">
         {art ? (
           <Artwork
             url={art}
@@ -71,16 +71,14 @@ export function Plate({ item, region, onTrailer }: { item: MediaItem; region: st
         ) : (
           <div className="size-full bg-ink-raised" />
         )}
-        {/* Hard gradients, not a blur: the text needs a seat, and frosting the
+        {/* Gradients, not a blur: the text needs a seat, and frosting the
             whole strip would cost a compositor pass on every scrolled frame.
-            The wash stays flat rather than clearing at the right edge — see the
-            note in Home. */}
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,var(--color-ink)_0,var(--color-ink)_18%,color-mix(in_srgb,var(--color-ink)_84%,transparent)_48%,color-mix(in_srgb,var(--color-ink)_84%,transparent)_100%)]" />
-        <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-ink to-transparent" />
+            The ink keeps to where the text is, as on the front page. */}
+        <div className="wash-plate absolute inset-0" />
       </div>
 
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
-        <div className="-mt-24 flex flex-col gap-6 sm:-mt-28 sm:flex-row sm:items-end">
+        <div className="relative -mt-24 flex flex-col gap-6 sm:-mt-28 sm:flex-row sm:items-end lg:-mt-48">
           {/* Named for the view transition: the card that was opened travels
               onto this box. No entrance of its own, then — an arrival drawn
               twice is drawn wrong. A veiled poster is clipped to its frame,
@@ -127,7 +125,7 @@ export function Plate({ item, region, onTrailer }: { item: MediaItem; region: st
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <Chip tone="accent">
                 <Glyph name={item.kind === 'series' ? 'tv' : 'film'} className="size-3" />
-                {item.kind === 'series' ? t.nav.series : t.nav.films}
+                {item.kind === 'series' ? t.home.kindSeries : t.home.kindFilm}
               </Chip>
               {item.isManual ? <Provenance manual label={t.work.manualEntry} /> : null}
               {format ? <Chip>{format}</Chip> : null}
@@ -337,6 +335,7 @@ function NextUp({ item }: { item: MediaItem }) {
     item.seasons?.find((s) => s.seasonNumber === next.seasonNumber)?.title,
     next.seasonNumber,
     t.work.season,
+    item,
   )
 
   return (
@@ -354,7 +353,7 @@ function NextUp({ item }: { item: MediaItem }) {
         <span className="min-w-0 text-bone underline decoration-rule-bright underline-offset-4 transition-colors duration-150 group-hover:text-vermillion group-hover:decoration-vermillion">
           <span className="font-mono text-xs text-bone-faint">{episodeCode(next)}</span>
           {' · '}
-          {next.title || t.episode.untitled(next.episodeNumber)}
+          {episodeName(next.title, next.episodeNumber, t.episode.untitled)}
         </span>
       </Link>
       <span>{[dayInFull(day, locale), distance].filter(Boolean).join(' · ')}</span>

@@ -425,7 +425,7 @@ function Result({
           <Glyph
             name={found.kind === 'series' ? 'tv' : 'film'}
             className="size-3.5 text-bone-faint"
-            title={found.kind === 'series' ? t.nav.series : t.nav.films}
+            title={found.kind === 'series' ? t.home.kindSeries : t.home.kindFilm}
           />
           {found.isAdult ? <Chip tone="accent">{t.admin.intake.adult}</Chip> : null}
         </div>

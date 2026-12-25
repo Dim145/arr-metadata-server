@@ -29,7 +29,7 @@ import { useMe, useTitle } from '../lib/hooks'
 import { cn } from '../lib/cn'
 import * as fmt from '../lib/format'
 import { useI18n } from '../lib/i18n'
-import { airTime, backdrop, episodeCode, poster } from '../lib/media'
+import { airTime, backdrop, episodeCode, episodeName, poster } from '../lib/media'
 import { airsWhenOn, releaseDay, releasedNotAired } from '../lib/platforms'
 import { mondayOf, seasonOf, seasonPath, type SeasonRef } from '../lib/seasons'
 import { plainClick } from '../lib/transitions'
@@ -484,7 +484,7 @@ function Listing({ airing, work }: { airing: Airing; work?: MediaItem }) {
           className="mt-0.5 flex min-h-6 items-baseline gap-2 text-sm text-bone-dim transition-colors duration-150 hover:text-bone"
         >
           <span className="font-mono text-xs text-bone-faint tabular-nums">{episodeCode(episode)}</span>
-          <span className="truncate">{episode.title || t.episode.untitled(episode.episodeNumber)}</span>
+          <span className="truncate">{episodeName(episode.title, episode.episodeNumber, t.episode.untitled)}</span>
           {episode.finaleType ? <Chip tone="accent">{t.calendar.finale}</Chip> : null}
         </Link>
       </div>
@@ -931,7 +931,7 @@ function MonthEntry({
     <li className="min-w-0">
       <Link
         to={`/work/${airing.workId}/season/${episode.seasonNumber}/episode/${episode.episodeNumber}`}
-        title={`${work?.title ?? ''} · ${episodeCode(episode)}${episode.title ? ` · ${episode.title}` : ''}`}
+        title={`${work?.title ?? ''} · ${episodeCode(episode)} · ${episodeName(episode.title, episode.episodeNumber, t.episode.untitled)}`}
         aria-haspopup={POPOVER ? 'dialog' : undefined}
         onClick={onLook}
         // The name the look is tied to, worn by one entry at a time.
@@ -1045,7 +1045,7 @@ function EpisodeLook({
         </Link>
         <h2 id={titleId} className="text-base leading-snug font-medium text-bone">
           <span className="font-mono text-xs text-bone-faint tabular-nums">{episodeCode(episode)}</span>{' '}
-          {episode.title || t.episode.untitled(episode.episodeNumber)}
+          {episodeName(episode.title, episode.episodeNumber, t.episode.untitled)}
         </h2>
         <p className="text-xs text-bone-dim first-letter:uppercase">
           {moment ? <time dateTime={moment}>{[day, time].filter(Boolean).join(' · ')}</time> : null}

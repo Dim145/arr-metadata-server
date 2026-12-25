@@ -356,9 +356,40 @@ export function backdrop(item: Pictured) {
   return pick(item.images, COVER.fanart, undefined, item.primaryImages?.fanart)?.url ?? pick(item.images, COVER.landscape)?.url
 }
 
-export function logo(item: Pick<MediaItem, 'images'> & Partial<Pick<MediaItem, 'pictures'>>) {
+/** The language a code names, in two letters where it has two: `eng` and `en-GB` are both `en`. */
+function tongue(code: string | null | undefined): string | undefined {
+  try {
+    return code ? new Intl.Locale(code).language : undefined
+  } catch {
+    // `00`, a source's word for "none".
+    return undefined
+  }
+}
+
+/**
+ * The work's own mark, where it says the title the page is read by.
+ *
+ * Providers file a logo in the language it is written in, and nearly all are
+ * English: drawn in the title's place whatever it said, a French page was
+ * headed "Spirited Away" and wrote "Le Voyage de Chihiro" nowhere. One stands
+ * in only where it is in the reader's language, or in the work's own while the
+ * title is the original one — "Interstellar" is the same mark in both — or
+ * where a person added it by hand, who knew what it said. A logo filed under
+ * no language is held to the title being the original one too.
+ */
+export function logo(
+  item: Pick<MediaItem, 'images' | 'title' | 'originalTitle' | 'originalLanguage'> & Partial<Pick<MediaItem, 'pictures'>>,
+  lang: string,
+) {
   learn(item.pictures)
-  return pick(item.images, COVER.clearlogo)?.url
+  const original = item.originalTitle === item.title
+  const says = (image: Image) => {
+    const written = tongue(image.language)
+    return (
+      image.isManual || written === lang || (original && (written === undefined || written === tongue(item.originalLanguage)))
+    )
+  }
+  return pick(item.images?.filter(says), COVER.clearlogo)?.url
 }
 
 /**
@@ -463,6 +494,22 @@ export function crewByDepartment(credits: Credit[] | undefined): Department[] {
     if (!line.people.some((p) => p.personName === credit.personName)) line.people.push(credit)
   }
   return departments
+}
+
+/**
+ * A department's jobs as they are read: those the reader's language has one
+ * word for on one line — a sound crew's ADR mixer, editor and recordist are
+ * all "Postsynchronisation" in French — with everybody who did any of them,
+ * each once.
+ */
+export function crewLines(jobs: Department['jobs'], label: (job: string) => string): { label: string; people: Credit[] }[] {
+  const lines = new Map<string, Credit[]>()
+  for (const { job, people } of jobs) {
+    const line = lines.get(label(job)) ?? []
+    line.push(...people.filter((p) => !line.some((other) => other.personName === p.personName)))
+    lines.set(label(job), line)
+  }
+  return [...lines].map(([name, people]) => ({ label: name, people }))
 }
 
 /**
@@ -655,14 +702,36 @@ export function isLocked(item: Pick<MediaItem, 'lockedFields'>, path: string): b
  *
  * Providers name most seasons "Season 1" or "Specials" in English, which is a
  * placeholder rather than a title; a real one — the part title an anime uses —
- * is worth showing instead.
+ * is worth showing instead. So is the series' own name, alone or with the
+ * season's number, which said "Stranger Things › Stranger Things" above an
+ * episode: given the series, it is read as the placeholder it is.
  */
 export function seasonName(
   title: string | undefined,
   number: number,
   byNumber: (n: number) => string,
+  series?: Pick<MediaItem, 'title' | 'originalTitle'>,
 ): string {
   const given = title?.trim()
+  if (!given) return byNumber(number)
   const generic = /^(season|saison|series|specials?|hors-s\u00e9rie)\s*\d*$/i
-  return given && !generic.test(given) ? given : byNumber(number)
+  const nothingMore = [series?.title, series?.originalTitle].some((name) => {
+    if (!name || !given.toLowerCase().startsWith(name.toLowerCase())) return false
+    const rest = given.slice(name.length).replace(/^[\s:\u2013\u2014-]+/, '')
+    return rest === '' || rest === String(number) || generic.test(rest)
+  })
+  return nothingMore || generic.test(given) ? byNumber(number) : given
+}
+
+/**
+ * What to call an episode: its own title, or its number in the reader's
+ * language where nobody has named it yet. TheTVDB files such a one as `TBA`,
+ * and several sources as "Episode 2": both are placeholders, and Sonarr is
+ * sent the first as it stands (`UNTITLED` in src/wire/sonarr.rs).
+ */
+export function episodeName(title: string | null | undefined, number: number, byNumber: (n: number) => string): string {
+  const given = title?.trim()
+  const placeholder = /^(tba|tbd|to be (announced|determined))$/i
+  const numbered = /^[e\u00e9]pisode\s*(\d+)$/i.exec(given ?? '')
+  return !given || placeholder.test(given) || Number(numbered?.[1]) === number ? byNumber(number) : given
 }

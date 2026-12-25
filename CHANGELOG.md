@@ -7,6 +7,44 @@ may change what the API or the configuration means, and says so here.
 
 ## [Unreleased]
 
+### Changed
+
+- **The picture of the front page and of a work's page is seen again**: the
+  ink over it kept to 84 to 86 % from edge to edge, where there was no text
+  at all. It now keeps to the text, and lets the picture go past it: beside
+  the text's column on a wide screen, above the text on a phone and a tablet.
+  Every text over it stays at 4.5:1 or more, 3:1 for a title, even on a
+  picture all white or all black. The front page's picture is a little taller,
+  and a genre's tag has a ground of its own rather than whatever is behind it.
+- **The footer is shorter**: its links are on one line, wrapped on a phone,
+  where each had a line of its own.
+- **A row's link to the rest reads *See all* on a phone**, where the full
+  wording broke in two beside its heading.
+- **The crew is read in French down to the sound department**: some eighty
+  more jobs have their word — *Bruitage*, *Postsynchronisation*, *Montage des
+  dialogues* — and those with the same one share a line, each person once.
+
+### Fixed
+
+- **A French page is no longer headed by an English logo.** A work's logo
+  stands in for its title on the front page only where it says that title: in
+  the reader's language, in the work's own while its title is the original
+  one, or added by hand. *Le Voyage de Chihiro* was shown as *Spirited Away*,
+  and its French title nowhere. On the light theme the title is always in
+  words: logos are drawn white, for a dark ground.
+- **One film is a *Film*, not *Films***: the front page, a work's page, its
+  shared card, the search and the admin's lists named a single work by the
+  menu's plural.
+- **A season that only repeats its series' name is called by its number**:
+  *Stranger Things › Stranger Things* is *Stranger Things › Season 1*, and
+  *Stranger Things 2* is *Season 2*. The editor still shows what is stored.
+- **An episode nobody has named yet reads *Episode 5***, in the reader's
+  language, rather than TheTVDB's `TBA`. Sonarr is still sent `TBA`, as it
+  expects.
+- **An episode's production code is left out where it is `0`**, which is how
+  TheTVDB says it has none.
+- **The figures name a decade in French**: *Années 1950*, not *1950s*.
+
 ## [0.18.0] — 2026-12-23
 
 ### Added

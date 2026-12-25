@@ -22,10 +22,11 @@ import { api, query, segment } from '../lib/api'
 import { cn } from '../lib/cn'
 import * as fmt from '../lib/format'
 import { useI18n } from '../lib/i18n'
-import { airTime, backdrop, episodeCode, headlineRating, logo, poster } from '../lib/media'
+import { airTime, backdrop, episodeCode, episodeName, headlineRating, logo, poster } from '../lib/media'
 import { forAdults, useAdultPostersShown } from '../lib/prefs'
 import { forget, useRecent } from '../lib/recent'
 import { chartQuery, formatDay, seasonOf, seasonPath } from '../lib/seasons'
+import { useTheme } from '../lib/theme'
 import type { Airing, Calendar, CalendarEntry, CuratedList, CuratedListPage, ItemPage, MediaItem, Release } from '../lib/types'
 
 /** How many of the most followed series and films the featured work is drawn from. */
@@ -132,28 +133,32 @@ const STEPS_BACK = [
   'motion-safe:supports-[(animation-timeline:scroll())_and_(animation-range:0%_100%)]:[animation-fill-mode:both]',
   'motion-safe:supports-[(animation-timeline:scroll())_and_(animation-range:0%_100%)]:[animation-direction:reverse]',
   'motion-safe:supports-[(animation-timeline:scroll())_and_(animation-range:0%_100%)]:[animation-timeline:scroll()]',
-  'motion-safe:supports-[(animation-timeline:scroll())_and_(animation-range:0%_100%)]:[animation-range:0_19rem]',
-  'sm:motion-safe:supports-[(animation-timeline:scroll())_and_(animation-range:0%_100%)]:[animation-range:0_24rem]',
-  'lg:motion-safe:supports-[(animation-timeline:scroll())_and_(animation-range:0%_100%)]:[animation-range:0_28rem]',
+  'motion-safe:supports-[(animation-timeline:scroll())_and_(animation-range:0%_100%)]:[animation-range:0_30rem]',
+  'sm:motion-safe:supports-[(animation-timeline:scroll())_and_(animation-range:0%_100%)]:[animation-range:0_34rem]',
+  'lg:motion-safe:supports-[(animation-timeline:scroll())_and_(animation-range:0%_100%)]:[animation-range:0_30rem]',
 ].join(' ')
 
 /**
  * The work at the top.
  *
- * The backdrop is laid edge to edge and cut with a hard gradient rather than a
- * blur, so the text sits on ink instead of on a smeared image — cheaper to
- * paint and far easier to read.
+ * The backdrop is laid edge to edge and cut with a gradient rather than a blur,
+ * so the text sits on ink instead of on a smeared image — cheaper to paint and
+ * far easier to read. The ink keeps to the text: the column it is set in on a
+ * wide screen, with the picture clear past it, and the block at the foot on a
+ * narrower one, with the picture clear above (`wash-column`, `wash-foot`).
  */
 function Featured({ item }: { item: MediaItem }) {
-  const { t, locale } = useI18n()
+  const { t, lang, locale } = useI18n()
+  const [theme] = useTheme()
   const art = backdrop(item)
   const sheet = poster(item)
-  const mark = logo(item)
+  // Logos are drawn white, for a dark ground: on paper the title is set in words.
+  const mark = theme === 'light' ? undefined : logo(item, lang)
   const rating = headlineRating(item.ratings)
 
   return (
     <section className="relative mx-[calc(50%-50vw)] w-screen">
-      <div className={cn('relative h-[19rem] overflow-hidden sm:h-[24rem] lg:h-[28rem]', STEPS_BACK)}>
+      <div className={cn('dissolve relative h-[30rem] overflow-hidden sm:h-[34rem] lg:h-[30rem]', STEPS_BACK)}>
         {art ? (
           <Artwork
             url={art}
@@ -162,23 +167,24 @@ function Featured({ item }: { item: MediaItem }) {
             alt=""
             aria-hidden
             fetchPriority="high"
-            className="fade-in size-full object-cover object-top"
+            // Over the text rather than behind it, on a narrow screen: cut to
+            // the part that shows, it is a scene and not a strip of one.
+            className="fade-in h-[19rem] w-full object-cover object-top sm:h-[24rem] lg:h-full"
           />
         ) : (
           <div className="size-full bg-ink-raised" />
         )}
 
-        {/* Solid where the text sits, then a flat wash the whole way across —
-            not a fade to clear. A gradient that lifts near the right edge puts
-            body copy on whatever the photograph happens to be doing there, and
-            on a bright frame that is unreadable. The backdrop is texture. */}
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,var(--color-ink)_0,var(--color-ink)_22%,color-mix(in_srgb,var(--color-ink)_86%,transparent)_52%,color-mix(in_srgb,var(--color-ink)_86%,transparent)_100%)]" />
-        <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-ink to-transparent" />
+        <div className="wash-column absolute inset-0 hidden lg:block" />
+        <div className="absolute inset-x-0 top-[13rem] h-24 bg-gradient-to-t from-ink to-transparent sm:top-[18rem] lg:top-auto lg:bottom-0 lg:h-32" />
+        <div className="absolute inset-x-0 top-[19rem] bottom-0 bg-ink sm:top-[24rem] lg:hidden" />
       </div>
 
-      <div className="absolute inset-0">
+      {/* Clipped on the sides alone, for the wash that runs past them: a title
+          of many lines may rise over the picture, and is not cut. */}
+      <div className="absolute inset-0 overflow-x-clip">
         <div className="mx-auto flex h-full max-w-7xl items-end px-4 pb-8 sm:px-6">
-          <div className="flex items-end gap-5">
+          <div className="wash-foot relative isolate flex w-full items-end gap-5">
             {sheet ? (
               <Artwork
                 url={sheet}
@@ -198,7 +204,7 @@ function Featured({ item }: { item: MediaItem }) {
             ) : null}
 
             <div className="strike max-w-2xl" style={{ animationDelay: '80ms' }}>
-              <Label>{item.kind === 'series' ? t.nav.series : t.nav.films}</Label>
+              <Label>{item.kind === 'series' ? t.home.kindSeries : t.home.kindFilm}</Label>
 
               {/* The work's own mark where it has one, as a cinema's front
                   does: the title stays the heading, for whoever reads rather
@@ -241,7 +247,7 @@ function Featured({ item }: { item: MediaItem }) {
               </div>
 
               {item.overview ? (
-                <p className="mt-4 line-clamp-2 max-w-xl text-sm leading-relaxed text-bone-dim sm:line-clamp-3">
+                <p className="mt-4 line-clamp-2 max-w-xl text-sm leading-relaxed text-bone-dim sm:line-clamp-3 lg:max-w-lg">
                   {item.overview}
                 </p>
               ) : null}
@@ -263,14 +269,17 @@ function Featured({ item }: { item: MediaItem }) {
 
 /** The way from a row to the whole of what it is a window onto, and how many that is. */
 function SeeAll({ to, label, total }: { to: string; label: string; total?: number }) {
-  const { locale } = useI18n()
+  const { t, locale } = useI18n()
 
   return (
     <Link
       to={to}
-      className="flex min-h-11 items-center gap-1.5 text-sm text-bone-dim transition-colors duration-200 hover:text-vermillion"
+      className="flex min-h-11 shrink-0 items-center gap-1.5 text-sm whitespace-nowrap text-bone-dim transition-colors duration-200 hover:text-vermillion"
     >
-      {label}
+      {/* The short word on a phone, where the full one broke in two beside a
+          heading that broke in two as well. */}
+      <span className="sm:hidden">{t.home.seeAll}</span>
+      <span className="hidden sm:inline">{label}</span>
       {total !== undefined ? (
         <span className="font-mono text-xs text-bone-faint tabular-nums">{fmt.count(total, locale)}</span>
       ) : null}
@@ -708,7 +717,7 @@ function Upcoming({ airing, work, locale }: { airing: Airing; work?: MediaItem; 
           {work?.title ?? '—'}
         </p>
         <p className="truncate text-xs text-bone-faint">
-          <span className="font-mono">{episodeCode(episode)}</span> · {episode.title || t.episode.untitled(episode.episodeNumber)}
+          <span className="font-mono">{episodeCode(episode)}</span> · {episodeName(episode.title, episode.episodeNumber, t.episode.untitled)}
         </p>
       </div>
     </Link>
@@ -753,7 +762,7 @@ function UpcomingRelease({ release, work, locale }: { release: Release; work?: M
 function HomeSkeleton() {
   return (
     <div className="pb-8">
-      <div className="mx-[calc(50%-50vw)] h-[19rem] w-screen sm:h-[24rem] lg:h-[28rem]">
+      <div className="mx-[calc(50%-50vw)] h-[30rem] w-screen sm:h-[34rem] lg:h-[30rem]">
         <Skeleton className="size-full rounded-none" />
       </div>
       <div className="mt-16 space-y-4">

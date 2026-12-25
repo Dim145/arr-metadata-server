@@ -474,7 +474,7 @@ export function CommandPalette({
   // only while the field still asks for a search.
   const hits = !page && asked.trim().length >= 2 && needle.length >= 2 ? search.data : undefined
 
-  const kindOf = (kind: 'series' | 'movie') => (kind === 'series' ? t.nav.series : t.nav.films)
+  const kindOf = (kind: 'series' | 'movie') => (kind === 'series' ? t.home.kindSeries : t.home.kindFilm)
 
   // What the page open offers, then the administration's own.
   const groups: CommandGroup[] = open && registry ? registry.groups() : []

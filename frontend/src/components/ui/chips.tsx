@@ -86,7 +86,9 @@ export function Genre({
   const style = {
     color: `var(--color-stock-${stock})`,
     borderColor: `color-mix(in srgb, var(--color-stock-${stock}) 35%, transparent)`,
-    backgroundColor: `color-mix(in srgb, var(--color-stock-${stock}) 10%, transparent)`,
+    // Over ink rather than over nothing: see-through, the tint was read against
+    // whatever lay behind it, a picture or the page's own glow.
+    backgroundColor: `color-mix(in srgb, var(--color-stock-${stock}) 10%, var(--color-ink))`,
   }
   const classes = cn(
     'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium',

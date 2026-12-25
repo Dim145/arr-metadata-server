@@ -26,7 +26,9 @@ import {
   airValue,
   crew,
   crewByDepartment,
+  crewLines,
   episodeCode,
+  episodeName,
   episodesOf,
   hasAired,
   imagesOf,
@@ -258,9 +260,9 @@ export function CrewList({ item }: { item: MediaItem }) {
     <div key={department.department} className="min-w-0">
       <h3 className="label">{t.work.departments[department.department] ?? department.department}</h3>
       <dl className="mt-2 space-y-2.5">
-        {department.jobs.map((line) => (
-          <div key={line.job}>
-            <dt className="text-xs text-bone-faint">{jobLabel(line.job, lang)}</dt>
+        {crewLines(department.jobs, (job) => jobLabel(job, lang)).map((line) => (
+          <div key={line.label}>
+            <dt className="text-xs text-bone-faint">{line.label}</dt>
             <dd className="mt-0.5 text-sm text-bone">
               <People people={line.people.map(named)} />
             </dd>
@@ -454,7 +456,7 @@ function SeasonCard({ item, season }: { item: MediaItem; season: number }) {
 
   // "Season 3" and "Specials" are placeholders this interface already has in
   // the reader's language; see `seasonName`.
-  const name = seasonName(meta?.title, season, t.work.season)
+  const name = seasonName(meta?.title, season, t.work.season, item)
   // Days as the reader's calendar has them, as the latest and next episodes
   // above are dated.
   const days = episodes
@@ -576,7 +578,7 @@ function Milestone({
         <p className={cn('label', upcoming && 'text-vermillion')}>{label}</p>
         <p className="mt-1 truncate text-sm font-medium text-bone transition-colors duration-150 group-hover:text-vermillion">
           <span className="font-mono text-xs text-bone-faint">{episodeCode(episode)}</span>{' '}
-          {episode.title || t.episode.untitled(episode.episodeNumber)}
+          {episodeName(episode.title, episode.episodeNumber, t.episode.untitled)}
         </p>
         <p className="mt-0.5 text-xs text-bone-faint">
           {released && date ? t.episode.availableOn(date) : [date, time].filter(Boolean).join(' · ')}

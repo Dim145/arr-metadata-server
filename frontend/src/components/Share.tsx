@@ -53,7 +53,7 @@ export function useShare(item: Shared): { share: () => void; said: Said; words: 
     address.hash = ''
     const url = address.href
     if (hasSheet()) {
-      const text = [item.year, item.kind === 'series' ? t.nav.series : t.nav.films].filter(Boolean).join(' · ')
+      const text = [item.year, item.kind === 'series' ? t.home.kindSeries : t.home.kindFilm].filter(Boolean).join(' · ')
       try {
         await navigator.share({ title: item.title, text, url })
       } catch {

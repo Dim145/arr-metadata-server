@@ -5,11 +5,14 @@ import {
   adjacentEpisodes,
   airTime,
   crewByDepartment,
+  crewLines,
   episodeCode,
+  episodeName,
   hasAired,
   hasSources,
   headlineRating,
   latestEpisode,
+  logo,
   lookOf,
   nextEpisode,
   offerWebp,
@@ -19,10 +22,10 @@ import {
   seasonName,
   seasonNumbers,
   sized,
-  videoPage,
-  videosOf,
   type ImageRole,
   type Picture,
+  videoPage,
+  videosOf,
 } from './media'
 import type { Credit, Video } from './types'
 
@@ -171,6 +174,31 @@ describe('the image to show', () => {
   })
 })
 
+describe('the logo in the title’s place', () => {
+  const english = image('en', { coverType: 'clearlogo', language: 'eng' })
+  const chihiro = work({ title: 'Le Voyage de Chihiro', originalTitle: '千と千尋の神隠し', originalLanguage: 'jpn', images: [english] })
+
+  it('is one in the reader’s language', () => {
+    const french = image('fr', { coverType: 'clearlogo', language: 'fra', sortOrder: 4 })
+    expect(logo(chihiro, 'fr')).toBeUndefined()
+    expect(logo({ ...chihiro, images: [english, french] }, 'fr')).toBe(french.url)
+    expect(logo({ ...chihiro, title: 'Spirited Away' }, 'en')).toBe(english.url)
+  })
+
+  it('is one in the work’s own where the title is the original', () => {
+    const interstellar = work({ title: 'Interstellar', originalTitle: 'Interstellar', originalLanguage: 'en', images: [english] })
+    expect(logo(interstellar, 'fr')).toBe(english.url)
+    expect(logo({ ...interstellar, title: 'Premier Contact', originalTitle: 'Arrival' }, 'fr')).toBeUndefined()
+  })
+
+  it('is held to the original title where nobody says its language, and is anybody’s where a person chose it', () => {
+    const unsaid = image('none', { coverType: 'clearlogo', language: '00' })
+    expect(logo({ ...chihiro, images: [unsaid] }, 'fr')).toBeUndefined()
+    expect(logo({ ...chihiro, title: chihiro.originalTitle!, images: [unsaid] }, 'fr')).toBe(unsaid.url)
+    expect(logo({ ...chihiro, images: [{ ...english, isManual: true }] }, 'fr')).toBe(english.url)
+  })
+})
+
 describe('ratings', () => {
   const ratings = [
     { source: 'tmdb', value: 7.9, votes: 12_000 },
@@ -218,6 +246,28 @@ describe('seasons and episodes', () => {
     expect(seasonName('Season 4', 4, (n) => `Saison ${n}`)).toBe('Saison 4')
     expect(seasonName('Hors-série', 0, () => 'Specials')).toBe('Specials')
     expect(seasonName(undefined, 2, byNumber)).toBe('Season 2')
+  })
+
+  it('are named by number where the title only says the series again', () => {
+    const byNumber = (n: number) => `Saison ${n}`
+    const series = { title: 'Stranger Things', originalTitle: 'Stranger Things' }
+    expect(seasonName('Stranger Things', 1, byNumber, series)).toBe('Saison 1')
+    expect(seasonName('stranger things 2', 2, byNumber, series)).toBe('Saison 2')
+    expect(seasonName('Stranger Things: Season 3', 3, byNumber, series)).toBe('Saison 3')
+    // A name of its own, though it opens with the series'.
+    expect(seasonName('Stranger Things: The First Shadow', 4, byNumber, series)).toBe('Stranger Things: The First Shadow')
+    expect(seasonName('Stranger Things 2', 5, byNumber, series)).toBe('Stranger Things 2')
+    expect(seasonName('Lost', 1, byNumber, { title: 'Lost : Les Disparus', originalTitle: 'Lost' })).toBe('Saison 1')
+  })
+
+  it('leave an episode nobody has named to its number', () => {
+    const byNumber = (n: number) => `Épisode ${n}`
+    expect(episodeName('Chapitre un', 1, byNumber)).toBe('Chapitre un')
+    for (const unnamed of ['TBA', 'tbd', 'To Be Announced', 'Episode 2', 'Épisode 2', ' ', '', null, undefined]) {
+      expect(episodeName(unnamed, 2, byNumber)).toBe('Épisode 2')
+    }
+    // Numbered otherwise than here, it says something of its own.
+    expect(episodeName('Episode 14', 2, byNumber)).toBe('Episode 14')
   })
 })
 
@@ -274,6 +324,20 @@ describe('the crew and the videos', () => {
     sortOrder: 0,
     isManual: false,
     ...over,
+  })
+
+  it('puts the jobs that read alike on one line, each person once', () => {
+    const by = (personName: string) => credit({ personName })
+    const jobs = [
+      { job: 'ADR Mixer', people: [by('Ann'), by('Bob')] },
+      { job: 'Foley Artist', people: [by('Cy')] },
+      { job: 'ADR Editor', people: [by('Bob'), by('Dee')] },
+    ]
+    const lines = crewLines(jobs, (job) => (job.startsWith('ADR') ? 'Postsynchronisation' : job))
+    expect(lines.map((l) => [l.label, l.people.map((p) => p.personName)])).toEqual([
+      ['Postsynchronisation', ['Ann', 'Bob', 'Dee']],
+      ['Foley Artist', ['Cy']],
+    ])
   })
 
   it('files the crew a department at a time, each job once, in the order the credits come', () => {

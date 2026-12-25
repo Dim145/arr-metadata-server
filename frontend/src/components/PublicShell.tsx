@@ -569,6 +569,9 @@ function ResultThumb({ item }: { item: ItemPage['items'][number] }) {
   )
 }
 
+/** A way out of the footer: as tall as a finger, whatever its few words measure. */
+const FOOT_LINK = 'inline-flex min-h-11 items-center transition-colors duration-150 hover:text-bone'
+
 function Footer({ onKeys }: { onKeys: () => void }) {
   const { t, lang } = useI18n()
   const hasLists = useHasLists()
@@ -584,79 +587,77 @@ function Footer({ onKeys }: { onKeys: () => void }) {
 
   return (
     <footer className="relative z-10 border-t border-rule">
-      <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-8 sm:flex-row sm:items-start sm:justify-between sm:px-6">
-        <div className="flex flex-col gap-1">
-          <span className="font-display text-base text-bone-dim">{t.brand.name}</span>
-          <span className="text-xs text-bone-faint">{t.brand.tagline}</span>
-          {hasLists ? (
-            <Link
-              to="/lists"
-              className="mt-1 inline-flex min-h-11 items-center text-xs text-bone-dim transition-colors duration-150 hover:text-bone"
-            >
-              {t.nav.lists}
+      <div className="mx-auto max-w-7xl space-y-2 px-4 py-8 sm:px-6">
+        <div className="flex flex-col gap-x-8 gap-y-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-1">
+            <span className="font-display text-base text-bone-dim">{t.brand.name}</span>
+            <span className="text-xs text-bone-faint">{t.brand.tagline}</span>
+          </div>
+          {/* On one line where there is room, wrapped where there is not:
+              one under the other, each a finger tall, they made the footer
+              the emptiest screen of the page. */}
+          <div className="flex flex-wrap items-center gap-x-5 text-xs text-bone-dim">
+            {hasLists ? (
+              <Link to="/lists" className={FOOT_LINK}>
+                {t.nav.lists}
+              </Link>
+            ) : null}
+            <Link to="/stats" className={FOOT_LINK}>
+              {t.nav.figures}
             </Link>
-          ) : null}
-          <Link
-            to="/stats"
-            className={cn(
-              'inline-flex min-h-11 items-center text-xs text-bone-dim transition-colors duration-150 hover:text-bone',
-              hasLists ? '' : 'mt-1',
-            )}
-          >
-            {t.nav.figures}
-          </Link>
-          {/* Here rather than in the bar, which has no room between a tablet's
-              width and a laptop's: a person is mostly reached from a work's
-              cast, and the index of them all is a way in like the figures. */}
-          <Link
-            to="/people"
-            className="inline-flex min-h-11 items-center text-xs text-bone-dim transition-colors duration-150 hover:text-bone"
-          >
-            {t.people.title}
-          </Link>
-          {/* The list of the keys, for whoever reads with a keyboard and has
-              not met `?` yet: not drawn under a finger, which has none. */}
-          <button
-            type="button"
-            onClick={onKeys}
-            aria-keyshortcuts="?"
-            className="hidden min-h-11 cursor-pointer items-center self-start text-xs text-bone-dim transition-colors duration-150 hover:text-bone pointer-fine:inline-flex"
-          >
-            {t.keys.title}
-          </button>
+            {/* Here rather than in the bar, which has no room between a
+                tablet's width and a laptop's: a person is mostly reached from
+                a work's cast, and the index of them all is a way in like the
+                figures. */}
+            <Link to="/people" className={FOOT_LINK}>
+              {t.people.title}
+            </Link>
+            {/* The list of the keys, for whoever reads with a keyboard and has
+                not met `?` yet: not drawn under a finger, which has none. */}
+            <button
+              type="button"
+              onClick={onKeys}
+              aria-keyshortcuts="?"
+              className={cn(FOOT_LINK, 'hidden cursor-pointer pointer-fine:inline-flex')}
+            >
+              {t.keys.title}
+            </button>
+          </div>
         </div>
-        {/* What a reader can follow from elsewhere: the schedule in a
-            calendar app, the arrivals and the week in a feed reader. Only
-            where the catalogue is open, since neither carries a credential. */}
-        {me.data?.publicBrowse ? (
-        <nav aria-label={t.feeds.label} className="flex flex-wrap items-center gap-x-4 text-xs text-bone-faint">
-          <a
-            href={webcal(feeds.calendar(lang))}
-            title={t.feeds.calendarHint}
-            className="inline-flex min-h-11 items-center gap-1.5 transition-colors duration-150 hover:text-bone"
-          >
-            <Glyph name="calendar" className="size-3.5" />
-            {t.feeds.calendar}
-          </a>
-          <a
-            href={feeds.added}
-            type="application/atom+xml"
-            className="inline-flex min-h-11 items-center gap-1.5 transition-colors duration-150 hover:text-bone"
-          >
-            <Glyph name="rss" className="size-3.5" />
-            {t.feeds.added}
-          </a>
-          <a
-            href={feeds.airing}
-            type="application/atom+xml"
-            className="inline-flex min-h-11 items-center gap-1.5 transition-colors duration-150 hover:text-bone"
-          >
-            <Glyph name="rss" className="size-3.5" />
-            {t.feeds.airing}
-          </a>
-        </nav>
-        ) : null}
-        {sources.data?.sources.length ? <Credits active={sources.data.sources} /> : null}
+        <div className="flex flex-col gap-x-8 gap-y-3 sm:flex-row sm:items-start sm:justify-between">
+          {/* What a reader can follow from elsewhere: the schedule in a
+              calendar app, the arrivals and the week in a feed reader. Only
+              where the catalogue is open, since neither carries a credential. */}
+          {me.data?.publicBrowse ? (
+          <nav aria-label={t.feeds.label} className="flex flex-wrap items-center gap-x-4 text-xs text-bone-faint">
+            <a
+              href={webcal(feeds.calendar(lang))}
+              title={t.feeds.calendarHint}
+              className="inline-flex min-h-11 items-center gap-1.5 transition-colors duration-150 hover:text-bone"
+            >
+              <Glyph name="calendar" className="size-3.5" />
+              {t.feeds.calendar}
+            </a>
+            <a
+              href={feeds.added}
+              type="application/atom+xml"
+              className="inline-flex min-h-11 items-center gap-1.5 transition-colors duration-150 hover:text-bone"
+            >
+              <Glyph name="rss" className="size-3.5" />
+              {t.feeds.added}
+            </a>
+            <a
+              href={feeds.airing}
+              type="application/atom+xml"
+              className="inline-flex min-h-11 items-center gap-1.5 transition-colors duration-150 hover:text-bone"
+            >
+              <Glyph name="rss" className="size-3.5" />
+              {t.feeds.airing}
+            </a>
+          </nav>
+          ) : null}
+          {sources.data?.sources.length ? <Credits active={sources.data.sources} /> : null}
+        </div>
       </div>
     </footer>
   )
@@ -706,7 +707,7 @@ function Credits({ active }: { active: string[] }) {
   const linked = active.filter((key) => key !== 'tenrai' && lookup(HOMES, key))
 
   return (
-    <div className="max-w-xl text-xs leading-relaxed text-bone-faint sm:text-right">
+    <div className="max-w-xl text-xs leading-relaxed text-bone-faint sm:ml-auto sm:text-right">
       <p>
         {t.credits.lead}{' '}
         {linked.map((key, index) => (

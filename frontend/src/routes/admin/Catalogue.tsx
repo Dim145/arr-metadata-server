@@ -1359,7 +1359,7 @@ function Row({
           // The year and the kind with the title, as the row shows them — the
           // kind is its glyph's title: whoever speaks to the page says what
           // they see (WCAG 2.5.3).
-          aria-label={[w.open(item.title), item.year, item.kind === 'series' ? t.nav.series : t.nav.films].filter(Boolean).join(' ')}
+          aria-label={[w.open(item.title), item.year, item.kind === 'series' ? t.home.kindSeries : t.home.kindFilm].filter(Boolean).join(' ')}
           className="flex items-center gap-3 after:absolute after:inset-0 after:content-['']"
         >
           {/* To know the row by: the title beside it says what it is, so the
@@ -1378,7 +1378,7 @@ function Row({
             <Glyph
               name={item.kind === 'series' ? 'tv' : 'film'}
               className="size-3.5 shrink-0 text-bone-faint"
-              title={item.kind === 'series' ? t.nav.series : t.nav.films}
+              title={item.kind === 'series' ? t.home.kindSeries : t.home.kindFilm}
             />
           </span>
         </Link>

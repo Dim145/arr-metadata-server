@@ -800,6 +800,92 @@
       radial-gradient(64rem 42rem at 48% 112%, color-mix(in srgb, var(--color-stock-5) 14%, transparent), transparent 68%);
   }
 
+  /* ── Washes over a backdrop ──────────────────────────────────────────────
+     The ink a page's text is seated on, over the picture behind it. Flat from
+     edge to edge it was 84 to 86 % of ink where there was no text at all, and
+     the picture a rumour. Each keeps to the text instead: 93 % under the small
+     print, which then keeps 4.5:1 on a picture all white, or all black by
+     daylight, and less where only a title or a line's end reaches. Measured
+     in the text's own column, `--column` being where the page's column
+     starts, so that a wider window clears more picture rather than sliding
+     the edge under the words. */
+  .wash-column,
+  .wash-plate {
+    --column: max(0px, 50vw - 40rem);
+  }
+
+  /* The foot of the picture let go of, its ink with it: the page's own ground
+     shows through, where a band of plain ink ended on a line across it. */
+  .dissolve,
+  .wash-foot::before {
+    mask-image: linear-gradient(to top, transparent, #000 5rem);
+  }
+
+  /* The front page's, from the left: solid under the column, clear past it. */
+  .wash-column {
+    background-image: linear-gradient(
+      to right,
+      var(--color-ink) 0,
+      color-mix(in srgb, var(--color-ink) 95%, transparent) calc(var(--column) + 14rem),
+      color-mix(in srgb, var(--color-ink) 93%, transparent) calc(var(--column) + 38rem),
+      color-mix(in srgb, var(--color-ink) 85%, transparent) calc(var(--column) + 44rem),
+      color-mix(in srgb, var(--color-ink) 45%, transparent) calc(var(--column) + 54rem),
+      color-mix(in srgb, var(--color-ink) 12%, transparent) calc(var(--column) + 62rem),
+      transparent calc(var(--column) + 70rem)
+    );
+  }
+
+  /* The same on a narrow screen, from the foot: as tall as the text over it,
+     whatever its title and synopsis measure, then a fade above it. */
+  .wash-foot::before {
+    content: "";
+    position: absolute;
+    inset: -7rem -50vw -2rem;
+    z-index: -1;
+    pointer-events: none;
+    background-image: linear-gradient(to bottom, transparent 0, color-mix(in srgb, var(--color-ink) 60%, transparent) 4rem, var(--color-ink) 7rem);
+  }
+
+  @media (width >= 64rem) {
+    .wash-foot::before {
+      content: none;
+    }
+  }
+
+  /* A work's plate. Its text overlaps only the foot of the picture, and on a
+     phone only the poster does. */
+  .wash-plate {
+    background-image: linear-gradient(to top, var(--color-ink), transparent 7rem);
+  }
+
+  @media (width >= 40rem) {
+    .wash-plate {
+      background-image: linear-gradient(to top, var(--color-ink) 7.5rem, transparent 14rem);
+    }
+  }
+
+  /* Wide, the text rises further up it: the foot seats the line of facts,
+     which runs the page's width, and the left the title and what leads it. */
+  @media (width >= 64rem) {
+    .wash-plate {
+      background-image:
+        linear-gradient(
+          to top,
+          var(--color-ink) 0,
+          color-mix(in srgb, var(--color-ink) 93%, transparent) 6rem,
+          color-mix(in srgb, var(--color-ink) 45%, transparent) 10rem,
+          transparent 16rem
+        ),
+        linear-gradient(
+          to right,
+          var(--color-ink) 0,
+          color-mix(in srgb, var(--color-ink) 93%, transparent) calc(var(--column) + 30rem),
+          color-mix(in srgb, var(--color-ink) 60%, transparent) calc(var(--column) + 42rem),
+          transparent calc(var(--column) + 62rem)
+        );
+    }
+  }
+
   /* Texture laid over the text and light washed behind it are the first
      things a reader asking for more contrast does not want: both lower the
      contrast of everything they touch, a little, everywhere. */

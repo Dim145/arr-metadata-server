@@ -610,7 +610,7 @@ function Editor({ id }: { id: string }) {
               <div className="flex flex-wrap items-center gap-1.5">
                 <Chip tone="accent">
                   <Glyph name={work.kind === 'series' ? 'tv' : 'film'} className="size-3" />
-                  {work.kind === 'series' ? t.nav.series : t.nav.films}
+                  {work.kind === 'series' ? t.home.kindSeries : t.home.kindFilm}
                 </Chip>
                 {work.status ? <Chip tone="provider">{statusLabel(work.status, t)}</Chip> : null}
                 {work.isManual ? <Provenance manual label={t.work.manualEntry} /> : null}

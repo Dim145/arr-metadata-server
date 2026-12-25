@@ -24,7 +24,7 @@ import { useMe, useTitle, useWork } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import { providerName } from '../lib/labels'
 import { episodeLinks, type Destination } from '../lib/links'
-import { adjacentEpisodes, airTime, airValue, episodeCode, hasAired, seasonName } from '../lib/media'
+import { adjacentEpisodes, airTime, airValue, episodeCode, episodeName, hasAired, seasonName } from '../lib/media'
 import { airsWhenOn, releaseDay, releasedNotAired } from '../lib/platforms'
 import type { Episode as EpisodeData, ImdbEpisode, ImdbEpisodes, MediaItem } from '../lib/types'
 import { NotFound, Unavailable } from './NotFound'
@@ -78,7 +78,7 @@ function Card({ item, episode }: { item: MediaItem; episode: EpisodeData }) {
   const veiled = useVeiled(item)
 
   const seasonMeta = item.seasons?.find((s) => s.seasonNumber === episode.seasonNumber)
-  const season = seasonName(seasonMeta?.title, episode.seasonNumber, t.work.season)
+  const season = seasonName(seasonMeta?.title, episode.seasonNumber, t.work.season, item)
   const code = episodeCode(episode)
   // The day is the reader's own where the moment is known: a US evening
   // episode is on the next morning in Paris, and dating it the evening before
@@ -96,7 +96,7 @@ function Card({ item, episode }: { item: MediaItem; episode: EpisodeData }) {
       : undefined
   const day = fmt.weekdayDate(shown, locale)
   const { before, after } = adjacentEpisodes(item, episode)
-  const title = episode.title || t.episode.untitled(episode.episodeNumber)
+  const title = episodeName(episode.title, episode.episodeNumber, t.episode.untitled)
   const imdb = useImdbEpisode(item, episode)
   const links: Destination[] = [
     ...episodeLinks(item, episode),
@@ -264,7 +264,8 @@ function Card({ item, episode }: { item: MediaItem; episode: EpisodeData }) {
               ) : null}
               {item.network ? <Field label={t.work.network}>{item.network}</Field> : null}
               {episode.runtime ? <Field label={t.work.runtime}>{fmt.runtime(episode.runtime, locale)}</Field> : null}
-              {episode.productionCode ? (
+              {/* TheTVDB files a zero where it has none. */}
+              {episode.productionCode && !/^0+$/.test(episode.productionCode) ? (
                 <Field label={t.episode.productionCode}>
                   <span className="font-mono text-body-sm">{episode.productionCode}</span>
                 </Field>
@@ -338,7 +339,7 @@ function Neighbour({
         </p>
         <p className="mt-1 font-mono text-caption text-bone-faint tabular-nums">{episodeCode(episode)}</p>
         <p className="truncate text-sm font-medium text-bone transition-colors duration-150 group-hover:text-vermillion">
-          {episode.title || t.episode.untitled(episode.episodeNumber)}
+          {episodeName(episode.title, episode.episodeNumber, t.episode.untitled)}
         </p>
       </div>
     </Link>

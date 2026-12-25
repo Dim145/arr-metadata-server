@@ -66,6 +66,7 @@ export const fr: Dict = {
     episodes: 'Épisodes',
     addedRecently: (n: number) => plural(n, { one: `${n} œuvre ajoutée ces trente derniers jours.`, other: `${n} œuvres ajoutées ces trente derniers jours.` }),
     decades: 'Par décennie',
+    decade: (from: number) => `Années ${from}`,
     genres: 'Par genre',
     networks: 'Par chaîne ou studio',
     languages: 'Par langue originale',

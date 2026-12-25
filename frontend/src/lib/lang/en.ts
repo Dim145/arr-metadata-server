@@ -47,6 +47,7 @@ export const en = {
     episodes: 'Episodes',
     addedRecently: (n: number) => plural(n, { one: '1 work added in the last thirty days.', other: `${n} works added in the last thirty days.` }),
     decades: 'By decade',
+    decade: (from: number) => `${from}s`,
     genres: 'By genre',
     networks: 'By network or studio',
     languages: 'By original language',

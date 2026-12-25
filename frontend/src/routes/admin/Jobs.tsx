@@ -1219,7 +1219,7 @@ export function JobDetailPanel({ job }: { job: Job }) {
                       <Glyph
                         name={entry.kind === 'series' ? 'tv' : 'film'}
                         className="size-3.5 shrink-0 text-bone-faint"
-                        title={entry.kind === 'series' ? t.nav.series : t.nav.films}
+                        title={entry.kind === 'series' ? t.home.kindSeries : t.home.kindFilm}
                       />
                     ) : null}
                     {entry.mediaId && entry.title ? (
