@@ -312,20 +312,23 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
 /**
  * A part of a page in another language than the rest: the styleguide's
  * columns, which draw each component in every language side by side. Its
- * words are fetched as any language's are, and nothing inside it is drawn
- * until they have come — or at all, if they cannot be. It says its language
+ * words are fetched as any language's are, the administration's with them —
+ * a component that asked for those once drawn would have the whole page give
+ * way to its fallback — and nothing inside it is drawn until they have come,
+ * or at all, if they cannot be. It says its language
  * (`lang`), so that a screen reader reads it in that language; a language
  * chosen inside it is chosen for the page.
  */
 export function LanguageScope({ lang, children }: { lang: Lang; children: React.ReactNode }) {
   const outer = useI18n()
-  const [words, setWords] = useState<{ lang: Lang; t: Dict } | null>(() =>
-    outer.lang === lang ? { lang, t: outer.t } : null,
-  )
+  const [words, setWords] = useState<{ lang: Lang; t: Dict } | null>(() => {
+    const t = whole.get(lang)
+    return t ? { lang, t } : null
+  })
 
   useEffect(() => {
     let live = true
-    dictionary(lang).then(
+    adminDictionary(lang).then(
       (t) => {
         if (live) setWords({ lang, t })
       },
