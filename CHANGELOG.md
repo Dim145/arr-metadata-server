@@ -7,6 +7,8 @@ may change what the API or the configuration means, and says so here.
 
 ## [Unreleased]
 
+## [0.19.0] — 2026-12-25
+
 ### Added
 
 - **A way in by genre on the front page**: the four genres the catalogue holds
@@ -3500,7 +3502,8 @@ and arm64.
 - End-to-end checks against a real Sonarr, against two instances, and a
   Playwright suite over the whole interface.
 
-[Unreleased]: https://github.com/Dim145/arr-metadata-server/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/Dim145/arr-metadata-server/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/Dim145/arr-metadata-server/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/Dim145/arr-metadata-server/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/Dim145/arr-metadata-server/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/Dim145/arr-metadata-server/compare/v0.15.4...v0.16.0
