@@ -12,6 +12,9 @@ may change what the API or the configuration means, and says so here.
 - **A way in by genre on the front page**: the four genres the catalogue holds
   most of, each behind a picture of one of its works, never one for adults.
 - **The work of the day says so**, and its trailer plays from the front page.
+- **The documentation has a front page of its own**: what the server is for,
+  who asks it what, and one way in for Sonarr and Radarr, for Plex and for
+  everything else. The README, which was that page, is now its *Overview*.
 
 ### Changed
 

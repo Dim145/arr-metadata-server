@@ -1,0 +1,69 @@
+/* The interface's own look, on the pages that explain it: its faces, its ink
+   and bone, and the one accent. The colours are frontend/src/styles.css's, by
+   the same names' values, dark and light; Starlight reads them through its
+   own properties. */
+
+@import '@fontsource/libre-bodoni/latin-500.css';
+@import '@fontsource-variable/public-sans/wght.css';
+
+:root {
+  --sl-font: 'Public Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --display: 'Libre Bodoni', Didot, Georgia, serif;
+
+  --sl-color-black: #0b0b0c;
+  --sl-color-gray-6: #111113;
+  --sl-color-gray-5: #26262b;
+  --sl-color-gray-4: #35353c;
+  --sl-color-gray-3: #8b867f;
+  --sl-color-gray-2: #a5a099;
+  --sl-color-gray-1: #cfcac2;
+  --sl-color-white: #ece8e1;
+
+  --sl-color-accent-low: #3a1511;
+  --sl-color-accent: #e45c4e;
+  --sl-color-accent-high: #ff9c8f;
+  --sl-color-text-accent: #f07a6d;
+
+  --brass: #c9a227;
+  --raised: #111113;
+}
+
+:root[data-theme='light'] {
+  --sl-color-black: #fdfcfa;
+  --sl-color-gray-7: #f6f3ee;
+  --sl-color-gray-6: #efece6;
+  --sl-color-gray-5: #dcd7ce;
+  --sl-color-gray-4: #c9c3b8;
+  --sl-color-gray-3: #625e57;
+  --sl-color-gray-2: #4f4b45;
+  --sl-color-gray-1: #35322d;
+  --sl-color-white: #1c1b19;
+
+  --sl-color-accent-low: #f6ddd9;
+  --sl-color-accent: #b8392a;
+  --sl-color-accent-high: #7d1f16;
+  --sl-color-text-accent: #b8392a;
+
+  --brass: #7a600c;
+  --raised: #ffffff;
+}
+
+/* Titles in the display face, as the interface sets them: one weight, tight. */
+h1,
+.sl-markdown-content :is(h2, h3),
+.site-title {
+  font-family: var(--display);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+/* The site's name is its name: the accent is for what can be followed. */
+.site-title {
+  color: var(--sl-color-white);
+}
+
+/* The accent carries dark text on ink and light text on paper. */
+.sl-link-button.primary,
+:root[data-theme='dark'] ::selection {
+  color: #0b0b0c;
+}

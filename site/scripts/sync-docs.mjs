@@ -8,7 +8,8 @@
 // script, a compose file, a directory — becomes its address on GitHub. A
 // relative link to something that is not there stops the build, naming it.
 //
-// README.md is the home page; docs/<name>.md is <base>/<name>/. The directory
+// README.md is the overview, <base>/overview/; docs/<name>.md is <base>/<name>/.
+// The front page is the site's own, src/pages/index.astro. The directory
 // written, src/content/docs/, is made anew each time and is not committed.
 
 import { existsSync, statSync } from 'node:fs'
@@ -30,7 +31,9 @@ async function pages() {
     .sort()
 
   return new Map([
-    ['README.md', { file: 'index.md', route: `${base}/` }],
+    // Under a title of its own: the README's is the project's name, which the
+    // site says already.
+    ['README.md', { file: 'overview.md', route: `${base}/overview/`, title: 'Overview' }],
     ...docs.map((name) => {
       const slug = name.slice(0, -'.md'.length)
       return [`docs/${name}`, { file: name, route: `${base}/${slug}/` }]
@@ -127,7 +130,7 @@ async function main() {
     const frontmatter = [
       '---',
       // JSON's quoted string is YAML's too.
-      `title: ${JSON.stringify(title)}`,
+      `title: ${JSON.stringify(page.title ?? title)}`,
       `editUrl: ${repository}/edit/${branch}/${from}`,
       '---',
       '',

@@ -1,0 +1,226 @@
+---
+// The front page's opening, in the place of Starlight's hero: what the server
+// is, the two ways in, and who talks to whom.
+//
+// No picture of the interface: it would show works' posters, which are not
+// this project's to publish.
+
+import { base } from '../../site.mjs'
+
+const to = (slug: string) => `${base}/${slug}/`
+
+/** Who asks, and the name it asks: compiled into the first four, given to Plex. */
+const clients = [
+  { who: 'Sonarr', asks: 'skyhook.sonarr.tv' },
+  { who: 'Radarr', asks: 'api.radarr.video' },
+  { who: 'Jellyseerr, Overseerr', asks: 'api.themoviedb.org' },
+  { who: 'Yamtrack, Jellyfin, Kodi', asks: 'api4.thetvdb.com' },
+  { who: 'Plex', asks: '/plex' },
+]
+
+const sources = ['TMDB', 'TheTVDB', 'Sonarr’s and Radarr’s services', 'Fanart.tv']
+const further = 'TVmaze, AniList, MyAnimeList, IMDb and others, once switched on'
+---
+
+<section class="opening">
+  <div class="says">
+    <h1 id="_top">One catalogue behind Sonarr, Radarr and Plex</h1>
+    <p class="lead">
+      A metadata server you host. It answers in the place of the services your stack already
+      calls, and what you correct by hand stays corrected.
+    </p>
+    <p class="ways-in">
+      <a class="button filled" href={to('install')}>Install it</a>
+      <a class="button" href={to('features')}>See what it does</a>
+    </p>
+  </div>
+
+  {/* Who talks to whom, drawn in words: read top to bottom by whoever hears it. */}
+  <figure class="drawing">
+    <div class="column">
+      <p class="caption">Your clients ask</p>
+      <ul>
+        {clients.map(({ who, asks }) => (
+          <li>
+            <span>{who}</span>
+            <code>{asks}</code>
+          </li>
+        ))}
+      </ul>
+    </div>
+    <div class="between" aria-hidden="true"></div>
+    <div class="server">
+      <p class="name">arr-metadata-server</p>
+      <p>One copy of every film, series, season and episode.</p>
+      <p class="hand">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path d="M4.5 7V5a3.5 3.5 0 0 1 7 0v2M3.5 7h9v6.5h-9z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"></path>
+        </svg>
+        A field you change is locked, and served to all of them.
+      </p>
+    </div>
+    <div class="between" aria-hidden="true"></div>
+    <div class="column">
+      <p class="caption">It is filled from</p>
+      <ul class="plain">
+        {sources.map((source) => <li>{source}</li>)}
+        <li class="quiet">{further}</li>
+      </ul>
+    </div>
+  </figure>
+</section>
+
+<style>
+  /* These styles are the page’s alone, and an element’s name yields to a class. */
+  h1,
+  p,
+  ul,
+  figure {
+    margin: 0;
+  }
+  ul {
+    padding: 0;
+    list-style: none;
+  }
+  .opening {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: clamp(2.5rem, 6vw, 4.5rem);
+    color: var(--sl-color-gray-2);
+    gap: clamp(2.5rem, 6vw, 4rem);
+  }
+  .opening h1 {
+    font-family: var(--display);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--sl-color-white);
+    text-wrap: balance;
+    font-size: clamp(2.4rem, 6.2vw, 4.25rem);
+    line-height: 1.04;
+    max-width: 14ch;
+  }
+  .lead {
+    margin-top: 1.4rem;
+    max-width: 34rem;
+    font-size: clamp(1.05rem, 1.6vw, 1.2rem);
+    line-height: 1.6;
+  }
+  .ways-in {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 2rem;
+  }
+  .button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0 1.35rem;
+    border: 1px solid var(--sl-color-gray-4);
+    border-radius: 999px;
+    color: var(--sl-color-white);
+    font-weight: 500;
+    text-decoration: none;
+    transition: border-color 150ms ease-out, background-color 150ms ease-out;
+  }
+  .button:hover {
+    border-color: var(--sl-color-accent);
+  }
+  .button.filled {
+    border-color: transparent;
+    background: var(--sl-color-accent);
+    color: var(--sl-color-black);
+  }
+  .button.filled:hover {
+    background: color-mix(in srgb, var(--sl-color-accent) 86%, var(--sl-color-white));
+  }
+
+  .drawing {
+    display: grid;
+  }
+  .column {
+    min-width: 0;
+  }
+  .caption {
+    margin-bottom: 0.6rem;
+    font-size: 0.85rem;
+    color: var(--sl-color-gray-3);
+  }
+  .column li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.1rem 1rem;
+    padding: 0.6rem 0;
+    border-top: 1px solid var(--sl-color-gray-5);
+    color: var(--sl-color-white);
+    line-height: 1.4;
+  }
+  .column li:last-child {
+    border-bottom: 1px solid var(--sl-color-gray-5);
+  }
+  .column code {
+    padding: 0;
+    background: none;
+    font-size: 0.8rem;
+    color: var(--sl-color-gray-3);
+  }
+  .column .quiet {
+    font-size: 0.875rem;
+    color: var(--sl-color-gray-3);
+  }
+  .server {
+    display: grid;
+    gap: 0.6rem;
+    padding: 1.5rem;
+    border: 1px solid color-mix(in srgb, var(--sl-color-accent) 55%, var(--sl-color-gray-5));
+    border-radius: 0.9rem;
+    background: var(--raised);
+    line-height: 1.5;
+  }
+  .server .name {
+    font-family: var(--display);
+    font-size: 1.35rem;
+    color: var(--sl-color-white);
+  }
+  /* Brass, as in the interface: a person decided this. */
+  .server .hand {
+    color: var(--brass);
+  }
+  .server svg {
+    display: inline;
+    vertical-align: -0.12em;
+    margin-right: 0.25rem;
+  }
+  /* From one to the next: a line, down the page or across it. */
+  .between {
+    justify-self: center;
+    width: 1px;
+    height: 2.25rem;
+    background: var(--sl-color-accent);
+  }
+
+  @media (min-width: 64rem) {
+    .drawing {
+      grid-template-columns: minmax(0, 1.25fr) 5rem minmax(0, 1fr) 5rem minmax(0, 0.95fr);
+    }
+    .server,
+    .between {
+      align-self: center;
+    }
+    .between {
+      width: 100%;
+      height: 1px;
+    }
+    /* Short of the words on either side, up to the server's edge. */
+    .column + .between {
+      padding-left: 1rem;
+      background-clip: content-box;
+    }
+    .server + .between {
+      padding-right: 1rem;
+      background-clip: content-box;
+    }
+  }
+</style>
