@@ -466,6 +466,11 @@ pub struct MeResponse {
     /// What a work's page dates and rates it by, and where it is watched.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub region: Option<String>,
+    /// Whether that country was chosen — set for this key or this address,
+    /// or changed on the server from the one its language gave it. Where it
+    /// was not, it is no more than a guess made from the server's language,
+    /// and a page may go by its reader's own instead.
+    pub region_chosen: bool,
 }
 
 /// The signed-in person, as the interface needs them on every page.
@@ -509,6 +514,11 @@ async fn me(
         }),
         public_browse: state.public_site(),
         region: state.watch_region(identity.client_id(), identity.peer_id()),
+        region_chosen: state.settings.chosen(
+            "tmdb.watchRegion",
+            identity.client_id(),
+            identity.peer_id(),
+        ),
     })
 }
 

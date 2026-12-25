@@ -25,7 +25,7 @@ import { api } from '../../../lib/api'
 import { cn } from '../../../lib/cn'
 import * as fmt from '../../../lib/format'
 import { useOrders } from '../../../lib/hooks'
-import { useI18n } from '../../../lib/i18n'
+import { useAdminI18n } from '../../../lib/i18n'
 import { episodeCode } from '../../../lib/media'
 import type { Episode, EpisodeOrder, MediaItem, Orders } from '../../../lib/types'
 
@@ -50,7 +50,7 @@ const HELD = ['id', 'episodeId', 'tvdbId', 'tmdbId', 'record'] as const
 type Asking = { what: 'freeze' | 'thaw' | 'remove'; order: EpisodeOrder }
 
 export function OrdersPanel({ work, onChanged }: { work: MediaItem; onChanged: () => void }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const o = t.admin.editor.orders
   const queryClient = useQueryClient()
   const orders = useOrders(work.id)
@@ -357,7 +357,7 @@ function OrderEditor({
   onSaved: (saved: EpisodeOrder) => void
   onClose: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const o = t.admin.editor.orders
   const ids = { label: useId(), season: useId(), own: useId(), ownSeason: useId(), ownNumber: useId(), held: useId() }
   const [label, setLabel] = useState(order.label)

@@ -129,6 +129,15 @@ export function isWebAddress(href: string): boolean {
   }
 }
 
+/** Whether an address is a page of the Fankai wiki, where a Fan-Kai's homepage leads. */
+export function onFankaiWiki(address: string): boolean {
+  try {
+    return new URL(address).hostname === 'fan-kai.fandom.com'
+  } catch {
+    return false
+  }
+}
+
 /**
  * A page of this site to go back to, from an address that asked for one, or
  * nothing.

@@ -52,7 +52,7 @@ export function Unavailable({
               className="inline-flex min-h-11 items-center gap-2 rounded-card px-4 text-sm text-bone-dim transition-colors duration-200 hover:bg-ink-high hover:text-bone"
             >
               <Glyph name="arrowLeft" className="size-4" />
-              {admin ? t.admin.dashboard : t.work.back}
+              {admin ? t.places.dashboard : t.work.back}
             </Link>
           </div>
         }
@@ -67,7 +67,7 @@ export function NotFound({ work = false, admin = false }: { work?: boolean; admi
   // Inside the administration side the way back is the dashboard, not the
   // public catalogue an operator did not come from.
   const home = admin ? '/admin' : '/'
-  const homeLabel = admin ? t.admin.dashboard : t.notFound.home
+  const homeLabel = admin ? t.places.dashboard : t.notFound.home
 
   return (
     <section className="rise mx-auto flex max-w-xl flex-col items-start gap-4 py-24">

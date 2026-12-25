@@ -25,7 +25,7 @@ import { Artwork, Placeholder, VEILED, Veil, useVeiled } from '../components/med
 import { Button, Chip, EmptyState, Glyph, Label, POPOVER, Skeleton } from '../components/ui'
 import { api, query } from '../lib/api'
 import { feeds, webcal } from '../lib/feeds'
-import { useMe, useTitle } from '../lib/hooks'
+import { useMe, useRegion, useTitle } from '../lib/hooks'
 import { cn } from '../lib/cn'
 import * as fmt from '../lib/format'
 import { useI18n } from '../lib/i18n'
@@ -178,6 +178,7 @@ export function Calendar() {
 function Week() {
   const { t, lang, locale } = useI18n()
   const me = useMe()
+  const { region, pending } = useRegion()
   const [params, setParams] = useSearchParams()
   const { hash } = useLocation()
 
@@ -188,8 +189,9 @@ function Week() {
   const { from, to } = windowOf(monday, nextMonday)
 
   const listing = useQuery({
-    queryKey: ['calendar', localDate(monday), lang],
-    queryFn: () => api.get<CalendarData>(`/calendar${query({ from, to, language: lang })}`),
+    queryKey: ['calendar', localDate(monday), lang, region],
+    queryFn: () => api.get<CalendarData>(`/calendar${query({ from, to, language: lang, region })}`),
+    enabled: !pending,
   })
 
   // Opened at a day — from a day of the month, or by `t` for today — the
@@ -550,6 +552,7 @@ function ReleaseListing({ release, work }: { release: Release; work?: MediaItem 
 function Month() {
   const { t, lang, locale } = useI18n()
   const me = useMe()
+  const { region, pending } = useRegion()
   const [params, setParams] = useSearchParams()
   const id = useId()
 
@@ -563,8 +566,9 @@ function Month() {
   const { from, to } = windowOf(start, end)
 
   const listing = useQuery({
-    queryKey: ['calendar', 'month', localDate(start), lang],
-    queryFn: () => api.get<CalendarData>(`/calendar${query({ from, to, language: lang })}`),
+    queryKey: ['calendar', 'month', localDate(start), lang, region],
+    queryFn: () => api.get<CalendarData>(`/calendar${query({ from, to, language: lang, region })}`),
+    enabled: !pending,
   })
 
   // The episode looked at, and the entry it was opened from, which it is

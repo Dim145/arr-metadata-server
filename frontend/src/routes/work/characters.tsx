@@ -1,35 +1,26 @@
 /**
- * A work's characters, under its cast: each with its picture, what it is to
- * the work — a lead, one beside them, one in the background — who plays it,
- * and who voices it in the dub the reader chose; each the way to its own
- * page, where every work of the catalogue it is in is listed.
+ * A character of a work, in the section of who is in it (`people.tsx`): its
+ * picture, what it is to the work — a lead, one beside them, one in the
+ * background — who plays it, and who voices it in the dub the reader chose;
+ * the way to its own page, where every work of the catalogue it is in is
+ * listed.
  *
  * Who plays a character is the credit the server names among the work's
  * own; one a lock hides is no performer to show, and the character says its
- * performer is unknown. The dubs are offered the work's own language first —
- * an anime's original voices — then the reader's, the reader's chosen first
- * where the characters are voiced in it; the original voice is not said
- * twice where it is the performer already.
+ * performer is unknown. The original voice is not said twice where it is
+ * the performer already.
  */
 
-import { useState } from 'react'
 import { Link } from 'react-router'
 
 import { Artwork } from '../../components/media'
-import { Glyph, SectionTitle, Select } from '../../components/ui'
-import { characterPath, dubsOf, firstDub, performerOf, voicesIn } from '../../lib/characters'
-import { cn } from '../../lib/cn'
+import { Glyph } from '../../components/ui'
+import { characterPath, voicesIn } from '../../lib/characters'
 import { useI18n } from '../../lib/i18n'
-import { languageName } from '../../lib/labels'
-import type { CharacterCredit, Credit, MediaItem } from '../../lib/types'
-import { Fold } from './fold'
-import { SECTION_MARGIN } from './record'
-
-/** How many characters show before the rest are folded, as the cast does. */
-const SHOWN_CHARACTERS = 6
+import type { CharacterCredit, Credit } from '../../lib/types'
 
 /** The language a name in a work's own script is in, as a page's `lang` takes it: two letters where it has them. */
-function langOf(code: string | null | undefined): string | undefined {
+export function langOf(code: string | null | undefined): string | undefined {
   const base = code?.trim().toLowerCase().split(/[-_,]/)[0]
   if (!base) return undefined
   try {
@@ -39,78 +30,18 @@ function langOf(code: string | null | undefined): string | undefined {
   }
 }
 
-export function Characters({ item }: { item: MediaItem }) {
-  const { t, lang, locale } = useI18n()
-  const c = t.character
-  const characters = item.characters ?? []
-  const named = (language: string) => languageName(language, locale) ?? language
-  const dubs = dubsOf(characters, item.originalLanguage, lang, named)
-  const [chosen, setChosen] = useState<string>()
-  const dub = chosen && dubs.includes(chosen) ? chosen : firstDub(dubs, item.originalLanguage, lang)
-
-  if (!characters.length) return null
-
-  const credits = item.credits ?? []
-  const byCredit = item.people?.byCredit
-  const nativeLang = langOf(item.originalLanguage)
-  const grid = 'grid gap-x-8 gap-y-6 sm:grid-cols-2 xl:grid-cols-3'
-  const rest = characters.slice(SHOWN_CHARACTERS)
-
-  const row = (one: CharacterCredit) => (
-    <CharacterRow
-      key={one.character.id || one.character.name}
-      one={one}
-      performer={performerOf(one, credits)}
-      person={(credit: Credit) => byCredit?.[credit.id]?.personId ?? undefined}
-      dub={dub}
-      dubName={dub ? named(dub) : undefined}
-      nativeLang={nativeLang}
-    />
-  )
-
-  return (
-    <section id="characters" className={SECTION_MARGIN}>
-      <SectionTitle
-        action={
-          dubs.length > 1 ? (
-            <label className="flex shrink-0 items-center gap-2 text-xs text-bone-faint">
-              {c.dub}
-              <Select value={dub} onChange={(event) => setChosen(event.target.value)} className="min-h-9 w-auto text-sm">
-                {dubs.map((language) => (
-                  <option key={language} value={language}>
-                    {named(language)}
-                  </option>
-                ))}
-              </Select>
-            </label>
-          ) : null
-        }
-      >
-        {c.section}
-      </SectionTitle>
-      <p className="-mt-3 mb-5 max-w-prose text-xs text-bone-faint">{c.sectionLead}</p>
-      <ul className={cn('stagger', grid)}>{characters.slice(0, SHOWN_CHARACTERS).map(row)}</ul>
-      {rest.length ? (
-        <Fold label={c.whole(characters.length)} className="mt-6">
-          <ul className={cn('stagger mt-5', grid)}>{rest.map(row)}</ul>
-        </Fold>
-      ) : null}
-    </section>
-  )
-}
-
-function CharacterRow({
+export function CharacterRow({
   one,
   performer,
-  person,
+  performerPage,
   dub,
   dubName,
   nativeLang,
 }: {
   one: CharacterCredit
   performer: Credit | undefined
-  /** The record a credit is filed under, where the work says. */
-  person: (credit: Credit) => string | undefined
+  /** Whoever plays it: the way to their page, where they have one. */
+  performerPage: string | undefined
   dub: string | undefined
   dubName: string | undefined
   nativeLang: string | undefined
@@ -133,14 +64,6 @@ function CharacterRow({
       <Glyph name="user" className="size-4 text-bone-faint" />
     </div>
   )
-
-  // The performer's page: by TMDB's id, as the cast's, or by their record.
-  const record = performer ? person(performer) : undefined
-  const performerPage = performer?.tmdbPersonId
-    ? `/person/${performer.tmdbPersonId}`
-    : record
-      ? `/people/${encodeURIComponent(record)}`
-      : undefined
 
   return (
     <li className="flex min-w-0 items-start gap-3.5">
@@ -165,8 +88,10 @@ function CharacterRow({
           </p>
         ) : null}
         {performer ? (
-          <p className="mt-0.5 truncate text-sm text-bone-dim">
-            <span className="label mr-1.5">{c.performer}</span>
+          <p className="mt-0.5 text-sm text-bone-dim">
+            {/* Said to whoever hears the page; seen, a name under a
+                character's is whose it is. */}
+            <span className="sr-only">{c.performer} </span>
             {performerPage ? (
               <Link to={performerPage} className="transition-colors duration-150 hover:text-vermillion">
                 {performer.personName}
@@ -179,7 +104,7 @@ function CharacterRow({
           <p className="mt-0.5 text-xs text-bone-faint italic">{c.performerUnknown}</p>
         )}
         {voices.length && dubName ? (
-          <p className="truncate text-xs text-bone-dim">
+          <p className="text-xs text-bone-dim">
             <span className="label mr-1.5">{c.voice(dubName)}</span>
             {voices.map((voice) => voice.name).join(', ')}
           </p>

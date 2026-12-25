@@ -13,6 +13,7 @@ import { NavigationType, useLocation, useNavigationType } from 'react-router'
 import { api, query, segment } from './api'
 import { useI18n } from './i18n'
 import { offerWebp } from './media'
+import { readerRegion } from './releases'
 import type { AuthOptions, Collections, CuratedLists, MediaItem, Me, Orders, SearchHits } from './types'
 
 /**
@@ -112,6 +113,19 @@ export function useMe() {
     retry: false,
     staleTime: 5 * 60_000,
   })
+}
+
+/**
+ * The reader's country, for what the server sorts or dates by it — a film's
+ * day in the schedule, the ratings of the catalogue's filters. Nothing until
+ * it is known who is reading, which a page waits for (`pending`) rather than
+ * ask twice; and nothing where that could not be read, which leaves the
+ * country to the server.
+ */
+export function useRegion(): { region: string | undefined; pending: boolean } {
+  const me = useMe()
+  const { lang } = useI18n()
+  return { region: me.data ? readerRegion(me.data, lang) : undefined, pending: me.isPending }
 }
 
 /**

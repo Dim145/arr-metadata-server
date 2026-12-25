@@ -37,13 +37,13 @@ import {
 import { describeAgent } from '../../lib/agent'
 import { api, segment } from '../../lib/api'
 import { dateTime, longDate } from '../../lib/format'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import { endSession } from '../../lib/session'
 import type { AccountRole, AccountStatus, Me, User, UserDetail as Detail } from '../../lib/types'
 
 export function UserDetail() {
   const { id = '' } = useParams()
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
@@ -81,7 +81,7 @@ export function UserDetail() {
     )
   }
   if (detail.isError) {
-    return <EmptyState title={t.admin.users} hint={detail.error.message} />
+    return <EmptyState title={t.places.users} hint={detail.error.message} />
   }
 
   const { user, keys, sessions } = detail.data
@@ -217,7 +217,7 @@ export function UserDetail() {
 }
 
 function ProfileEditor({ user, onSaved }: { user: User; onSaved: () => void }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const [displayName, setDisplayName] = useState(user.displayName ?? '')
   const [email, setEmail] = useState(user.email ?? '')
 
@@ -259,7 +259,7 @@ function ProfileEditor({ user, onSaved }: { user: User; onSaved: () => void }) {
 }
 
 function PasswordReset({ id }: { id: string }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const [password, setPassword] = useState('')
 
   const reset = useMutation({
@@ -284,7 +284,7 @@ function PasswordReset({ id }: { id: string }) {
         <FormField
           label={t.admin.people.passwordOptional}
           htmlFor="member-password"
-          hint={t.admin.config.passwordRule}
+          hint={t.password.rule}
           error={reset.isError ? reset.error.message : undefined}
         >
           <Input
@@ -318,7 +318,7 @@ function PasswordReset({ id }: { id: string }) {
  * everywhere once it is done.
  */
 function OwnPassword() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
 
   return (
     <Panel label={t.account.password} className="rise" style={{ animationDelay: '100ms' }}>
@@ -329,7 +329,7 @@ function OwnPassword() {
           to="/admin/account"
           className="inline-flex min-h-11 items-center gap-1.5 text-vermillion transition-colors duration-150 hover:text-vermillion-bright"
         >
-          {t.admin.account}
+          {t.places.account}
           <Glyph name="chevronRight" className="size-3.5" />
         </Link>
       </p>
@@ -342,7 +342,7 @@ function OwnPassword() {
  * account's sessions, and on your own account this one with them.
  */
 function ProviderLink({ user, mine, onChanged }: { user: User; mine: boolean; onChanged: () => void }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [asking, setAsking] = useState(false)
@@ -413,7 +413,7 @@ function SessionsPanel({
   mine: boolean
   onChanged: () => void
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [asking, setAsking] = useState(false)
@@ -490,7 +490,7 @@ function SessionsPanel({
 }
 
 function KeysPanel({ keys, onChanged }: { keys: Detail['keys']; onChanged: () => void }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const [revoking, setRevoking] = useState<{ id: string; name: string } | null>(null)
 
   const revoke = useMutation({

@@ -63,7 +63,7 @@ import { ApiError, api, query, segment } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import * as fmt from '../../lib/format'
 import { useSettled } from '../../lib/debounce'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import { providerName, statusLabel } from '../../lib/labels'
 import { hasSources, isLocked, poster } from '../../lib/media'
 import { usePreference } from '../../lib/preferences'
@@ -138,7 +138,7 @@ const VALUE_MOST = 200
 const PAGE = 60
 
 export function Catalogue() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const w = t.admin.works
   const b = w.bulk
   const c = t.palette.command
@@ -629,9 +629,9 @@ export function Catalogue() {
     <div className="mx-auto max-w-6xl">
       <header className="rise mb-8 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <Label>{t.admin.title}</Label>
+          <Label>{t.places.administration}</Label>
           <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">
-            {t.admin.catalogue}
+            {t.places.catalogue}
           </h1>
           <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">{w.lead}</p>
         </div>
@@ -893,7 +893,7 @@ export function Catalogue() {
             ) : null}
             <DataTable
               table={table}
-              label={t.admin.catalogue}
+              label={t.places.catalogue}
               onOpen={(id) => navigate(`/admin/catalogue/${id}`)}
               onActive={setCurrent}
             >
@@ -1082,7 +1082,7 @@ export function Catalogue() {
  * the brass of what people decided.
  */
 function Views({ current, onChoose }: { current: string; onChoose: (query: string) => void }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const v = t.admin.works.views
   const [saved, setSaved] = usePreference<SavedView[]>('catalogue.views', [], readViews)
 
@@ -1158,7 +1158,7 @@ function SaveView({
   saved: SavedView[]
   onSave: (view: SavedView) => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const v = t.admin.works.views
   const [name, setName] = useState('')
   const [tried, setTried] = useState(false)
@@ -1230,7 +1230,7 @@ function SaveView({
 
 /** How far an action over the selection has gone: a bar, and the count beside it. */
 function Progress({ at, total }: { at: number; total: number }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
 
   return (
     <span className="flex items-center gap-2 text-xs text-bone-dim">
@@ -1329,7 +1329,7 @@ function Row({
   selected: boolean
   onSelect: (on: boolean) => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const w = t.admin.works
 
   // A work with no source elsewhere has nothing a lock keeps a field from:
@@ -1511,7 +1511,7 @@ function Row({
  * Above the stretched link, which would otherwise open the editor.
  */
 function Twins({ partners, onMerge }: { partners: Partner[]; onMerge: (partner: Partner) => void }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const d = t.admin.works.duplicate
 
   return partners.map((partner) => (
@@ -1539,7 +1539,7 @@ function Twins({ partners, onMerge }: { partners: Partner[]; onMerge: (partner: 
  * reader alike.
  */
 function Marks({ item, locale }: { item: MediaItem; locale: string }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const m = t.admin.works.marks
 
   const refresh = item.refreshedAt
@@ -1790,7 +1790,7 @@ function FieldEditor({
   onClose: () => void
   onApply: (change: FieldChange) => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const f = t.admin.works.bulk.field
   const [field, setField] = useState<FieldName>('status')
   const [action, setAction] = useState<FieldAction>('set')
@@ -1964,7 +1964,7 @@ function Reask({
   onClose: () => void
   onApply: (sources: Set<string>) => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const r = t.admin.works.bulk.reaskDialog
   const [chosen, setChosen] = useState<Set<string>>(() => new Set())
 
@@ -2056,7 +2056,7 @@ function genresOf(text: string): string[] {
  * sent.
  */
 function Composer({ onDone }: { onDone: () => void }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const c = t.admin.works.compose
   const queryClient = useQueryClient()
 

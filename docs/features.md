@@ -144,7 +144,7 @@ Sonarr's metadata service — and does what both did, from one catalogue.
 - **Where to watch.** A work's page lists the services carrying it in a
   country — streaming, rent, buy — from the JustWatch data TMDB serves, named
   beside it as TMDB's terms ask; the country is a setting (`tmdb.watchRegion`,
-  per key or address too), or the one the language of the answers names.
+  per key or address too), or the one the reader's language names.
 - **A page that installs, links that unfurl, answers that revalidate.** The
   site is a web app a phone installs; a link to a work or a list carries its
   title, line and poster for whoever unfurls it, while the catalogue is open;
@@ -186,7 +186,9 @@ Sonarr's metadata service — and does what both did, from one catalogue.
   films.
   The search lists what it finds as it is typed — `/` puts the cursor in it —
   and the front page opens on one of the most followed works, its own logo
-  over its backdrop, a different one each day. Each identifier opens the
+  over its backdrop, a different one each day, with its trailer a press away;
+  below it, the week's works, one frame each however much of them airs, and a
+  few genres to come in by. Each identifier opens the
   work's page on the site it came from; the artwork opens in a viewer; a
   trailer plays from YouTube's no-cookie domain, and only once somebody
   presses play.

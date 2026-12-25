@@ -51,7 +51,7 @@ import { ApiError, api, query, segment } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import { useSettled } from '../../lib/debounce'
 import { useTitle } from '../../lib/hooks'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import { jobLabel } from '../../lib/labels'
 import { personLink } from '../../lib/links'
 import { episodeCode } from '../../lib/media'
@@ -86,9 +86,9 @@ export function idsOf(person: Pick<PersonCard, 'tmdbId' | 'imdbId' | 'tvdbId'>):
 }
 
 export function People() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.peoplePage
-  useTitle(t.admin.peopleNav)
+  useTitle(t.places.people)
   const [params, setParams] = useSearchParams()
   const selected = params.get('id') ?? ''
   const all = params.get('all') === '1'
@@ -173,8 +173,8 @@ export function People() {
     <div className="mx-auto max-w-6xl">
       <header className="rise mb-8 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <Label>{t.admin.title}</Label>
-          <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.admin.peopleNav}</h1>
+          <Label>{t.places.administration}</Label>
+          <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.places.people}</h1>
           <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">{p.lead}</p>
         </div>
         <Button variant="primary" onClick={() => setCreating(true)}>
@@ -249,9 +249,9 @@ export function People() {
             </div>
           </div>
 
-          <Panel label={t.admin.peopleNav} className="rise overflow-hidden" style={{ animationDelay: '60ms' }}>
+          <Panel label={t.places.people} className="rise overflow-hidden" style={{ animationDelay: '60ms' }}>
             <PanelHead
-              title={t.admin.peopleNav}
+              title={t.places.people}
               action={
                 <span className="flex items-center gap-3">
                   {list.isFetching && !list.isFetchingNextPage ? <Spinner className="size-3.5 text-bone-faint" /> : null}
@@ -316,7 +316,7 @@ export function People() {
           />
         ) : (
           <Panel className="rise hidden xl:block">
-            <EmptyState title={t.admin.peopleNav} hint={p.choose} />
+            <EmptyState title={t.places.people} hint={p.choose} />
           </Panel>
         )}
       </div>
@@ -356,7 +356,7 @@ function Face({ image, className }: { image?: string; className?: string }) {
  * two different links to a screen reader too.
  */
 function Row({ person, current, to, onOpen }: { person: PersonCard; current: boolean; to: To; onOpen: () => void }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.peoplePage
   const ids = idsOf(person)
   const aliases = (person.aliases ?? []).filter((alias) => alias !== person.name)
@@ -432,7 +432,7 @@ function Detail({
   open: (id: string, how?: { push?: boolean; notice?: ReactNode }) => void
   at: (changes: Record<string, string>) => To
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.peoplePage
   const client = useQueryClient()
   const form = useId()
@@ -701,19 +701,19 @@ function WorkCredits({
   chosen: string[]
   onToggle: (credits: string[], on: boolean) => void
 }) {
-  const { t, lang } = useI18n()
+  const { t, lang } = useAdminI18n()
   const p = t.admin.peoplePage
   const c = t.admin.editor.children
   const title = useId()
   const credits = roles.map((role) => role.creditId)
   const picked = credits.filter((credit) => chosen.includes(credit)).length
   const types: Record<Role['creditType'], string> = {
-    actor: c.actor,
-    guest: c.guest,
-    director: c.director,
-    writer: c.writer,
-    producer: c.producer,
-    crew: c.crew,
+    actor: t.labels.creditType.actor,
+    guest: t.labels.creditType.guest,
+    director: t.labels.creditType.director,
+    writer: t.labels.creditType.writer,
+    producer: t.labels.creditType.producer,
+    crew: t.labels.creditType.crew,
   }
   // What the credit is, past its type: the episode it is on, and the part
   // played or the job done, as the work's own credits say it.
@@ -828,7 +828,7 @@ export function PersonPicker({
   onPick: (person: PersonCard) => void
   autoFocus?: boolean
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.peoplePage
   const [term, setTerm] = useState('')
   const settled = useSettled(term.trim(), 250)
@@ -930,7 +930,7 @@ function MergeDialog({
   onMerge: (into: PersonCard) => void
   onClose: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.peoplePage
   const [into, setInto] = useState<PersonCard | null>(null)
   // The button that was pressed is gone with the list it stood in: the
@@ -1106,7 +1106,7 @@ function EntryDialog({
   onClose: () => void
   onSaved: (id: string) => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.peoplePage
   const client = useQueryClient()
   const id = person ? 'person-edit' : 'person-new'
@@ -1193,7 +1193,7 @@ function EntryForm({
   error: Error | null
   onSubmit: (body: EnteredPerson) => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.peoplePage
   const f = p.fields
   const [entry, setEntry] = useState(() => entryOf(person))

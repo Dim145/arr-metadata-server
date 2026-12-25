@@ -1,7 +1,7 @@
 /**
- * The sections of a work's page under its plate: the synopsis and who made
- * it, the cast, the seasons, the pictures, the works around it, and the other
- * names it goes by.
+ * The sections of a work's page under its plate: the synopsis, the seasons,
+ * the pictures, the works around it, and the other names it goes by. Who is
+ * in it and who made it have a file of their own, `people.tsx`.
  *
  * Each section a page's index can lead to carries its id — the anchor the
  * row of sections on a phone points at — and stops short of the bars that
@@ -9,7 +9,7 @@
  */
 
 import { useQuery } from '@tanstack/react-query'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { Artwork, PosterCard, PosterGrid, PosterShelf, VEILED, Veil, useVeiled } from '../../components/media'
@@ -25,8 +25,6 @@ import {
   airTime,
   airValue,
   crew,
-  crewByDepartment,
-  crewLines,
   episodeCode,
   episodeName,
   episodesOf,
@@ -39,24 +37,13 @@ import {
   seasonPoster,
   videoPage,
   videosOf,
-  type Department,
 } from '../../lib/media'
 import { airsWhenOn, releaseDay, releasedNotAired } from '../../lib/platforms'
 import { unveil } from '../../lib/prefs'
-import type { Credit, Episode, ItemPage, MediaItem, Relation, Similar as SimilarData, Video } from '../../lib/types'
+import type { Episode, ItemPage, MediaItem, Relation, Similar as SimilarData, Video } from '../../lib/types'
 import { Fold } from './fold'
+import { People, type Named } from './people'
 import { SECTION_MARGIN } from './record'
-
-/**
- * One person in a line of names: a way to the rest of their work here — their
- * own page where the caller gives it, else the catalogue narrowed to them
- * where TMDB knows them.
- */
-interface Named {
-  name: string
-  tmdbId?: number
-  to?: string
-}
 
 export function Synopsis({ item }: { item: MediaItem }) {
   const { t, lang } = useI18n()
@@ -93,208 +80,6 @@ export function Synopsis({ item }: { item: MediaItem }) {
       ) : null}
     </section>
   )
-}
-
-/**
- * Names in a line, as the reader's language joins them — "A, B and C" — each
- * a way to everything the catalogue holds with that person in it.
- */
-function People({ people }: { people: Named[] }) {
-  const { t, locale } = useI18n()
-  // The names as the language joins them, one part a name and one a joint,
-  // the names in the order they were given.
-  const parts = new Intl.ListFormat(locale, { type: 'conjunction' }).formatToParts(people.map((p) => p.name))
-  const names = parts.flatMap((part, index) => (part.type === 'element' ? [index] : []))
-
-  return (
-    <>
-      {parts.map((part, index) => {
-        if (part.type !== 'element') return <Fragment key={index}>{part.value}</Fragment>
-        const person = people[names.indexOf(index)]
-        const to = person?.to ?? (person?.tmdbId ? `/browse?person=${person.tmdbId}` : undefined)
-        return person && to ? (
-          <Link
-            key={index}
-            to={to}
-            aria-label={t.work.withPerson(person.name)}
-            title={t.work.withPerson(person.name)}
-            className="underline decoration-rule-bright underline-offset-4 transition-colors duration-150 hover:text-vermillion hover:decoration-vermillion"
-          >
-            {part.value}
-          </Link>
-        ) : (
-          <Fragment key={index}>{part.value}</Fragment>
-        )
-      })}
-    </>
-  )
-}
-
-/**
- * How much of the cast shows before the rest is folded: two rows at the
- * widest, three on a tablet, six names on a phone, where each has a row of
- * its own.
- */
-const SHOWN_CAST = 6
-
-/**
- * Cast as a list of rows with circular portraits.
- *
- * Circles rather than rectangles: a rectangular head-crop beside a page full of
- * posters reads as a poster that failed to load, and a row list reflows to one
- * column on a phone without a second layout.
- *
- * The top of the bill, then the rest folded — out of the page's height, still
- * found by the browser's search (see `Fold`).
- */
-export function CastList({
-  credits,
-  people,
-}: {
-  credits: Credit[]
-  /** Whom each credit is filed under, by the credit's id. */
-  people?: NonNullable<MediaItem['people']>['byCredit']
-}) {
-  const { t } = useI18n()
-
-  if (!credits.length) return null
-
-  const grid = 'grid gap-x-8 gap-y-5 sm:grid-cols-2 xl:grid-cols-3'
-  const row = (person: Credit) => {
-    const face = person.image ? (
-      <Artwork
-        url={person.image}
-        role="headshot"
-        alt={t.a11y.headshot(person.personName)}
-        className="size-14 shrink-0 rounded-full border border-rule object-cover"
-      />
-    ) : (
-      <div className="grid size-14 shrink-0 place-items-center rounded-full border border-rule bg-ink-high">
-        <Glyph name="user" className="size-5 text-bone-faint" />
-      </div>
-    )
-    const words = (
-      <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-bone transition-colors duration-150 group-hover:text-vermillion">
-          {person.personName}
-        </p>
-        {person.characterName ? <p className="truncate text-sm text-bone-faint">{person.characterName}</p> : null}
-      </div>
-    )
-
-    // Everybody credited has a page: everything else they are in, as far as
-    // this catalogue holds it — by TMDB's id, as it always was, or by their
-    // record where TMDB knows them not.
-    const record = people?.[person.id]?.personId
-    const page = person.tmdbPersonId
-      ? `/person/${person.tmdbPersonId}`
-      : record
-        ? `/people/${encodeURIComponent(record)}`
-        : undefined
-
-    return (
-      <li key={person.id} tabIndex={-1} className="rounded-card">
-        {page ? (
-          <Link to={page} className="group flex items-center gap-3.5 rounded-card">
-            {face}
-            {words}
-          </Link>
-        ) : (
-          <div className="flex items-center gap-3.5">
-            {face}
-            {words}
-          </div>
-        )}
-      </li>
-    )
-  }
-  const rest = credits.slice(SHOWN_CAST)
-
-  return (
-    <section id="cast" className={SECTION_MARGIN}>
-      <SectionTitle>{t.work.cast}</SectionTitle>
-      <ul className={cn('stagger', grid)}>{credits.slice(0, SHOWN_CAST).map(row)}</ul>
-      {rest.length ? (
-        <Fold label={t.work.wholeCast(credits.length)} className="mt-6">
-          <ul className={cn('stagger mt-5', grid)}>{rest.map(row)}</ul>
-        </Fold>
-      ) : null}
-    </section>
-  )
-}
-
-/** How many departments of the crew stand open before the rest are folded. */
-const SHOWN_DEPARTMENTS = 3
-
-/**
- * Everybody behind the camera, a department at a time — directing, writing,
- * production, then music, camera, editing and the rest, as TMDB's crew is
- * kept, the most telling jobs first — each job once with everybody who did
- * it, each name the way to that person's page. The first departments stand
- * open; the rest are folded, and found by the browser's search all the same.
- *
- * Only where it says more than the synopsis does: a director and a writer or
- * two are named there already.
- */
-export function CrewList({ item }: { item: MediaItem }) {
-  const { t, lang } = useI18n()
-  const departments = crewByDepartment(item.credits)
-  if (!crewShown(item, departments)) return null
-
-  const byCredit = item.people?.byCredit
-  // Everybody once, however many jobs they did.
-  const everybody = new Set(departments.flatMap((d) => d.jobs.flatMap((j) => j.people.map((p) => p.personName)))).size
-  const named = (credit: Credit): Named => {
-    const record = byCredit?.[credit.id]?.personId
-    return {
-      name: credit.personName,
-      tmdbId: credit.tmdbPersonId ?? undefined,
-      to: credit.tmdbPersonId
-        ? `/person/${credit.tmdbPersonId}`
-        : record
-          ? `/people/${encodeURIComponent(record)}`
-          : undefined,
-    }
-  }
-  const block = (department: Department) => (
-    <div key={department.department} className="min-w-0">
-      <h3 className="label">{t.work.departments[department.department] ?? department.department}</h3>
-      <dl className="mt-2 space-y-2.5">
-        {crewLines(department.jobs, (job) => jobLabel(job, lang)).map((line) => (
-          <div key={line.label}>
-            <dt className="text-xs text-bone-faint">{line.label}</dt>
-            <dd className="mt-0.5 text-sm text-bone">
-              <People people={line.people.map(named)} />
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </div>
-  )
-  const grid = 'grid gap-x-8 gap-y-7 sm:grid-cols-2 xl:grid-cols-3'
-  const rest = departments.slice(SHOWN_DEPARTMENTS)
-
-  return (
-    <section id="crew" className={SECTION_MARGIN}>
-      <SectionTitle>{t.work.crew}</SectionTitle>
-      <p className="-mt-3 mb-5 text-xs text-bone-faint">{t.work.crewLead}</p>
-      <div className={grid}>{departments.slice(0, SHOWN_DEPARTMENTS).map(block)}</div>
-      {rest.length ? (
-        <Fold label={t.work.wholeCrew(everybody)} className="mt-6">
-          <div className={cn('mt-5', grid)}>{rest.map(block)}</div>
-        </Fold>
-      ) : null}
-    </section>
-  )
-}
-
-/**
- * Whether the crew has a section of its own: somebody beyond the directors,
- * writers and producers, or more jobs than the synopsis names.
- */
-export function crewShown(item: MediaItem, departments: Department[] = crewByDepartment(item.credits)): boolean {
-  const jobs = departments.reduce((n, department) => n + department.jobs.length, 0)
-  return departments.length > 0 && ((item.credits ?? []).some((c) => c.creditType === 'crew') || jobs > 6)
 }
 
 /** How many videos stand open before the rest are folded. */

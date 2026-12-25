@@ -20,7 +20,7 @@ import { Link } from 'react-router'
 import { ApiError, api } from '../lib/api'
 import { cn } from '../lib/cn'
 import * as fmt from '../lib/format'
-import { useI18n, type Dict } from '../lib/i18n'
+import { useAdminI18n, type AdminDict } from '../lib/i18n'
 import type {
   EffectiveSetting,
   ListImport,
@@ -99,7 +99,7 @@ export function groupOf(key: string): GroupId {
  * every key we do know, and this is the one place that has to survive asking
  * for one we do not.
  */
-function named(t: Dict) {
+function named(t: AdminDict) {
   const names: Record<string, string | undefined> = t.settings.names
   const hints: Record<string, string | undefined> = t.settings.hints
   const choices: Record<string, string | undefined> = t.settings.choices
@@ -147,7 +147,7 @@ function folded(text: string): string {
  * key, the title, the sentence that explains it or the name of the group it
  * stands under. Nothing typed, everything answers.
  */
-export function settingMatches(def: SettingDef, t: Dict, term: string): boolean {
+export function settingMatches(def: SettingDef, t: AdminDict, term: string): boolean {
   const words = folded(term).split(/\s+/).filter(Boolean)
   if (!words.length) return true
 
@@ -175,7 +175,7 @@ export function isChanged(def: SettingDef, state: EffectiveSetting | undefined):
  * A value as a person reads it: a switch as on or off, a choice by its words,
  * nothing as "not set".
  */
-function shownValue(def: SettingDef, value: string | undefined, t: Dict): string {
+function shownValue(def: SettingDef, value: string | undefined, t: AdminDict): string {
   if (value === undefined || value === '') return t.common.notSet
   if (def.kind.type === 'bool') {
     return (value === 'true' ? t.admin.config.enabled : t.admin.config.disabled).toLocaleLowerCase()
@@ -201,7 +201,7 @@ export function ServerSettings({
   /** Only those other than they began. */
   changedOnly?: boolean
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
 
   const registry = useRegistry()
   const values = useValues(SERVER)
@@ -272,7 +272,7 @@ export function ServerSettings({
  * landed yet.
  */
 function SourcesAtWork({ values }: { values: EffectiveSetting[] }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
 
   const on = (key: string) => values.find((value) => value.key === key)?.value === 'true'
   const wantsAnime = on('anilist.enabled') || on('mal.enabled')
@@ -358,7 +358,7 @@ function SourcesAtWork({ values }: { values: EffectiveSetting[] }) {
           to="/admin/jobs"
           className="text-bone-dim underline decoration-rule-bright underline-offset-2 transition-colors duration-150 hover:text-bone"
         >
-          {t.admin.jobs}
+          {t.places.jobs}
         </Link>
         .
       </p>
@@ -375,7 +375,7 @@ function ImportNow({
 }: {
   name: 'anime-lists' | 'imdb-ratings' | 'imdb-akas' | 'imdb-episodes' | 'tvmaze-index' | 'wikidata-ids'
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const queryClient = useQueryClient()
 
   const run = useMutation({
@@ -416,7 +416,7 @@ function ImportNow({
 
 /** A downloaded list: how much of it is kept, and how long ago it landed. */
 function Imported({ list, rows }: { list: ListImport | null; rows: (n: string) => string }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
 
   if (!list) {
     return <span className="text-bone-faint">{t.admin.config.notImported}</span>
@@ -447,7 +447,7 @@ export function ScopeSettingsDialog({
   who: string
   onClose: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
 
   return (
     <Dialog
@@ -462,7 +462,7 @@ export function ScopeSettingsDialog({
 }
 
 function ScopeSettings({ at }: { at: Scope }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
 
   const registry = useRegistry()
   const values = useValues(at)
@@ -536,7 +536,7 @@ function SettingRow({
   at: Scope
   state: EffectiveSetting | undefined
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const queryClient = useQueryClient()
   const { names, hints } = named(t)
 
@@ -703,7 +703,7 @@ function Control({
   onCommit: (next: string) => void
   onEdit: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const { choices } = named(t)
 
   const [draft, setDraft] = useState(value)

@@ -35,7 +35,7 @@ import { ApiError, api } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import { useSettled } from '../../lib/debounce'
 import * as fmt from '../../lib/format'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import { languageName } from '../../lib/labels'
 import { TEXT_LANGUAGES } from '../../lib/prefs'
 import type {
@@ -140,7 +140,7 @@ function hostOf(url: string | undefined): string {
 }
 
 export function ImportRules() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const r = t.admin.rules
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState<ImportRule | 'new' | null>(null)
@@ -283,7 +283,7 @@ export function ImportRules() {
       <p className="border-t border-rule px-5 py-3 text-xs text-bone-faint">
         {r.runsOn}{' '}
         <Link to="/admin/jobs#task-import.rules" className="text-vermillion underline-offset-4 hover:underline">
-          {t.admin.jobs}
+          {t.places.jobs}
         </Link>
       </p>
 
@@ -327,7 +327,7 @@ export function ImportRules() {
 /* ── The form ─────────────────────────────────────────────────────────────── */
 
 function RuleForm({ rule, onClose, onSaved }: { rule: ImportRule | null; onClose: () => void; onSaved: () => void }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const r = t.admin.rules
   const ids = useId()
   const [form, setForm] = useState<Form>(rule ? formOf(rule) : BLANK)

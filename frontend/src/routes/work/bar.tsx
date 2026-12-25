@@ -1,6 +1,7 @@
 /**
  * The bar along the foot of a phone, on a work's page: what the thumb is
- * there for — where to watch it, its trailer, its address — in the place the
+ * there for — where to watch it, its trailer, its address, and behind the
+ * last cell the ways out a phone's header has no room for — in the place the
  * site's own bar keeps, which it stands in for on this page alone. TMDB puts
  * "Watch" in a work's header; here it was the last panel of a page eight
  * thousand pixels tall.
@@ -14,10 +15,11 @@
 
 import { useFootBar } from '../../components/PublicShell'
 import { useShare } from '../../components/Share'
-import { Glyph } from '../../components/ui'
+import { Glyph, Menu } from '../../components/ui'
 import { cn } from '../../lib/cn'
 import { useI18n } from '../../lib/i18n'
 import type { MediaItem } from '../../lib/types'
+import { Ways } from './ways'
 
 const CELL =
   'relative flex min-h-14 min-w-0 cursor-pointer flex-col items-center justify-center gap-1 px-0.5 transition-colors duration-150'
@@ -56,7 +58,34 @@ export function FootActions({
           </button>
         ) : null}
         <ShareCell item={item} />
+        <MoreCell item={item} />
       </div>
+    </div>
+  )
+}
+
+/**
+ * What a wide screen has in a row under the title and a phone has no line to
+ * spare for (`Ways`): behind the last cell, the panel opening above the bar.
+ */
+function MoreCell({ item }: { item: MediaItem }) {
+  const { t } = useI18n()
+
+  return (
+    <div className="flex [&>span]:flex-1">
+      <Menu
+        label={t.work.more}
+        button={
+          <>
+            <Glyph name="more" className="size-5" />
+            <span className={CAPTION}>{t.work.more}</span>
+          </>
+        }
+        buttonClassName={(open) => cn(CELL, 'flex-1', open ? 'text-bone' : 'text-bone-dim hover:text-bone')}
+        className="w-72"
+      >
+        {(close) => <Ways item={item} menu onDone={close} />}
+      </Menu>
     </div>
   )
 }

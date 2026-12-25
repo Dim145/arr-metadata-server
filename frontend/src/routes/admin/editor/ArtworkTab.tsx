@@ -23,7 +23,7 @@ import { Artwork as Picture } from '../../../components/media'
 import { Button, Chip, FormField, Glyph, IconButton, Input, Panel, PanelHead, Select } from '../../../components/ui'
 import { api } from '../../../lib/api'
 import { cn } from '../../../lib/cn'
-import { useI18n } from '../../../lib/i18n'
+import { useAdminI18n } from '../../../lib/i18n'
 import { lookup, providerName } from '../../../lib/labels'
 import { seasonImages } from '../../../lib/media'
 import type { Image, MediaItem, Uploaded, WorkMedia, WorkMedium } from '../../../lib/types'
@@ -50,7 +50,7 @@ const isWide = (kind: string) => !isTall(kind) && kind !== 'discart' && kind !==
 const isDrawn = (kind: string) => kind === 'clearlogo' || kind === 'clearart' || kind === 'characterart' || kind === 'discart'
 
 export function ArtworkTab({ work, onChanged }: { work: MediaItem; onChanged: () => void }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const c = t.admin.editor.children
   const a = t.admin.editor.artworkTab
   const p = t.admin.editor.picker
@@ -356,7 +356,7 @@ function ArtCard({
   forgetting: boolean
   onRemove?: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const c = t.admin.editor.children
   const wide = isWide(image.coverType)
   const tall = isTall(image.coverType)
@@ -431,7 +431,7 @@ function ArtCard({
 
 /** What is kept of a picture, in a word. */
 function Kept({ medium }: { medium: WorkMedium | undefined }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const c = t.admin.editor.children
   if (!medium || medium.status === 'absent') return null
   if (medium.status === 'stored') {
@@ -457,7 +457,7 @@ function Kept({ medium }: { medium: WorkMedium | undefined }) {
  * as it is; the server reads what it is, and locks the field on it.
  */
 function UploadTheme({ item, onDone }: { item: MediaItem; onDone: () => void }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const c = t.admin.editor.children
   const [open, setOpen] = useState(false)
   const [file, setFile] = useState<File | null>(null)

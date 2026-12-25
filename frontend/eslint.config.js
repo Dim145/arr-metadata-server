@@ -282,8 +282,13 @@ export default defineConfig(
   },
 
   // The scripts that are not TypeScript are read without types: this file,
-  // and the theme's, a classic script the page runs before its first paint.
-  { files: ['**/*.js'], extends: [tseslint.configs.disableTypeChecked] },
+  // the ones a person or the CI runs, and the theme's, a classic script the
+  // page runs before its first paint.
+  { files: ['**/*.js', '**/*.mjs'], extends: [tseslint.configs.disableTypeChecked] },
+  {
+    files: ['scripts/**/*.mjs'],
+    languageOptions: { globals: { console: 'readonly', process: 'readonly', URL: 'readonly' } },
+  },
   {
     files: ['public/**/*.js'],
     languageOptions: {

@@ -26,11 +26,40 @@ the footer included, and honours the device's safe area where the browser report
 
 The administration has had such a bar of its own already.
 
+A work's page puts its own there: *Watch*, *Trailer* and *Share*, and *More* for what is
+wanted now and then — its official site, its dates in a calendar, another work beside it —
+which a wide screen lists beside the title.
+
 Two smaller things belong to a phone too. The rows that scroll sideways — a work's
 seasons, a person's portraits and, on a phone, the related, similar and front-page rows —
 fade at the edge where they go on, with two arrows to walk them. And a running series says
 on its plate what airs next — the episode, its day, how far off — and how far its season has
 got.
+
+## The front page
+
+It opens on the work of the day, one of the most followed, and says that is what it is; its trailer
+plays there, where it has one. Then a row at a time, each its own reason to stop:
+
+- **Airing this week**: one frame a work, on the first day it is on. Several episodes of an evening
+  are one frame (`S01E01–E02 · 2 episodes`), what follows later in the week is counted rather than
+  repeated, and a series that begins or comes back says so on its picture. The schedule has every
+  episode.
+- What the reader opened lately, kept in this browser alone.
+- The first two selections.
+- **Where to start**: the genres the catalogue holds most of, each behind a picture of one of its works.
+  The row is left out while fewer than four have one, as in a catalogue just begun.
+- The season's new works, then the latest arrivals with a trailer.
+
+A work shown higher on the page is left out of the last two, unless that would leave them next to
+empty; selections and recent works are always whole.
+
+## A work's page
+
+Its sections come in the order they are looked for: the synopsis and what airs next, the seasons, the
+record with where to watch it, then the cast and crew, the pictures, the videos, the collection, the
+works related and alike, and its other titles last. On a narrow screen the record comes under the
+seasons; on a wide one it stands beside everything. The page's index follows the same order.
 
 ## The catalogue as a list
 
@@ -89,19 +118,20 @@ link to a collection's page, `/collections/{id}`, for a collection kept one of w
 may see: its name and synopsis in the catalogue's language, and its poster; TMDB is never asked for
 a collection to draw a preview.
 
-The same page lists the rest of the crew under the cast — everybody TMDB credits behind the camera,
-a department at a time, the most telling jobs first, the first three departments open and the rest
-folded — and, after the pictures, every video the sources list, the trailer chosen for the work
-first. Nothing is fetched from YouTube or Vimeo for the list, not even a still: a YouTube video
+A work's page keeps the crew under its cast, folded — everybody TMDB credits behind the camera, a
+department at a time, the most telling jobs first — and open where there is no cast to put it under.
+After the pictures comes every video the sources list, the trailer chosen for the work first. Nothing is fetched from YouTube or Vimeo for the list, not even a still: a YouTube video
 plays in the trailer's own player once asked for, the others open on their own site. A season's
 title and synopsis, and a person's biography, are in the reader's language where TMDB gave them in
 it.
 
 ## A character
 
-A work's page lists its characters after its cast, as TheTVDB and AniList list them (see
-[Characters](data.md#characters)), under *Characters* in the page's index: the leads first, six of
-them and the rest folded. Each has its picture, its name — the way to its own page — what it is to the
+A work's page has one list for those who play in it and those they play, *Cast and crew*. Where the
+work is dubbed — an anime — it goes by its characters, as TheTVDB and AniList list them (see
+[Characters](data.md#characters)): the leads first, six of them and the rest folded, whoever plays
+nobody listed there after them. Anywhere else it goes by the performers, each with the parts they play,
+a part leading to its character's page. A character has its picture, its name — the way to its own page — what it is to the
 work, its name in its own script, marked as in the work's language for a screen reader, and who plays
 it, the way to their page, or *Performer unknown*; then who voices it in the dub chosen. Where the
 characters are voiced in more than one language, a list above them chooses the dub: the reader's

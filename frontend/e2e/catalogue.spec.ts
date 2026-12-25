@@ -64,10 +64,11 @@ test.describe('the catalogue', () => {
     await page.goto('/')
     await catalogueLoaded(page)
 
-    // A work's poster, that is: an episode's card names its episode in text,
-    // and the picture beside it is rightly left undescribed.
+    // A work's poster, that is: a frame of the week, onto an episode or the
+    // evening's several, says what airs in text, and the picture beside it is
+    // rightly left undescribed.
     const described = await page.evaluate(() =>
-      [...document.querySelectorAll('a[href^="/work/"]:not([href*="/episode/"]) img')].every(
+      [...document.querySelectorAll('a[href^="/work/"]:not([href*="/season/"]) img')].every(
         (img) => (img as HTMLImageElement).alt.trim().length > 0,
       ),
     )
@@ -331,7 +332,7 @@ test.describe('a work', () => {
     await page.locator('a[href^="/work/"]').first().click()
 
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-    await expect(page.getByRole('heading', { name: /^(Cast|Distribution)$/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^(Cast and crew|Distribution et équipe)$/ })).toBeVisible()
     await expect(page.getByRole('heading', { name: /^(Seasons|Saisons)$/ })).toBeVisible()
 
     // The record panel is what makes this a catalogue and not a poster wall.

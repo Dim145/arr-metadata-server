@@ -24,7 +24,7 @@ import { ApiError, api, query, segment } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import { useSettled } from '../../lib/debounce'
 import * as fmt from '../../lib/format'
-import { useI18n, type Dict } from '../../lib/i18n'
+import { useAdminI18n, type AdminDict } from '../../lib/i18n'
 import { providerName } from '../../lib/labels'
 import type {
   FieldRegistry,
@@ -72,7 +72,7 @@ export function MergeDialog({
   /** What came of it, said in a sentence for the page's status line. */
   onDone: (said: string) => void
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const m = t.admin.merge
   const queryClient = useQueryClient()
 
@@ -272,7 +272,7 @@ export function MergeDialog({
 }
 
 /** What the merged record holds, counted in words: "2 seasons, 24 episodes". */
-function held(children: Record<string, number>, m: Dict['admin']['merge'], locale: string): string {
+function held(children: Record<string, number>, m: AdminDict['admin']['merge'], locale: string): string {
   const words = m.children as Record<string, ((n: number) => string) | undefined>
   const said = Object.entries(children)
     .filter(([, n]) => n > 0)
@@ -293,7 +293,7 @@ function Side({
   note?: string
   onSwap?: () => void
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const m = t.admin.merge
   const ids = card.externalIds
 
@@ -348,7 +348,7 @@ function Choice({
   side: MergeSide
   onSide: (side: MergeSide) => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const m = t.admin.merge
   const words = { yes: t.common.yes, no: t.common.no }
   const def = registry?.item.find((one) => one.name === field.field)
@@ -400,7 +400,7 @@ function Choice({
 
 /** The other record, found by its title among the works of the same kind. */
 function Picker({ work, onPick }: { work: MergeOpening; onPick: (id: string) => void }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const m = t.admin.merge
   const [term, setTerm] = useState('')
   const settled = useSettled(term.trim())

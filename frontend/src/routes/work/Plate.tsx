@@ -7,14 +7,12 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
-import { ExternalLink } from '../../components/elsewhere'
 import { Artwork, Placeholder, Score, VEILED, Veil, useVeiled } from '../../components/media'
 import { ShareButton } from '../../components/Share'
 import { Button, Chip, Genre, Glyph, Provenance } from '../../components/ui'
 import { api } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import { genrePath, networkPath, yearPath } from '../../lib/facets'
-import { feeds, webcal } from '../../lib/feeds'
 import * as fmt from '../../lib/format'
 import { useMe } from '../../lib/hooks'
 import { useI18n } from '../../lib/i18n'
@@ -26,15 +24,11 @@ import { around, formatDay } from '../../lib/seasons'
 import { POSTER } from '../../lib/transitions'
 import type { CuratedLists, MediaItem } from '../../lib/types'
 import { ratedIn } from './record'
+import { Ways } from './ways'
 
 export function Plate({ item, region, onTrailer }: { item: MediaItem; region: string; onTrailer: () => void }) {
-  const { t, lang, locale } = useI18n()
+  const { t, locale } = useI18n()
   const me = useMe()
-  // A calendar app carries no credential, so the subscription is offered only
-  // where the catalogue is open — and only for a work with a date to give.
-  const subscribable =
-    me.data?.publicBrowse === true &&
-    (item?.kind === 'series' || Boolean(item?.inCinemas || item?.digitalRelease || item?.physicalRelease))
   // The selections this work is part of: the public ones, and for whoever
   // maintains them the private ones too.
   const inLists = useQuery({
@@ -78,13 +72,20 @@ export function Plate({ item, region, onTrailer }: { item: MediaItem; region: st
       </div>
 
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
-        <div className="relative -mt-24 flex flex-col gap-6 sm:-mt-28 sm:flex-row sm:items-end lg:-mt-48">
+        {/* On a phone the title stands beside the poster and the rest runs
+            under both: one above the other they were a screen before the
+            synopsis. Wider, everything is in the poster's column of text, the
+            two standing on one line — the first row taking up what is left. */}
+        <div className="relative -mt-24 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 sm:-mt-28 sm:grid-rows-[1fr_auto] sm:gap-x-6 lg:-mt-48">
           {/* Named for the view transition: the card that was opened travels
               onto this box. No entrance of its own, then — an arrival drawn
               twice is drawn wrong. A veiled poster is clipped to its frame,
               whose blur would otherwise spill past the edge. */}
           <div
-            className={cn('relative w-32 shrink-0 sm:w-40 lg:w-48', veiled && 'overflow-hidden rounded-plate')}
+            className={cn(
+              'relative w-28 self-start sm:row-span-2 sm:w-40 sm:self-end lg:w-48',
+              veiled && 'overflow-hidden rounded-plate',
+            )}
             data-travels={POSTER}
             style={{ viewTransitionName: POSTER }}
           >
@@ -120,10 +121,17 @@ export function Plate({ item, region, onTrailer }: { item: MediaItem; region: st
 
           {/* A container, so the title's size follows this column's width
               (`text-plate`, in `cqi`) rather than the window's: beside a
-              poster on a tablet the column is half the screen. */}
-          <div className="strike @container min-w-0 flex-1 pb-1" style={{ animationDelay: '70ms' }}>
+              poster on a tablet the column is half the screen. On a phone it
+              starts no higher than the picture's last line, however long the
+              title: it grows downwards, past the poster, not over the art. */}
+          <div
+            className="strike @container min-w-0 self-end pb-1 max-sm:pt-16 sm:pb-0"
+            style={{ animationDelay: '70ms' }}
+          >
             <div className="mb-2 flex flex-wrap items-center gap-2">
-              <Chip tone="accent">
+              {/* On a phone it is the one that touches the picture, where the
+                  veil is thinnest: some ground of its own. */}
+              <Chip tone="accent" className="max-sm:bg-ink/60">
                 <Glyph name={item.kind === 'series' ? 'tv' : 'film'} className="size-3" />
                 {item.kind === 'series' ? t.home.kindSeries : t.home.kindFilm}
               </Chip>
@@ -148,7 +156,13 @@ export function Plate({ item, region, onTrailer }: { item: MediaItem; region: st
 
             {/* Title and year at one size, told apart by weight — the move every
                 one of the reference catalogues makes, and it costs nothing. */}
-            <h1 className="font-display text-plate leading-[1.08] text-bone">
+            <h1
+              className={cn(
+                'font-display text-plate leading-[1.08] text-bone',
+                // Six lines of a light novel's title, at that size.
+                item.title.length > 36 && 'max-sm:text-2xl',
+              )}
+            >
               <span className="font-medium">{item.title}</span>
               {item.year ? (
                 <Link
@@ -160,7 +174,9 @@ export function Plate({ item, region, onTrailer }: { item: MediaItem; region: st
                 </Link>
               ) : null}
             </h1>
+          </div>
 
+          <div className="strike col-span-2 min-w-0 pb-1 sm:col-span-1 sm:col-start-2" style={{ animationDelay: '70ms' }}>
             {item.originalTitle && item.originalTitle !== item.title ? (
               <p className="mt-1.5 text-sm text-bone-faint italic">{item.originalTitle}</p>
             ) : null}
@@ -220,7 +236,13 @@ export function Plate({ item, region, onTrailer }: { item: MediaItem; region: st
 
             {item.kind === 'series' && item.status !== 'ended' ? <NextUp item={item} /> : null}
 
-            <div className="mt-5 flex flex-wrap items-center gap-2">
+            <div
+              className={cn(
+                'mt-5 flex flex-wrap items-center gap-2',
+                // All of it but these two is along the foot of a phone.
+                !item.themeMusic && !me.data?.canWrite && 'max-md:hidden',
+              )}
+            >
                 {/* The trailer and the address are along the foot of a phone,
                     where the thumb is; up here they are for a wider screen. */}
                 {item.trailerYoutubeId ? (
@@ -235,33 +257,10 @@ export function Plate({ item, region, onTrailer }: { item: MediaItem; region: st
                 <span className="contents max-md:hidden">
                   <ShareButton item={item} />
                 </span>
-                {item.homepage ? (
-                  <ExternalLink href={item.homepage} className="min-h-11 px-3 text-sm text-bone-dim">
-                    {/* A Fan-Kai's is its page on the wiki, and says so. */}
-                    {onFankaiWiki(item.homepage) ? providerName('fankaiwiki') : t.work.homepage}
-                  </ExternalLink>
-                ) : null}
-                {/* The work's dates as a subscription a calendar app keeps
-                    current: its episodes as they air, or a film's release day. */}
-                {subscribable ? (
-                  <a
-                    href={webcal(feeds.work(item.id, lang))}
-                    title={t.feeds.workHint}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm text-bone-dim transition-colors duration-150 hover:bg-ink-high hover:text-bone"
-                  >
-                    <Glyph name="rss" className="size-4" />
-                    {t.feeds.work}
-                  </a>
-                ) : null}
-                {/* Another work beside this one: the scores, the seasons, the
-                    people they share. */}
-                <Link
-                  to={`/compare?a=${encodeURIComponent(item.id)}`}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm text-bone-dim transition-colors duration-150 hover:bg-ink-high hover:text-bone"
-                >
-                  <Glyph name="compare" className="size-4" />
-                  {t.compare.withAnother}
-                </Link>
+                {/* Along the foot of a phone too, behind the bar's last cell. */}
+                <span className="contents max-md:hidden">
+                  <Ways item={item} />
+                </span>
                 {me.data?.canWrite ? (
                   <Link
                     to={`/admin/catalogue/${item.id}`}
@@ -424,13 +423,4 @@ function ThemeMusic({ url }: { url: string }) {
       />
     </>
   )
-}
-
-/** Whether an address is a page of the Fankai wiki, where a Fan-Kai's homepage leads. */
-function onFankaiWiki(address: string) {
-  try {
-    return new URL(address).hostname === 'fan-kai.fandom.com'
-  } catch {
-    return false
-  }
 }

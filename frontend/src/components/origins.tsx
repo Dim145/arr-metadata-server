@@ -17,7 +17,7 @@ import { Button, Chip, EmptyState, Glyph, Label, Panel, PanelHead, Provenance, S
 import { ApiError, api } from '../lib/api'
 import { cn } from '../lib/cn'
 import * as fmt from '../lib/format'
-import { useI18n, type Dict } from '../lib/i18n'
+import { useAdminI18n, type AdminDict } from '../lib/i18n'
 import { providerName } from '../lib/labels'
 import type { ProvenanceReport, SyncOutcome, SyncSource, ValueSource, WorkProvenance } from '../lib/types'
 
@@ -39,7 +39,7 @@ function names(providers: string[], locale: string): string {
 
 /** The chip beside a field: who gave its value, or that nobody did. */
 export function OriginChip({ source, hasValue }: { source?: ValueSource; hasValue: boolean }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const o = t.admin.editor.origin
 
   if (!source) {
@@ -74,7 +74,7 @@ export function originNote(
   name: string,
   source: ValueSource | undefined,
   { hasValue, locked }: { hasValue: boolean; locked: boolean },
-  t: Dict,
+  t: AdminDict,
   locale: string,
 ): string | null {
   const o = t.admin.editor.origin
@@ -98,7 +98,7 @@ export function originNote(
 
 /** What the chips mean, once, above the fields. */
 export function OriginLegend() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const o = t.admin.editor.origin
 
   const entries: [ReactNode, string][] = [
@@ -155,7 +155,7 @@ export function SummaryRow({
   /** The panel it is edited in, on this page. */
   to: string
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   return (
     <li data-summary={to} className="px-5 py-3">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 sm:flex sm:items-start sm:gap-4">
@@ -184,7 +184,7 @@ export function SummaryRow({
 }
 
 /** Images, counted by source: one chip, and the tally beneath it. */
-export function imagesSummary(provenance: WorkProvenance, t: Dict, locale: string) {
+export function imagesSummary(provenance: WorkProvenance, t: AdminDict, locale: string) {
   const counts = Object.entries(provenance.images ?? {})
     // Pictures added by hand, and those filed under no source, are nobody's.
     .filter(([source]) => source !== 'unknown' && source !== 'manual')
@@ -239,7 +239,7 @@ export function SourcesPanel({
   refreshing: boolean
   onSynced: () => void
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const s = t.admin.editor.sync
   const [chosen, setChosen] = useState<Set<string>>(new Set())
 
@@ -416,7 +416,7 @@ function SourceRow({
   onChange: (on: boolean) => void
   onRaw: () => void
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const s = t.admin.editor.sync
   const name = providerName(source.provider)
   const id = `sync-${source.provider}`
@@ -467,7 +467,7 @@ function describe(
   source: SyncSource,
   provenance: WorkProvenance | undefined,
   fieldNames: Set<string>,
-  t: Dict,
+  t: AdminDict,
   locale: string,
 ): string {
   const s = t.admin.editor.sync
@@ -500,7 +500,7 @@ function describe(
 
 /** Where the rules each source follows are laid out. */
 export function RulesPanel() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const s = t.admin.editor.sync
   return (
     <Panel className="rise" style={{ animationDelay: '160ms' }}>

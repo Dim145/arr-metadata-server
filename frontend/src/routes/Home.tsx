@@ -3,31 +3,40 @@
  *
  * A catalogue's front page should show the catalogue, not explain it: one work
  * given the room a poster deserves, then rows that say something of their
- * own — what is on this week, what is back, what the selections hold, what
- * the season brings, what came in with a trailer to watch. Rows of "series"
- * and "films" said nothing the catalogue's own page does not, twelve at a
- * time. The featured work is whichever the providers rank highest, which is
- * as close to an opinion as this server is willing to have; the selections
- * are whoever maintains it having one.
+ * own — what is on this week, what the selections hold, a genre to be in the
+ * mood for, what the season brings, what came in with a trailer to watch.
+ * Rows of "series" and "films" said nothing the catalogue's own page does
+ * not, twelve at a time. A work has its turn once: five rows drawn from the
+ * same recent works were the same dozen posters over and over.
+ *
+ * The featured work is one of those the providers rank highest, which is as
+ * close to an opinion as this server is willing to have; the selections are
+ * whoever maintains it having one. It does not turn like a carousel: it is
+ * the work of the day, and says so.
  */
 
 import { useQueries, useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { Link } from 'react-router'
 
 import { Artwork, Placeholder, PosterCard, PosterShelf, Score, VEILED, Veil, useVeiled } from '../components/media'
 import { ProgrammersNote } from '../components/ProgrammersNote'
-import { EmptyState, Genre, Glyph, Label, SectionTitle, Shelf, Skeleton } from '../components/ui'
-import { useCuratedLists, useMe } from '../lib/hooks'
+import { Trailer } from '../components/Theatre'
+import { Button, Chip, EmptyState, Genre, Glyph, Label, SectionTitle, Shelf, Skeleton } from '../components/ui'
+import { useCuratedLists, useMe, useRegion } from '../lib/hooks'
 import { api, query, segment } from '../lib/api'
 import { cn } from '../lib/cn'
+import { genrePath } from '../lib/facets'
 import * as fmt from '../lib/format'
 import { useI18n } from '../lib/i18n'
-import { airTime, backdrop, episodeCode, episodeName, headlineRating, logo, poster } from '../lib/media'
+import { genreLabel, listedGenres } from '../lib/labels'
+import { airTime, backdrop, episodeName, headlineRating, logo, poster } from '../lib/media'
 import { forAdults, useAdultPostersShown } from '../lib/prefs'
 import { forget, useRecent } from '../lib/recent'
 import { chartQuery, formatDay, seasonOf, seasonPath } from '../lib/seasons'
 import { useTheme } from '../lib/theme'
-import type { Airing, Calendar, CalendarEntry, CuratedList, CuratedListPage, ItemPage, MediaItem, Release } from '../lib/types'
+import type { Calendar, CalendarEntry, CatalogueFacets, CuratedList, CuratedListPage, ItemPage, MediaItem } from '../lib/types'
+import { framesOf, HALF_A_ROW, notYetShown, spanCode, type Frame } from '../lib/week'
 
 /** How many of the most followed series and films the featured work is drawn from. */
 const CONTENDERS = 4
@@ -40,6 +49,12 @@ const WITH_TRAILER = 4
 
 /** How many selections have a row: the rest are a link away. */
 const SELECTIONS = 2
+
+/** How many works of the week have a frame: the rest are the schedule's. */
+const FRAMES = 16
+
+/** How many genres are a door each: a row at the widest, two by two on a phone. */
+const DOORS = 4
 
 export function Home() {
   const { t, lang } = useI18n()
@@ -59,6 +74,9 @@ export function Home() {
     queryKey: ['home', 'added', lang],
     queryFn: () => api.get<ItemPage>(`/items${query({ sort: 'added', limit: ARRIVALS, language: lang })}`),
   })
+
+  const week = useWeek()
+  const season = useSeason()
 
   const loading = series.isPending || films.isPending
   const everything = [...(series.data?.items ?? []), ...(films.data?.items ?? [])]
@@ -88,6 +106,17 @@ export function Home() {
     return <FirstVisit />
   }
 
+  // A work has its turn once: what the plate and the week show is left out of
+  // the season's row, and what that row shows is left out of the last one.
+  // Neither a selection, which is somebody's list, nor what the reader opened
+  // themselves gives up a place, or takes one.
+  const above = new Set([...(featured ? [featured.id] : []), ...week.frames.map((frame) => frame.workId)])
+  // The season's row goes where next to nothing is left of it: its page is in
+  // the menu, and one poster in a row of six is a hole.
+  const unseen = season.fresh.filter((entry) => !above.has(entry.workId)).slice(0, 12)
+  const fresh = unseen.length >= HALF_A_ROW ? unseen : []
+  const further = new Set([...above, ...fresh.map((entry) => entry.workId)])
+
   return (
     <div className="pb-8">
       {featured ? <Featured item={featured} /> : null}
@@ -98,17 +127,25 @@ export function Home() {
       {featured ? <ProgrammersNote scope="work" id={featured.id} offer={false} className="mt-8" /> : null}
 
       <div className="mt-16 space-y-16">
-        <ThisWeek />
+        <ThisWeek week={week} />
 
         <RecentlyViewed />
 
-        <BackThisWeek />
-
         <Selections />
 
-        <ThisSeason />
+        <Doors works={[...everything, ...(added.data?.items ?? [])]} not={featured?.id} pending={added.isPending} />
 
-        {added.data?.items.length ? <Arrivals items={added.data.items} total={added.data.total} /> : null}
+        <ThisSeason season={season} entries={fresh} />
+
+        {/* Drawn once what is above it is known, or its posters would change
+            places as each row came in. */}
+        {added.data?.items.length ? (
+          week.pending || season.pending ? (
+            <RowPlaceholder />
+          ) : (
+            <Arrivals items={notYetShown(added.data.items, further)} total={added.data.total} />
+          )
+        ) : null}
       </div>
     </div>
   )
@@ -155,6 +192,7 @@ function Featured({ item }: { item: MediaItem }) {
   // Logos are drawn white, for a dark ground: on paper the title is set in words.
   const mark = theme === 'light' ? undefined : logo(item, lang)
   const rating = headlineRating(item.ratings)
+  const [playing, setPlaying] = useState(false)
 
   return (
     <section className="relative mx-[calc(50%-50vw)] w-screen">
@@ -204,7 +242,8 @@ function Featured({ item }: { item: MediaItem }) {
             ) : null}
 
             <div className="strike max-w-2xl" style={{ animationDelay: '80ms' }}>
-              <Label>{item.kind === 'series' ? t.home.kindSeries : t.home.kindFilm}</Label>
+              {/* Why this one: it is another tomorrow. */}
+              <Label>{item.kind === 'series' ? t.home.seriesOfTheDay : t.home.filmOfTheDay}</Label>
 
               {/* The work's own mark where it has one, as a cinema's front
                   does: the title stays the heading, for whoever reads rather
@@ -252,17 +291,29 @@ function Featured({ item }: { item: MediaItem }) {
                 </p>
               ) : null}
 
-              <Link
-                to={`/work/${item.id}`}
-                className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-[linear-gradient(135deg,var(--color-vermillion),color-mix(in_srgb,var(--color-vermillion)_70%,var(--color-brass)))] px-5 text-sm font-medium text-ink shadow-[var(--shadow-lift)] transition-[filter] duration-200 hover:brightness-110"
-              >
-                {t.home.open}
-                <Glyph name="chevronRight" className="size-4" />
-              </Link>
+              <div className="mt-5 flex flex-wrap items-center gap-3">
+                <Link
+                  to={`/work/${item.id}`}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[linear-gradient(135deg,var(--color-vermillion),color-mix(in_srgb,var(--color-vermillion)_70%,var(--color-brass)))] px-5 text-sm font-medium text-ink shadow-[var(--shadow-lift)] transition-[filter] duration-200 hover:brightness-110"
+                >
+                  {t.home.open}
+                  <Glyph name="chevronRight" className="size-4" />
+                </Link>
+                {item.trailerYoutubeId ? (
+                  <Button onClick={() => setPlaying(true)}>
+                    <Glyph name="play" className="size-4" />
+                    {t.trailer.play}
+                  </Button>
+                ) : null}
+              </div>
             </div>
           </div>
         </div>
       </div>
+
+      {item.trailerYoutubeId ? (
+        <Trailer youtubeId={item.trailerYoutubeId} title={item.title} open={playing} onClose={() => setPlaying(false)} />
+      ) : null}
     </section>
   )
 }
@@ -342,11 +393,11 @@ function Arrivals({ items, total }: { items: MediaItem[]; total: number }) {
  * The next seven days, as the schedule has them: today and the six days after
  * it, as the reader's calendar has them — and the same dates at midnight UTC,
  * where an episode with only a date is stored: from this hour on, tonight's
- * episode was already "past". One read for the strip and for the series back
- * this week.
+ * episode was already "past". A frame a work (`framesOf`).
  */
 function useWeek() {
   const { lang } = useI18n()
+  const { region, pending } = useRegion()
   const today = new Date()
   today.setHours(0, 0, 0, 0)
   const end = new Date(today)
@@ -358,8 +409,9 @@ function useWeek() {
   const last = fmt.localDay(new Date(end.getTime() - 1))
 
   const week = useQuery({
-    queryKey: ['home', 'week', first, lang],
-    queryFn: () => api.get<Calendar>(`/calendar${query({ from, to, language: lang })}`),
+    queryKey: ['home', 'week', first, lang, region],
+    queryFn: () => api.get<Calendar>(`/calendar${query({ from, to, language: lang, region })}`),
+    enabled: !pending,
   })
 
   const works = new Map((week.data?.works ?? []).map((w) => [w.id, w]))
@@ -374,7 +426,7 @@ function useWeek() {
     })
     .sort((a, b) => a.day.localeCompare(b.day) || rank(a.entry) - rank(b.entry))
 
-  return { works, entries, pending: week.isPending }
+  return { works, frames: framesOf(entries).slice(0, FRAMES), pending: week.isPending }
 }
 
 /**
@@ -402,18 +454,19 @@ function RowPlaceholder() {
 
 /**
  * The next seven days, as a row of frames: what is on, when, in the reader's
- * own time — and the films coming out, on their day, after its episodes. A
- * row that scrolls, its ends said, as every row of the page does, the frames
+ * own time — and the films coming out, on their day, after its episodes. One
+ * frame a work, which says so where a series or a season begins: the row of
+ * posters that said it a second time, under the same week, is gone. A row
+ * that scrolls, its ends said, as every row of the page does, the frames
  * narrow enough for five or six across a wide screen. Left out when nothing
  * is.
  */
-function ThisWeek() {
-  const { t, locale } = useI18n()
-  const { works, entries, pending } = useWeek()
-  const shown = entries.slice(0, 16).map(({ entry }) => entry)
+function ThisWeek({ week }: { week: ReturnType<typeof useWeek> }) {
+  const { t } = useI18n()
+  const { works, frames, pending } = week
 
   if (pending) return <RowPlaceholder />
-  if (!shown.length) return null
+  if (!frames.length) return null
 
   return (
     // A region named for the row, for whoever walks the page by landmarks:
@@ -426,13 +479,9 @@ function ThisWeek() {
         className="-mt-2 -mr-4 -ml-2 sm:-mr-6"
         listClassName="gap-3 pt-2 pr-4 pb-2 pl-2 sm:pr-6"
       >
-        {shown.map((entry) => (
-          <li key={entry.kind === 'release' ? `${entry.workId}-${entry.date}` : `${entry.workId}-${entry.episode.id}`} className="w-56 shrink-0 snap-start">
-            {entry.kind === 'release' ? (
-              <UpcomingRelease release={entry} work={works.get(entry.workId)} locale={locale} />
-            ) : (
-              <Upcoming airing={entry} work={works.get(entry.workId)} locale={locale} />
-            )}
+        {frames.map((frame) => (
+          <li key={frame.workId} className="w-56 shrink-0 snap-start">
+            <WeekFrame frame={frame} work={works.get(frame.workId)} />
           </li>
         ))}
       </Shelf>
@@ -441,51 +490,68 @@ function ThisWeek() {
 }
 
 /**
- * The series with an episode in the next seven days, as posters: which of
- * the catalogue's series are on again this week, the strip above saying when.
- * A season beginning comes first — that is a series coming back — then the
- * rest by the day they air.
+ * The genres the catalogue holds most of, each a door onto its page behind a
+ * picture of one of its works: between two rows of posters, which are lists,
+ * the one row that asks what the reader is in the mood for.
+ *
+ * The pictures are of works the page has read already, each used once, a work
+ * filed under the genre first before one merely carrying it. Nothing for
+ * adults, and nothing at all where the catalogue is too small to furnish a
+ * row of them.
  */
-function BackThisWeek() {
-  const { t, locale } = useI18n()
-  const { works, entries, pending } = useWeek()
+function Doors({ works, not, pending }: { works: MediaItem[]; not: string | undefined; pending: boolean }) {
+  const { t, lang, locale } = useI18n()
+  const facets = useQuery({
+    queryKey: ['facets', 'home'],
+    queryFn: () => api.get<CatalogueFacets>('/facets'),
+    staleTime: 10 * 60_000,
+  })
 
-  // Each series once, at its first episode of the week.
-  const firsts = new Map<string, { airing: Airing; day: string }>()
-  for (const { entry, day } of entries) {
-    if (entry.kind === 'episode' && works.has(entry.workId) && !firsts.has(entry.workId)) {
-      firsts.set(entry.workId, { airing: entry, day })
-    }
-  }
-  const opens = ({ episode }: Airing) => episode.seasonNumber > 0 && episode.episodeNumber === 1
-  const back = [...firsts.values()].sort(
-    (a, b) => Number(opens(b.airing)) - Number(opens(a.airing)) || a.day.localeCompare(b.day),
-  )
+  if (pending || facets.isPending) return <RowPlaceholder />
 
-  if (pending) return <RowPlaceholder />
-  if (!back.length) return null
-
-  // What comes, in the season chart's words where a season begins.
-  const what = (airing: Airing) =>
-    opens(airing)
-      ? airing.episode.seasonNumber === 1
-        ? t.seasons.badges.newSeries
-        : t.seasons.badges.season(airing.episode.seasonNumber)
-      : episodeCode(airing.episode)
+  // A work's genres are in the language it was read in, the catalogue's in
+  // English: the French names are where the two meet.
+  const same = (genre: string) => genreLabel(genre, 'fr').toLowerCase()
+  const used = new Set(not ? [not] : [])
+  const pictured = works.filter((item) => backdrop(item) && !forAdults(item))
+  const doors = (facets.data?.genres ?? []).flatMap((genre) => {
+    const carrying = pictured.filter((item) => !used.has(item.id) && listedGenres(item.genres).some((g) => same(g) === same(genre.value)))
+    const work = carrying.find((item) => same(listedGenres(item.genres)[0] ?? '') === same(genre.value)) ?? carrying[0]
+    if (!work) return []
+    used.add(work.id)
+    return [{ genre, art: backdrop(work)! }]
+  })
+  if (doors.length < DOORS) return null
 
   return (
-    <section>
-      <SectionTitle>{t.home.backThisWeek}</SectionTitle>
-      <PosterShelf label={t.home.backThisWeek}>
-        {back.slice(0, 12).map(({ airing, day }) => (
-          <PosterCard
-            key={airing.workId}
-            item={works.get(airing.workId)!}
-            to={`/work/${airing.workId}`}
-            note={`${what(airing)} · ${frameDay(day, locale)}`}
-          />
+    <section aria-label={t.home.doors}>
+      <SectionTitle action={<SeeAll to="/browse" label={t.home.allGenres} />}>{t.home.doors}</SectionTitle>
+      <ul className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        {doors.slice(0, DOORS).map(({ genre, art }) => (
+          <li key={genre.value}>
+            <Link
+              to={genre.slug ? `/genre/${genre.slug}` : genrePath(genre.value)}
+              className="group relative block aspect-4/3 overflow-hidden rounded-panel border border-rule bg-ink-high transition-colors duration-150 hover:border-vermillion/45 sm:aspect-video"
+            >
+              <Artwork url={art} role="still" alt="" className="size-full object-cover" />
+              {/* Ink at the foot alone, where the words are. */}
+              <span
+                aria-hidden
+                className="absolute inset-0 bg-[linear-gradient(to_top,var(--color-ink)_0,color-mix(in_srgb,var(--color-ink)_86%,transparent)_3.25rem,transparent_7.5rem)]"
+              />
+              <span className="absolute inset-x-0 bottom-0 flex items-baseline justify-between gap-3 px-3.5 pb-3 sm:px-4">
+                <span className="min-w-0 truncate font-display text-lg text-bone transition-colors duration-150 group-hover:text-vermillion">
+                  {genreLabel(genre.value, lang)}
+                </span>
+                <span aria-hidden className="font-mono text-xs text-bone-dim tabular-nums">
+                  {fmt.count(genre.count, locale)}
+                </span>
+                <span className="sr-only">{t.browse.results(genre.count)}</span>
+              </span>
+            </Link>
+          </li>
         ))}
-      </PosterShelf>
+      </ul>
     </section>
   )
 }
@@ -614,11 +680,10 @@ function Selection({ list, page }: { list: CuratedList; page: CuratedListPage | 
 
 /**
  * What the season brings: its new series, the series back for another
- * season, its films, the most followed first. Left out when it brings nothing
- * the catalogue holds.
+ * season, its films, the most followed first.
  */
-function ThisSeason() {
-  const { t, lang, locale } = useI18n()
+function useSeason() {
+  const { lang } = useI18n()
   const at = seasonOf(new Date())
 
   // The season page's own query, so going there from here costs nothing.
@@ -630,8 +695,22 @@ function ThisSeason() {
     .filter((e) => e.kind !== 'continuing')
     .sort((a, b) => (works.get(b.workId)!.popularity ?? -1) - (works.get(a.workId)!.popularity ?? -1))
 
-  if (chart.isPending) return <RowPlaceholder />
-  if (!fresh.length) return null
+  // The season's works, as its page counts them.
+  return { at, works, fresh, total: new Set(held.map((e) => e.workId)).size, pending: chart.isPending }
+}
+
+/** The season's row, of what the page has not shown already. Left out when it brings nothing the catalogue holds. */
+function ThisSeason({
+  season: { at, works, total, pending },
+  entries,
+}: {
+  season: ReturnType<typeof useSeason>
+  entries: ReturnType<typeof useSeason>['fresh']
+}) {
+  const { t, locale } = useI18n()
+
+  if (pending) return <RowPlaceholder />
+  if (!entries.length) return null
 
   const day = (value: string) => formatDay(value, locale, { day: 'numeric', month: 'short' })
 
@@ -639,15 +718,14 @@ function ThisSeason() {
     <section>
       <SectionTitle
         action={
-          // The season's works, as its page counts them.
-          <SeeAll to={seasonPath(at)} label={t.home.wholeSeason} total={new Set(held.map((e) => e.workId)).size} />
+          <SeeAll to={seasonPath(at)} label={t.home.wholeSeason} total={total} />
         }
       >
         {t.home.thisSeason(at.season, at.year)}
       </SectionTitle>
 
       <PosterShelf label={t.home.thisSeason(at.season, at.year)}>
-        {fresh.slice(0, 12).map((entry) => {
+        {entries.map((entry) => {
           const work = works.get(entry.workId)!
           const kind =
             entry.kind === 'film'
@@ -690,70 +768,68 @@ const STAMP =
 const FRAME =
   'group block overflow-hidden rounded-panel border border-rule bg-ink-raised transition-colors duration-150 hover:border-rule-bright'
 
-function Upcoming({ airing, work, locale }: { airing: Airing; work?: MediaItem; locale: string }) {
-  const { t } = useI18n()
-  const { episode } = airing
-  const image = episode.image ?? (work ? backdrop(work) : undefined)
-  const veiled = useVeiled(work ?? { id: '' })
-  const when = airTime(episode)
-  const day = when ? frameDay(when.day, locale) : undefined
-  const time = when?.moment ? fmt.clock(when.moment.toISOString(), locale) : undefined
-
-  return (
-    <Link to={`/work/${airing.workId}/season/${episode.seasonNumber}/episode/${episode.episodeNumber}`} className={FRAME}>
-      <div className="relative aspect-video overflow-hidden bg-ink-high">
-        {image ? (
-          <Artwork url={image} role="still" alt="" className={cn('size-full object-cover', veiled && VEILED)} />
-        ) : (
-          <div className="grid size-full place-items-center">
-            <Glyph name="tv" className="size-5 text-bone-faint" />
-          </div>
-        )}
-        {veiled && image ? <Veil id={airing.workId} shows={false} /> : null}
-        <span className={STAMP}>{[day, time].filter(Boolean).join(' · ')}</span>
-      </div>
-      <div className="space-y-0.5 p-3">
-        <p className="truncate text-sm font-medium text-bone transition-colors duration-150 group-hover:text-vermillion">
-          {work?.title ?? '—'}
-        </p>
-        <p className="truncate text-xs text-bone-faint">
-          <span className="font-mono">{episodeCode(episode)}</span> · {episodeName(episode.title, episode.episodeNumber, t.episode.untitled)}
-        </p>
-      </div>
-    </Link>
-  )
-}
-
 /**
- * A film coming out in the week, framed as an episode is: its backdrop, its
- * day — no hour, a release has none — and what comes out.
+ * A work of the week: its picture — the episode's own where there is one —
+ * its day and hour, and what airs: an episode by its code and title, several
+ * of an evening as one, a film by what comes out, with no hour, which a
+ * release has none of. A series beginning, or coming back for a season, says
+ * so on the picture.
  */
-function UpcomingRelease({ release, work, locale }: { release: Release; work?: MediaItem; locale: string }) {
-  const { t } = useI18n()
-  const image = work ? backdrop(work) : undefined
+function WeekFrame({ frame, work }: { frame: Frame; work?: MediaItem }) {
+  const { t, locale } = useI18n()
+  const [first] = frame.episodes
+  const image = first?.image ?? (work ? backdrop(work) : undefined)
   const veiled = useVeiled(work ?? { id: '' })
+  const when = first ? airTime(first) : undefined
+  const time = when?.moment ? fmt.clock(when.moment.toISOString(), locale) : undefined
+  const several = frame.episodes.length > 1
+  const opens = first && first.seasonNumber > 0 && first.episodeNumber === 1
+  const to = !first
+    ? `/work/${frame.workId}`
+    : several
+      ? `/work/${frame.workId}/season/${first.seasonNumber}`
+      : `/work/${frame.workId}/season/${first.seasonNumber}/episode/${first.episodeNumber}`
 
   return (
-    <Link to={`/work/${release.workId}`} className={FRAME}>
+    <Link to={to} className={FRAME}>
       <div className="relative aspect-video overflow-hidden bg-ink-high">
         {image ? (
           <Artwork url={image} role="still" alt="" className={cn('size-full object-cover', veiled && VEILED)} />
         ) : (
           <div className="grid size-full place-items-center">
-            <Glyph name="film" className="size-5 text-bone-faint" />
+            <Glyph name={first ? 'tv' : 'film'} className="size-5 text-bone-faint" />
           </div>
         )}
-        {veiled && image ? <Veil id={release.workId} shows={false} /> : null}
-        <span className={STAMP}>{frameDay(release.date, locale)}</span>
+        {veiled && image ? <Veil id={frame.workId} shows={false} /> : null}
+        <span className={STAMP}>{[frameDay(frame.day, locale), time].filter(Boolean).join(' · ')}</span>
+        {opens ? (
+          <Chip tone="accent" className="absolute bottom-1.5 left-1.5 bg-ink/95">
+            {first.seasonNumber === 1 ? t.seasons.badges.newSeries : t.seasons.badges.season(first.seasonNumber)}
+          </Chip>
+        ) : null}
       </div>
       <div className="space-y-0.5 p-3">
         <p className="truncate text-sm font-medium text-bone transition-colors duration-150 group-hover:text-vermillion">
           {work?.title ?? '—'}
         </p>
-        <p className="flex min-w-0 items-center gap-1.5 text-xs text-bone-faint">
-          <Glyph name="film" className="size-3" />
-          <span className="truncate">{release.releaseTypes.map((type) => t.calendar.releaseType[type]).join(' · ')}</span>
-        </p>
+        {first ? (
+          <p className="truncate text-xs text-bone-faint">
+            <span className="font-mono">{spanCode(frame.episodes)}</span>
+            {' · '}
+            {[
+              several ? t.work.episodeCount(frame.episodes.length) : undefined,
+              frame.later ? t.home.laterThisWeek(frame.later) : undefined,
+              several || frame.later ? undefined : episodeName(first.title, first.episodeNumber, t.episode.untitled),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        ) : (
+          <p className="flex min-w-0 items-center gap-1.5 text-xs text-bone-faint">
+            <Glyph name="film" className="size-3" />
+            <span className="truncate">{frame.release?.releaseTypes.map((type) => t.calendar.releaseType[type]).join(' · ')}</span>
+          </p>
+        )}
       </div>
     </Link>
   )

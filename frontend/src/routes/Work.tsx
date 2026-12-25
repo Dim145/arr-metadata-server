@@ -24,21 +24,19 @@ import { ApiError } from '../lib/api'
 import { cn } from '../lib/cn'
 import { useMe, useOrders, useTitle, useWork } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
-import { cast, episodesOf, seasonNumbers } from '../lib/media'
+import { episodesOf, seasonNumbers } from '../lib/media'
 import { opening } from '../lib/recent'
 import { pickedRegion, readerRegion } from '../lib/releases'
 import { POSTER } from '../lib/transitions'
 import { NotFound, Unavailable } from './NotFound'
 import { NumberingBanner } from './admin/editor/NumberingBanner'
 import { FootActions } from './work/bar'
-import { Characters } from './work/characters'
 import { Plate } from './work/Plate'
+import { CastAndCrew, hasPeople, peopleTitle } from './work/people'
 import { Companies, Identifiers, Ratings, Record, Releases, WhereToWatch, useWatch, watchable } from './work/record'
 import {
   AlsoKnownAs,
-  CastList,
   Collection,
-  CrewList,
   Gallery,
   OnAir,
   Related,
@@ -46,7 +44,6 @@ import {
   Similar,
   Synopsis,
   Videos,
-  crewShown,
   hasGallery,
   otherTitles,
   useSimilar,
@@ -88,12 +85,12 @@ export function Work() {
   // A series' orders say who numbers it: TMDB, while TheTVDB does not answer
   // for it, is said in a banner. A film has none to ask for.
   const orders = useOrders(work.data?.kind === 'series' ? id : '')
-  const { t, locale } = useI18n()
+  const { t, lang } = useI18n()
   useTitle(work.data?.title)
   // The country picked to see where the work is watched, kept in this
   // browser: the one its dates and its rating are read for too.
   const [picked, setPicked] = useState<string | undefined>(pickedRegion)
-  const region = readerRegion(me.data, locale, picked)
+  const region = readerRegion(me.data, lang, picked)
   // Played from the plate on a wide screen, from the bar along the foot of a
   // phone, or from the list of videos: one player either way. The video last
   // asked for stays mounted once closed, so the dialog is closed rather than
@@ -106,8 +103,8 @@ export function Work() {
   }
   const columns = useTwoColumns()
   // Asked here as the sections ask them, so the page's index offers a way
-  // only to what is there.
-  const watch = useWatch(work.data?.id, picked)
+  // only to what is there; and once it is known whose country it is.
+  const watch = useWatch(me.isPending && !picked ? undefined : work.data?.id, region)
   const similar = useSimilar(work.data?.id)
 
   // Noted as opened, for the shelf of recent works and the palette's list:
@@ -126,18 +123,15 @@ export function Work() {
   }
 
   const item = work.data
-  const credits = cast(item.credits)
   const titles = otherTitles(item)
   const sections = [
     { id: 'overview', label: t.work.overview },
-    { id: 'details', label: t.work.details },
-    watchable(watch.data) ? { id: 'watch', label: t.work.watch } : undefined,
-    credits.length ? { id: 'cast', label: t.work.cast } : undefined,
-    item.characters?.length ? { id: 'characters', label: t.character.section } : undefined,
-    crewShown(item) ? { id: 'crew', label: t.work.crew } : undefined,
     item.kind === 'series' && seasonNumbers(item).some((n) => episodesOf(item, n).length)
       ? { id: 'seasons', label: t.work.seasons }
       : undefined,
+    { id: 'details', label: t.work.details },
+    watchable(watch.data) ? { id: 'watch', label: t.work.watch } : undefined,
+    hasPeople(item) ? { id: 'cast', label: peopleTitle(item, t) } : undefined,
     hasGallery(item) ? { id: 'gallery', label: t.gallery.title } : undefined,
     item.videos?.length ? { id: 'videos', label: t.work.videos } : undefined,
     similar.data?.items.length ? { id: 'similar', label: t.work.similar } : undefined,
@@ -168,35 +162,35 @@ export function Work() {
         </div>
       )}
 
-      {/* The facts sit beside the page on a wide screen, and straight after the
-          synopsis on a phone: status, dates, network and identifiers are what
-          the page is opened for, and at the foot of a long page they were
-          past the cast, the seasons and every picture. */}
+      {/* What a series' page is opened for comes first: where it stands, and
+          its seasons, which were past the cast, the characters and the crew —
+          seven screens down on a phone. The facts sit beside the page on a
+          wide screen, and straight after them on a phone: status, dates,
+          network and identifiers, before who is in it and every picture. */}
       <div
         className={cn(
-          'grid gap-x-12 gap-y-14 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr]',
+          // One column no wider than the screen, whatever a section holds.
+          'grid grid-cols-[minmax(0,1fr)] gap-x-12 gap-y-14 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr]',
           columns ? 'mt-12' : 'mt-6',
         )}
       >
         <div className="min-w-0 space-y-14 lg:col-start-1 lg:row-start-1">
           <Synopsis item={item} />
           {item.kind === 'series' ? <OnAir item={item} /> : null}
+          {item.kind === 'series' ? <Seasons item={item} /> : null}
         </div>
 
         <aside className="space-y-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
           <Record item={item} region={region} />
           <Companies item={item} />
           <Releases item={item} region={region} />
-          <WhereToWatch item={item} picked={picked} onPick={setPicked} />
+          <WhereToWatch item={item} region={region} onPick={setPicked} />
           <Ratings item={item} />
           <Identifiers item={item} />
         </aside>
 
         <div className="min-w-0 space-y-14 lg:col-start-1 lg:row-start-2">
-          <CastList credits={credits} people={item.people?.byCredit} />
-          <Characters item={item} />
-          <CrewList item={item} />
-          {item.kind === 'series' ? <Seasons item={item} /> : null}
+          <CastAndCrew item={item} />
           <Gallery item={item} />
           <Videos item={item} onPlay={play} />
           {item.kind === 'movie' && item.collectionTmdbId ? <Collection item={item} /> : null}
@@ -230,13 +224,13 @@ export function Work() {
 function WorkSkeleton() {
   return (
     <div className="pb-8">
-      <div className="mx-[calc(50%-50vw)] h-56 w-screen sm:h-72 lg:h-[22rem]">
+      <div className="mx-[calc(50%-50vw)] h-56 w-screen sm:h-72 lg:h-[24rem]">
         <Skeleton className="size-full rounded-none" />
       </div>
-      <div className="-mt-24 flex gap-6 sm:-mt-28">
+      <div className="-mt-24 flex gap-4 sm:-mt-28 sm:gap-6 lg:-mt-48">
         {/* Where the plate's poster will be, named as it: a card opened before
             the page is read travels here, and the poster then fades in. */}
-        <div className="w-32 shrink-0 sm:w-40 lg:w-48" data-travels={POSTER} style={{ viewTransitionName: POSTER }}>
+        <div className="w-28 shrink-0 sm:w-40 lg:w-48" data-travels={POSTER} style={{ viewTransitionName: POSTER }}>
           <Skeleton className="aspect-2/3 w-full rounded-plate" />
         </div>
         <div className="flex-1 space-y-3 pt-24 sm:pt-28">

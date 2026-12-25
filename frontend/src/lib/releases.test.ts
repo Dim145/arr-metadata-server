@@ -11,12 +11,27 @@ describe('a reader’s country', () => {
     expect(countryCode(null)).toBeUndefined()
   })
 
-  it('is the one they picked, the one answered for, or the language’s', () => {
-    const me = { identity: 'x', canWrite: false, isAdmin: false, publicBrowse: true, region: 'be' }
-    expect(readerRegion(me, 'fr-FR', 'CA')).toBe('CA')
-    expect(readerRegion(me, 'fr-FR', undefined)).toBe('BE')
-    expect(readerRegion(undefined, 'fr-FR', undefined)).toBe('FR')
-    expect(readerRegion(undefined, 'en', undefined)).toBe('US')
+  const me = { identity: 'x', canWrite: false, isAdmin: false, publicBrowse: true, region: 'be', regionChosen: true }
+
+  it('is the one they picked, then the one set for them', () => {
+    expect(readerRegion(me, 'fr', 'CA', ['fr-FR'])).toBe('CA')
+    expect(readerRegion(me, 'fr', undefined, ['fr-FR'])).toBe('BE')
+    expect(readerRegion(me, 'en', undefined, ['en-GB'])).toBe('BE')
+  })
+
+  it('is their language’s where the server’s is only a guess', () => {
+    const guessed = { ...me, region: 'US', regionChosen: false }
+    expect(readerRegion(guessed, 'fr', undefined, ['fr-FR', 'en-US'])).toBe('FR')
+    // The one the browser names beside the language, before the language's own.
+    expect(readerRegion(guessed, 'fr', undefined, ['en-US', 'fr-CA'])).toBe('CA')
+    expect(readerRegion(guessed, 'fr', undefined, ['en-US', 'fr'])).toBe('FR')
+    expect(readerRegion(undefined, 'fr', undefined, ['fr'])).toBe('FR')
+  })
+
+  it('stays the server’s for whoever reads in English, which is no one country’s', () => {
+    const guessed = { ...me, region: 'FR', regionChosen: false }
+    expect(readerRegion(guessed, 'en', undefined, ['en-US', 'en'])).toBe('FR')
+    expect(readerRegion(undefined, 'en', undefined, ['en-GB'])).toBe('US')
   })
 })
 

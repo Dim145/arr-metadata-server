@@ -41,7 +41,7 @@ import { Artwork } from '../../components/media'
 import { api, query } from '../../lib/api'
 import { useSettled } from '../../lib/debounce'
 import { useMe, useTitle } from '../../lib/hooks'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import type {
   CuratedList,
   CuratedListPage,
@@ -61,8 +61,8 @@ const KINDS: ListKind[] = ['mixed', 'series', 'movie']
 const SORTS = ['popularity', 'rating', 'release', 'title', 'added'] as const
 
 export function Lists() {
-  const { t, locale } = useI18n()
-  useTitle(t.admin.lists)
+  const { t, locale } = useAdminI18n()
+  useTitle(t.places.lists)
   const queryClient = useQueryClient()
   // The import rules are an administrator's: they fetch on their own.
   const me = useMe()
@@ -139,8 +139,8 @@ export function Lists() {
   return (
     <div className="mx-auto max-w-5xl">
       <header className="rise mb-8">
-        <Label>{t.admin.title}</Label>
-        <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.admin.lists}</h1>
+        <Label>{t.places.administration}</Label>
+        <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.places.lists}</h1>
         <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">{t.admin.curated.lead}</p>
       </header>
 
@@ -190,7 +190,7 @@ export function Lists() {
 
       <Panel className="rise mb-6 overflow-clip" style={{ animationDelay: '100ms' }}>
         <PanelHead
-          title={t.admin.lists}
+          title={t.places.lists}
           action={lists.data?.lists.length ? <TableOptions table={table} /> : undefined}
         />
         {lists.isPending ? (
@@ -208,7 +208,7 @@ export function Lists() {
           <EmptyState title={t.admin.curated.empty} hint={t.admin.curated.emptyHint} />
         ) : (
           // Enter on a row opens the list in the editor below, as its name does.
-          <DataTable table={table} label={t.admin.lists} onOpen={setEditing}>
+          <DataTable table={table} label={t.places.lists} onOpen={setEditing}>
             <THead>
               <Th column="name" />
               <Th column="kind" />
@@ -379,7 +379,7 @@ function toFilter(form: FilterForm): ListFilter {
 }
 
 function Editor({ id, onClose, onSaved }: { id: string; onClose: () => void; onSaved: () => void }) {
-  const { t, lang } = useI18n()
+  const { t, lang } = useAdminI18n()
   const queryClient = useQueryClient()
 
   const detail = useQuery({

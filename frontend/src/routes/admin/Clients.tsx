@@ -52,13 +52,13 @@ import {
   freeAgentName,
   mcpAddress,
 } from '../../lib/mcp'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import type { AccessReport, ApiClient, Settings } from '../../lib/types'
 
 type Asking = { client: ApiClient; what: 'revoke' | 'disable' }
 
 export function Clients() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const queryClient = useQueryClient()
 
   const [name, setName] = useState('')
@@ -135,9 +135,9 @@ export function Clients() {
   return (
     <div className="mx-auto max-w-5xl">
       <header className="rise mb-8">
-        <Label>{t.admin.title}</Label>
+        <Label>{t.places.administration}</Label>
         <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">
-          {t.admin.clients}
+          {t.places.clients}
         </h1>
         <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">{t.admin.keys.lead}</p>
       </header>
@@ -403,7 +403,7 @@ export function Clients() {
  * is only ever shown once.
  */
 function PlexPanel() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.plex
   const queryClient = useQueryClient()
   const field = useRef<HTMLInputElement>(null)
@@ -593,7 +593,7 @@ const TMDB_TERMS = 'https://www.themoviedb.org/api-terms-of-use'
  * start while it is on.
  */
 function McpPanel() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const m = t.admin.mcp
   const queryClient = useQueryClient()
   // The key just made for an agent, for as long as this page is open.
@@ -820,7 +820,7 @@ function IssuedKey({
   issued: { name: string; key: string }
   onDismiss: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null)
 
   const copy = async () => {

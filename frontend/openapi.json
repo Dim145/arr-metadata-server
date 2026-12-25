@@ -18189,7 +18189,8 @@
           "identity",
           "canWrite",
           "isAdmin",
-          "publicBrowse"
+          "publicBrowse",
+          "regionChosen"
         ],
         "properties": {
           "identity": {
@@ -18222,6 +18223,10 @@
               "null"
             ],
             "description": "The country this caller is answered for, ISO 3166-1 alpha-2: the\n`tmdb.watchRegion` setting as it stands for it, else its language's.\nWhat a work's page dates and rates it by, and where it is watched."
+          },
+          "regionChosen": {
+            "type": "boolean",
+            "description": "Whether that country was chosen — set for this key or this address,\nor changed on the server from the one its language gave it. Where it\nwas not, it is no more than a guess made from the server's language,\nand a page may go by its reader's own instead."
           }
         }
       },

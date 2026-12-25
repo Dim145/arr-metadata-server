@@ -4,6 +4,13 @@ English is the source of truth: `en.ts` defines the shape, and every other
 language is measured against it. French (`fr.ts`) ships complete and is typed
 as the whole dictionary, so it cannot fall behind.
 
+Each language is in two files. `en.ts` is what a visitor reads; `en.admin.ts`
+what the administration says, four fifths of the words, fetched with its
+screens alone. A component under `/admin` reads both through `useAdminI18n`;
+everything else has `useI18n`, whose words do not include the
+administration's, so that borrowing one there is refused by the build. After
+it, `npm run sizes` holds what a first visit downloads under a ceiling.
+
 ## Adding a language
 
 1. Copy `fr.ts` to `<tag>.ts` — the tag is BCP-47, lower case: `de`, `es`,
@@ -31,6 +38,14 @@ as the whole dictionary, so it cannot fall behind.
 
    Keep the import a dynamic one: each dictionary is a file of its own,
    fetched by those who read it and nobody else.
+
+3. The administration can wait: without an `admin` entry it is in English.
+   To translate it, copy `fr.admin.ts` the same way, typed as
+   `DeepPartial<AdminWords>`, and register it beside `words`:
+
+   ```ts
+   admin: () => import('./lang/de.admin').then(({ deAdmin }) => ({ part: deAdmin })),
+   ```
 
 That is all: the language toggles list every entry of `LANGUAGES`, the
 browser's preference is matched against their tags, and `npm run typecheck`

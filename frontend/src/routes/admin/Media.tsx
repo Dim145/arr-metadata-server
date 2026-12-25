@@ -42,7 +42,7 @@ import {
 import { ApiError, api, query } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import * as fmt from '../../lib/format'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import type { MediaAsset, MediaByWork, MediaStatus, MediaVariantFormat, TaskId, VariantsDeleted } from '../../lib/types'
 
 /** The switches that have a format's copies made, which can be deleted once they are off. */
@@ -70,7 +70,7 @@ function shortAddress(origin: string): string {
 }
 
 export function Media() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const p = t.admin.mediaPage
   const queryClient = useQueryClient()
   // One line under the buttons says what the last action did.
@@ -222,8 +222,8 @@ export function Media() {
   return (
     <div className="mx-auto max-w-6xl">
       <header className="rise mb-8">
-        <Label>{t.admin.title}</Label>
-        <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.admin.mediaNav}</h1>
+        <Label>{t.places.administration}</Label>
+        <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.places.media}</h1>
         <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">{p.lead}</p>
       </header>
 
@@ -377,7 +377,7 @@ export function Media() {
                   title={p.tasks}
                   action={
                     <Link to="/admin/jobs" className="label transition-colors duration-150 hover:text-vermillion">
-                      {t.admin.jobs}
+                      {t.places.jobs}
                     </Link>
                   }
                 />
@@ -596,7 +596,7 @@ const PAGE = 50
  * work in the editor.
  */
 function ByWork() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const w = t.admin.mediaPage.works
   const navigate = useNavigate()
   const [order, setOrder] = useState<Order>('space')

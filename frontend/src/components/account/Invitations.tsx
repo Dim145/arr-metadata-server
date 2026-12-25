@@ -14,7 +14,7 @@ import { Link, useLocation } from 'react-router'
 import { api } from '../../lib/api'
 import { relative, shortDate } from '../../lib/format'
 import { useAuthOptions } from '../../lib/hooks'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import type { AccountRole, Invitation, Invitations as InvitationsPage, IssuedInvitation } from '../../lib/types'
 import {
   Button,
@@ -64,7 +64,7 @@ const TONE: Record<State, 'moss' | 'faint' | 'brass' | 'vermillion'> = {
 }
 
 export function Invitations() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const queryClient = useQueryClient()
   const options = useAuthOptions()
   const inv = t.admin.invitations
@@ -173,7 +173,7 @@ export function Invitations() {
             to="/admin/access"
             className="inline-flex min-h-11 items-center gap-1 text-vermillion hover:text-vermillion-bright"
           >
-            {t.admin.accessPage}
+            {t.places.access}
             <Glyph name="chevronRight" className="size-3.5" />
           </Link>
         </p>

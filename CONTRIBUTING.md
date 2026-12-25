@@ -81,8 +81,14 @@ person and not for whoever wrote the code.
 **Language.** English in the code, the comments, the documentation, the commit
 messages and the issues. The interface itself is translated: its strings go in
 `frontend/src/lib/lang/en.ts`, the source of truth, and in `fr.ts`, which ships
-complete; [`frontend/src/lib/lang/README.md`](frontend/src/lib/lang/README.md)
+complete — in `en.admin.ts` and `fr.admin.ts` where only the administration says
+them; [`frontend/src/lib/lang/README.md`](frontend/src/lib/lang/README.md)
 also says how to add a language.
+
+**The weight of a first visit.** `npm run sizes`, after `npm run build`, holds
+the interface's first script, its styles and each dictionary under a ceiling, and
+CI runs it. The ceilings are in `frontend/scripts/sizes.mjs`; raise one in the
+commit that needs it, and say why.
 
 **Rust version.** The minimum is the `rust-version` in `Cargo.toml`, and CI
 builds with exactly that: do not lean on anything newer.

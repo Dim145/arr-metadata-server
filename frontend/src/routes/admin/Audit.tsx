@@ -38,13 +38,13 @@ import { api, query } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import * as fmt from '../../lib/format'
 import { useSettled } from '../../lib/debounce'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import type { AuditEntry, AuditResponse } from '../../lib/types'
 
 const PAGE = 100
 
 export function Audit() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
 
   const [action, setAction] = useState('')
   const [actor, setActor] = useState('')
@@ -81,9 +81,9 @@ export function Audit() {
   return (
     <div className="mx-auto max-w-5xl">
       <header className="rise mb-8">
-        <Label>{t.admin.title}</Label>
+        <Label>{t.places.administration}</Label>
         <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">
-          {t.admin.audit}
+          {t.places.audit}
         </h1>
         <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">
           {t.admin.trail.lead}
@@ -177,7 +177,7 @@ export function Audit() {
             hint={filtered ? t.admin.trail.emptyFilteredHint : t.admin.trail.emptyHint}
           />
         ) : (
-          <DataTable table={table} label={t.admin.audit}>
+          <DataTable table={table} label={t.places.audit}>
             <THead>
               <Th column="when" />
               <Th column="action" />
@@ -213,7 +213,7 @@ export function Audit() {
 }
 
 function Row({ entry, locale }: { entry: AuditEntry; locale: string }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
 
   return (
     <Tr
@@ -271,7 +271,7 @@ function Row({ entry, locale }: { entry: AuditEntry; locale: string }) {
  * mono, where there is nothing better to say.
  */
 function Target({ entry }: { entry: AuditEntry }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   if (!entry.target) return <>—</>
   if (!entry.work) return <span className="font-mono text-xs">{entry.target}</span>
 

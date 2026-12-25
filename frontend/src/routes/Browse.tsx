@@ -40,7 +40,7 @@ import { api, query } from '../lib/api'
 import { cn } from '../lib/cn'
 import { drawWork } from '../lib/draw'
 import * as fmt from '../lib/format'
-import { useCollections, useTitle } from '../lib/hooks'
+import { useCollections, useRegion, useTitle } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import { GenreFilter } from '../components/GenreFilter'
 import { genreLabel, languageGroups, languageName, listedGenres, statusLabel } from '../lib/labels'
@@ -238,17 +238,24 @@ export function Browse({ pinned, lead }: { pinned?: Pinned; lead?: ReactNode } =
 
   // Counted under the other filters, so asked again as they change; the last
   // counts stay up meanwhile rather than the rail emptying on every tap.
+  // The ratings are those of the reader's country, which only a rating asks
+  // the list to know: anything else is read without waiting to.
+  const { region, pending } = useRegion()
   const facets = useQuery({
-    queryKey: ['facets', narrowing],
-    queryFn: () => api.get<CatalogueFacets>(`/facets${query(narrowing)}`),
+    queryKey: ['facets', narrowing, region],
+    queryFn: () => api.get<CatalogueFacets>(`/facets${query({ ...narrowing, region })}`),
+    enabled: !pending,
     staleTime: 60_000,
     placeholderData: (previous) => previous,
   })
 
   const results = useQuery({
-    queryKey: ['browse', f, pinned, lang],
+    queryKey: ['browse', f, pinned, lang, f.certification ? region : undefined],
     queryFn: () =>
-      api.get<ItemPage>(`/items${query({ ...narrowing, sort, order, limit: f.shown, language: lang })}`),
+      api.get<ItemPage>(
+        `/items${query({ ...narrowing, region: f.certification ? region : undefined, sort, order, limit: f.shown, language: lang })}`,
+      ),
+    enabled: !(f.certification && pending),
     placeholderData: (previous) => previous,
   })
 

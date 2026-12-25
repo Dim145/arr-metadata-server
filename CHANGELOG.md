@@ -7,8 +7,37 @@ may change what the API or the configuration means, and says so here.
 
 ## [Unreleased]
 
+### Added
+
+- **A way in by genre on the front page**: the four genres the catalogue holds
+  most of, each behind a picture of one of its works, never one for adults.
+- **The work of the day says so**, and its trailer plays from the front page.
+
 ### Changed
 
+- **A work's page comes in the order it is read**: the seasons are right under
+  the synopsis, where they were below the cast, the characters and the crew;
+  on a phone, the record and *Where to watch* follow them. The cast, the
+  characters and the crew, three lists that named the same people, are one,
+  *Cast and crew*: by character where the work is dubbed, by performer
+  otherwise, the crew folded under it.
+- **On a phone a work's title stands beside its poster**, not below it, and the
+  synopsis comes into the first screen. What is wanted now and then — the
+  official site, the calendar, the comparison — is under *More* in the bar at
+  the foot.
+- **The record no longer says twice what a panel beside it says**: the networks
+  and studios listed among its companies, and the rating of the reader's own
+  country among the releases.
+- **The front page shows a work once.** The week has one frame a work, where a
+  series with two episodes in an evening took two side by side; a frame counts
+  the episodes that follow and says when a series begins or comes back, so the
+  row *Back this week*, the same works again in posters, is gone. The season's
+  row and the latest arrivals leave out what is above them.
+- **A visitor downloads a fifth of the words**: the administration's, most of
+  the interface's text, are a file of their own that only its screens fetch.
+  The French dictionary goes from 248 to 52 kB. The build is refused when the
+  first script, the styles or a dictionary passes its ceiling
+  (`npm run sizes`).
 - **The picture of the front page and of a work's page is seen again**: the
   ink over it kept to 84 to 86 % from edge to edge, where there was no text
   at all. It now keeps to the text, and lets the picture go past it: beside
@@ -26,6 +55,14 @@ may change what the API or the configuration means, and says so here.
 
 ### Fixed
 
+- **Read in French, the site no longer answers for the United States.** On a
+  server left in English, *Where to watch*, a film's release day and its
+  rating were those of the United States for everybody, a country nobody had
+  chosen. A page now goes by its reader's language where it names a country —
+  France, or Canada for a browser set to `fr-CA` — on a work's page, in the
+  schedule and in the catalogue's ratings. A country set in *Settings*, on a
+  key or on an address still stands, and so does the one picked on the page.
+  `GET /api/v1/auth/me` says which it is, as `regionChosen`.
 - **A French page is no longer headed by an English logo.** A work's logo
   stands in for its title on the front page only where it says that title: in
   the reader's language, in the work's own while its title is the original

@@ -43,7 +43,7 @@ import {
 } from '../../components/ui'
 import { api, query } from '../../lib/api'
 import { dateTime } from '../../lib/format'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import type { AccountRole, AccountStatus, ListedUser, Me, User, UsersPage } from '../../lib/types'
 
 type RoleFilter = 'all' | AccountRole
@@ -55,7 +55,7 @@ const ROLES: AccountRole[] = ['member', 'editor', 'admin']
 const STATUSES: AccountStatus[] = ['pending', 'active', 'disabled']
 
 export function Users() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
@@ -146,8 +146,8 @@ export function Users() {
     <div className="mx-auto max-w-6xl">
       <header className="rise mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <Label>{t.admin.title}</Label>
-          <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.admin.users}</h1>
+          <Label>{t.places.administration}</Label>
+          <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.places.users}</h1>
           <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">{t.admin.people.lead}</p>
         </div>
         <Button variant="primary" onClick={() => setCreating(true)}>
@@ -264,7 +264,7 @@ export function Users() {
         </div>
       ) : null}
 
-      <Panel label={t.admin.users} className="rise" style={{ animationDelay: '120ms' }}>
+      <Panel label={t.places.users} className="rise" style={{ animationDelay: '120ms' }}>
         {page.isPending ? (
           <div className="space-y-2 p-5">
             {Array.from({ length: 4 }, (_, i) => (
@@ -275,7 +275,7 @@ export function Users() {
           <EmptyState title={t.admin.people.empty} hint={t.admin.people.emptyHint} />
         ) : (
           // Enter on a row opens the member's page, as the name does.
-          <DataTable table={table} label={t.admin.users} onOpen={(id) => navigate(`/admin/users/${id}`)}>
+          <DataTable table={table} label={t.places.users} onOpen={(id) => navigate(`/admin/users/${id}`)}>
             <THead>
               <Th column="select">
                 <input
@@ -385,7 +385,7 @@ function Figure({
   note?: string
   tone?: 'brass'
 }) {
-  const { locale } = useI18n()
+  const { locale } = useAdminI18n()
 
   return (
     <div className="rounded-panel border border-rule bg-ink-raised p-4">
@@ -415,7 +415,7 @@ function Row({
   onOpen: () => void
   locale: string
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const name = user.displayName || user.username
 
   return (
@@ -473,7 +473,7 @@ function Row({
 
 /** Opening an account by hand: a password given, or one generated to hand over. */
 function CreateAccount({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const queryClient = useQueryClient()
 
   const [username, setUsername] = useState('')

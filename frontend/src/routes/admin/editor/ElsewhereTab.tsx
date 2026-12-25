@@ -18,7 +18,7 @@ import { Button, Field, FormField, Glyph, Input, Panel, PanelHead, Skeleton, Spi
 import { ApiError, api } from '../../../lib/api'
 import * as fmt from '../../../lib/format'
 import { useOrders } from '../../../lib/hooks'
-import { useI18n } from '../../../lib/i18n'
+import { useAdminI18n } from '../../../lib/i18n'
 import { providerName } from '../../../lib/labels'
 import { identifierLink, relationLink } from '../../../lib/links'
 import { ratingsOf, seasonNumbers } from '../../../lib/media'
@@ -28,7 +28,7 @@ import type { ExternalIds, MediaItem, Override, Suggestion, Suggestions as Sugge
 import { Count, Empty } from './shared'
 
 export function ElsewhereTab({ work, overrides, onChanged }: { work: MediaItem; overrides: Override[]; onChanged: () => void }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const lock = overrides.find((o) => o.scope === 'item' && o.field === 'externalIds')
 
   return (
@@ -98,7 +98,7 @@ function idsOf(drafts: Record<string, string>): { ids: ExternalIds; error?: stri
 }
 
 function IdentifiersEditor({ work, lock, onChanged }: { work: MediaItem; lock?: Override; onChanged: () => void }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const e = t.admin.editor
   const [editing, setEditing] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -239,7 +239,7 @@ function IdentifiersEditor({ work, lock, onChanged }: { work: MediaItem; lock?: 
  * where the whole of what the sources said is laid out.
  */
 function Ratings({ work }: { work: MediaItem }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const x = t.admin.editor.elsewhereTab
   const ratings = ratingsOf(work.ratings)
 
@@ -282,7 +282,7 @@ function Ratings({ work }: { work: MediaItem }) {
 
 /** The works a provider files beside this one, nearest first. */
 function Related({ work }: { work: MediaItem }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const x = t.admin.editor.elsewhereTab
   const relations = work.relations ?? []
 
@@ -334,7 +334,7 @@ function Related({ work }: { work: MediaItem }) {
  * way to the seasons tab, where they are made, written and frozen.
  */
 function Orders({ work }: { work: MediaItem }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const x = t.admin.editor.elsewhereTab
   const o = t.admin.editor.orders
   const orders = useOrders(work.id)
@@ -407,7 +407,7 @@ function Orders({ work }: { work: MediaItem }) {
  * be asked.
  */
 function Suggestions({ work }: { work: MediaItem }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const queryClient = useQueryClient()
   const [imported, setImported] = useState<Record<number, string>>({})
 

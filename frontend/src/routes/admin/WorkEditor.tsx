@@ -36,7 +36,7 @@ import { Button, ButtonLink, Chip, Dialog, Glyph, IconButton, Provenance, Skelet
 import { api, query, segment } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import * as fmt from '../../lib/format'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import { statusLabel } from '../../lib/labels'
 import { leaving } from '../../lib/leave'
 import { backdrop, hasSources, poster } from '../../lib/media'
@@ -99,7 +99,7 @@ export function WorkEditor() {
 }
 
 function Editor({ id }: { id: string }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const queryClient = useQueryClient()
   const [params, setParams] = useSearchParams()
   const location = useLocation()
@@ -571,7 +571,7 @@ function Editor({ id }: { id: string }) {
             className="label inline-flex min-h-11 items-center gap-2 transition-colors duration-150 hover:text-vermillion"
           >
             <Glyph name="arrowLeft" className="size-3.5" />
-            {t.admin.catalogue}
+            {t.places.catalogue}
           </Link>
           {place ? <Walk at={place.at} total={place.total} previous={place.previous} next={next} /> : null}
         </div>
@@ -889,7 +889,7 @@ function Editor({ id }: { id: string }) {
  * away.
  */
 function Walk({ at, total, previous, next }: { at: number; total: number; previous?: Neighbour; next?: Neighbour }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const w = t.admin.editor.walk
   const step = 'grid size-11 place-items-center rounded-card text-bone-dim transition-colors duration-150 hover:bg-ink-high hover:text-bone'
 
@@ -932,7 +932,7 @@ function Preview({
   frame: React.RefObject<HTMLIFrameElement | null>
   onClose: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.editor.preview
 
   return (
@@ -988,7 +988,7 @@ function PreviewSheet({
   frame: React.RefObject<HTMLIFrameElement | null>
   onClose: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const sheet = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -1017,7 +1017,7 @@ function PreviewSheet({
  * again, and the line says so and leads to it.
  */
 function MergedBanner({ id, onChanged }: { id: string; onChanged: () => void }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const b = t.admin.editor.merged
   const queryClient = useQueryClient()
 

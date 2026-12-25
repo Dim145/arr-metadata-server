@@ -20,7 +20,7 @@ import { useMemo, useState } from 'react'
 
 import * as fmt from '../lib/format'
 import { api } from '../lib/api'
-import { useI18n } from '../lib/i18n'
+import { useAdminI18n } from '../lib/i18n'
 import type { NetworkCaller, NetworkRule } from '../lib/types'
 import {
   Button,
@@ -49,7 +49,7 @@ import {
 import { ScopeSettingsDialog, type Scope } from './ScopeSettings'
 
 export function NetworkAccess() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const queryClient = useQueryClient()
 
   const [cidr, setCidr] = useState('')
@@ -419,7 +419,7 @@ function CallerRow({
   allowed: boolean
   onAllow: () => void
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
 
   return (
     <Tr row={caller.ip}>

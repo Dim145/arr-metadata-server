@@ -30,7 +30,7 @@ import { useServerValues } from '../../components/ScopeSettings'
 import { api } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import { relative } from '../../lib/format'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import type {
   AccessReport,
   AccountRole,
@@ -46,7 +46,7 @@ const REGISTRATIONS: Registration[] = ['closed', 'invite', 'approval', 'open']
 const RELAYS: ApiName[] = ['tmdb', 'tvdb', 'anilist']
 
 export function Access() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const queryClient = useQueryClient()
 
   const report = useQuery({
@@ -102,8 +102,8 @@ export function Access() {
   return (
     <div className="mx-auto max-w-5xl">
       <header className="rise mb-8">
-        <Label>{t.admin.title}</Label>
-        <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.admin.accessPage}</h1>
+        <Label>{t.places.administration}</Label>
+        <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.places.access}</h1>
         <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">{a.lead}</p>
       </header>
 
@@ -307,7 +307,7 @@ export function Access() {
             <p>
               {a.policyNote} <span className="text-bone-dim">{a.rules(access.allowlistRules)}.</span>{' '}
               <Link to="/admin/clients" className="text-vermillion hover:text-vermillion-bright">
-                {t.admin.clients}
+                {t.places.clients}
               </Link>
             </p>
             <p>{(access.countedSince ? a.countedShared : a.uptime)(relative(started, locale) ?? '')}</p>
@@ -432,7 +432,7 @@ function RelayCredential({
   disabled: boolean
   onChange: (value: RelayCredentialState['credential']) => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const a = t.admin.access
   const c = a.credential
   const service = SERVICES[relay.api]
@@ -496,7 +496,7 @@ function RelayModes({
   disabled: boolean
   onChange: (key: string, value: string) => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const a = t.admin.access
   const m = a.relayMode
   const values = useServerValues()
@@ -575,7 +575,7 @@ function RelayFallbacks({
   disabled: boolean
   onChange: (key: string, value: string) => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const a = t.admin.access
   const s = a.stale
   const im = a.images

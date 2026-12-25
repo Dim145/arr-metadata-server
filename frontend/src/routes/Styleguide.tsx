@@ -74,7 +74,7 @@ import {
   type LampTone,
 } from '../components/ui'
 import { cn } from '../lib/cn'
-import { LANGS, LANGUAGES, LanguageScope, useI18n, type Dict, type Lang } from '../lib/i18n'
+import { LANGS, LANGUAGES, LanguageScope, useAdminI18n, type AdminDict, type Lang } from '../lib/i18n'
 import { applyTheme, type Theme } from '../lib/theme'
 
 /* ── States a pointer or a keyboard puts a control in ────────────────────── */
@@ -180,7 +180,7 @@ interface Row {
   /** Room for what opens over the rows below: a height. */
   room?: string
   /** The component in this state, in the cell's words. */
-  draw: (t: Dict) => ReactNode
+  draw: (t: AdminDict) => ReactNode
 }
 
 /**
@@ -251,7 +251,7 @@ function within(selector: string): string {
 
 /** One state drawn in one cell: in the cell's words, with what is forced set and what opens opened. */
 function Drawn({ row }: { row: Row }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const cell = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
@@ -318,7 +318,7 @@ function Swatches({ names }: { names: string[] }) {
 }
 
 /** The type scale, smallest first (styles.css), each step in the face it is usually set in. */
-const STEPS: { step: string; className: string; words: (t: Dict) => string }[] = [
+const STEPS: { step: string; className: string; words: (t: AdminDict) => string }[] = [
   { step: 'label · 11', className: 'font-mono text-label font-medium tracking-[0.12em] text-bone-faint uppercase', words: (t) => t.browse.filters },
   { step: 'caption · 12', className: 'label', words: (t) => t.browse.year },
   { step: 'xs · 12', className: 'text-xs text-bone-faint', words: (t) => t.browse.noResultsHint },
@@ -336,7 +336,7 @@ const STEPS: { step: string; className: string; words: (t: Dict) => string }[] =
 
 const VARIANTS = ['primary', 'ghost', 'quiet', 'danger'] as const
 
-function Buttons({ t, ...props }: { t: Dict } & Omit<React.ComponentProps<typeof Button>, 'variant'>) {
+function Buttons({ t, ...props }: { t: AdminDict } & Omit<React.ComponentProps<typeof Button>, 'variant'>) {
   const verbs = { primary: t.common.save, ghost: t.common.edit, quiet: t.common.cancel, danger: t.common.delete }
   return (
     <div className="flex flex-wrap gap-2">
@@ -349,7 +349,7 @@ function Buttons({ t, ...props }: { t: Dict } & Omit<React.ComponentProps<typeof
   )
 }
 
-function IconButtons({ t, disabled, busy }: { t: Dict; disabled?: boolean; busy?: boolean }) {
+function IconButtons({ t, disabled, busy }: { t: AdminDict; disabled?: boolean; busy?: boolean }) {
   return (
     <div className="flex gap-1">
       <IconButton glyph="pencil" label={t.common.edit} onClick={noop} disabled={disabled} busy={busy} />
@@ -359,14 +359,14 @@ function IconButtons({ t, disabled, busy }: { t: Dict; disabled?: boolean; busy?
   )
 }
 
-const LAMPS: [LampTone, (t: Dict) => string][] = [
+const LAMPS: [LampTone, (t: AdminDict) => string][] = [
   ['moss', (t) => t.labels.statuses.active],
   ['brass', (t) => t.labels.statuses.pending],
   ['vermillion', (t) => t.common.actionFailed],
   ['faint', (t) => t.labels.statuses.disabled],
 ]
 
-function Choice({ t, disabled }: { t: Dict; disabled?: boolean }) {
+function Choice({ t, disabled }: { t: AdminDict; disabled?: boolean }) {
   return (
     <Segmented
       label={t.browse.kind}
@@ -383,7 +383,7 @@ function Choice({ t, disabled }: { t: Dict; disabled?: boolean }) {
 }
 
 /** A field of each kind in one state: a year with its name, an order, a note. */
-function Fields({ t, state }: { t: Dict; state: 'rest' | 'filled' | 'disabled' | 'invalid' | 'hint' }) {
+function Fields({ t, state }: { t: AdminDict; state: 'rest' | 'filled' | 'disabled' | 'invalid' | 'hint' }) {
   const id = useId()
   const filled = state === 'filled' || state === 'disabled' || state === 'invalid'
   const invalid = state === 'invalid'
@@ -421,7 +421,7 @@ function Fields({ t, state }: { t: Dict; state: 'rest' | 'filled' | 'disabled' |
   )
 }
 
-function Switches({ t, disabled }: { t: Dict; disabled?: boolean }) {
+function Switches({ t, disabled }: { t: AdminDict; disabled?: boolean }) {
   return (
     <div className="flex items-center gap-3">
       <Toggle checked={false} label={t.browse.manualOnly} onChange={noop} disabled={disabled} />
@@ -430,7 +430,7 @@ function Switches({ t, disabled }: { t: Dict; disabled?: boolean }) {
   )
 }
 
-function PanelSample({ t, empty }: { t: Dict; empty?: boolean }) {
+function PanelSample({ t, empty }: { t: AdminDict; empty?: boolean }) {
   return (
     <Panel label={t.browse.filters}>
       <PanelHead
@@ -456,7 +456,7 @@ function PanelSample({ t, empty }: { t: Dict; empty?: boolean }) {
 }
 
 /** Two dialogs, each opened from its own column, in that column's theme and words. */
-function Dialogs({ t }: { t: Dict }) {
+function Dialogs({ t }: { t: AdminDict }) {
   const [open, setOpen] = useState<'question' | 'wide' | null>(null)
   const close = () => setOpen(null)
 
@@ -484,7 +484,7 @@ function Dialogs({ t }: { t: Dict }) {
       <Dialog
         size="lg"
         open={open === 'wide'}
-        title={t.admin.table.options}
+        title={t.table.options}
         onClose={close}
         footer={
           <Button variant="primary" onClick={close}>
@@ -505,7 +505,7 @@ function Dialogs({ t }: { t: Dict }) {
   )
 }
 
-function MenuSample({ t }: { t: Dict }) {
+function MenuSample({ t }: { t: AdminDict }) {
   return (
     <Menu
       label={t.common.more}
@@ -538,7 +538,7 @@ function MenuSample({ t }: { t: Dict }) {
 
 // Its cards are stand-ins, with nothing in them to focus: the row itself takes
 // the keyboard, as a shelf of nothing focusable must (`tabIndex`).
-function ShelfSample({ t }: { t: Dict }) {
+function ShelfSample({ t }: { t: AdminDict }) {
   return (
     <Shelf label={t.browse.title} tabIndex={0} listClassName="gap-3 pb-1">
       {FILMS.map((title) => (
@@ -551,7 +551,7 @@ function ShelfSample({ t }: { t: Dict }) {
   )
 }
 
-function columnsOf(t: Dict): Column[] {
+function columnsOf(t: AdminDict): Column[] {
   return [
     { id: 'title', label: t.browse.sortTitle, kind: 'primary', always: true, sort: 'asc' },
     { id: 'year', label: t.browse.year, sort: 'desc', align: 'right' },
@@ -578,7 +578,7 @@ function tableOf(columns: Column[], state: Partial<DataTableState> = {}): DataTa
 }
 
 /** Three works, as the plain register, or as the dense table in a given state. */
-function Works({ t, state }: { t: Dict; state?: Partial<DataTableState> }) {
+function Works({ t, state }: { t: AdminDict; state?: Partial<DataTableState> }) {
   const kind = (of: 'films' | 'series') => (of === 'series' ? t.browse.series : t.browse.films)
 
   if (!state) {
@@ -919,7 +919,7 @@ const GALLERIES: Gallery[] = [
     name: 'A page’s own index',
     about: 'A long page’s sections in a row that stays at the top. The section in view is marked as the reader scrolls, which a still page cannot show.',
     draw: () => {
-      const entries = (t: Dict) => [
+      const entries = (t: AdminDict) => [
         { id: 'styleguide-one', label: t.browse.title },
         { id: 'styleguide-two', label: t.browse.filters },
         { id: 'styleguide-three', label: t.nav.seasons },

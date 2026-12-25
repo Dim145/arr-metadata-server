@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { en } from '../../lib/lang/en'
-import { fr } from '../../lib/lang/fr'
+import { en as visitors } from '../../lib/lang/en'
+import { enAdmin } from '../../lib/lang/en.admin'
+import { fr as visiteurs } from '../../lib/lang/fr'
+import { frAdmin } from '../../lib/lang/fr.admin'
 import { describeDetail, localTime } from './Jobs'
+
+const en = { ...visitors, ...enAdmin }
+const fr = { ...visiteurs, ...frAdmin }
 
 describe('a time of day by the schedules’ clock', () => {
   const winter = new Date('2026-12-21T12:00:00Z')

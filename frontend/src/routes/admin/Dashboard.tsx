@@ -29,7 +29,7 @@ import { ApiError, api, query } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import * as fmt from '../../lib/format'
 import { useMe } from '../../lib/hooks'
-import { useI18n, type Dict } from '../../lib/i18n'
+import { useAdminI18n, type AdminDict } from '../../lib/i18n'
 import { providerName } from '../../lib/labels'
 import type {
   Errands,
@@ -46,7 +46,7 @@ import type {
 import { RunStatus } from './Jobs'
 
 export function Dashboard() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const me = useMe()
 
   const stats = useQuery({ queryKey: ['stats'], queryFn: () => api.get<Stats>('/stats') })
@@ -59,9 +59,9 @@ export function Dashboard() {
   return (
     <div className="mx-auto max-w-5xl">
       <header className="rise mb-8">
-        <Label>{t.admin.title}</Label>
+        <Label>{t.places.administration}</Label>
         <h1 className="mt-2 font-display text-3xl leading-tight font-medium text-bone sm:text-4xl">
-          {t.admin.dashboard}
+          {t.places.dashboard}
         </h1>
         <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">
           {t.admin.overview.lead}
@@ -146,7 +146,7 @@ function Metric({
   to?: string
   className?: string
 }) {
-  const { locale } = useI18n()
+  const { locale } = useAdminI18n()
 
   return (
     // Every figure starts at the top, so every one in a row sits at the same
@@ -194,7 +194,7 @@ interface Errand {
 }
 
 /** The errands that are true, in the order they are worth doing. */
-function errandLines(todo: Errands, k: Dict['admin']['overview'], locale: string): Errand[] {
+function errandLines(todo: Errands, k: AdminDict['admin']['overview'], locale: string): Errand[] {
   const all: Errand[] = [
     {
       key: 'failing',
@@ -292,7 +292,7 @@ function errandLines(todo: Errands, k: Dict['admin']['overview'], locale: string
  * once, as a thing that is true too.
  */
 function ToDo() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const k = t.admin.overview
 
   const todo = useQuery({
@@ -346,7 +346,7 @@ function ToDo() {
 
 /** The last handful of runs; the rest are a tap away. */
 function RecentRuns() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
 
   const jobs = useQuery({
     queryKey: ['jobs', 'recent'],
@@ -409,7 +409,7 @@ function RecentRuns() {
  * way into its editor. Nothing while no store is configured.
  */
 function MediaTile() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const m = t.admin.overview.media
   const status = useQuery({
     queryKey: ['media', 'status'],
@@ -495,7 +495,7 @@ function MediaTile() {
 
 /** Which door each client comes through, and what stands at it. */
 function Surfaces({ settings }: { settings?: Settings }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
 
   const rows: [string, string, string | undefined][] = [
     ['/v1/tvdb/*', 'Sonarr', settings?.arrPolicy],
@@ -556,7 +556,7 @@ function lockingOpen(): boolean {
  * folds to its title, and stays folded where the reader left it.
  */
 function Locking() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const [open, setOpen] = useState(lockingOpen)
   const body = useId()
 
@@ -623,7 +623,7 @@ const LOCKS_PER_REQUEST = 500
  * could not set.
  */
 function LocksFile() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const [busy, setBusy] = useState(false)
   const [outcome, setOutcome] = useState<{ tone: 'fine' | 'bad'; lines: string[] }>()
   const picker = useRef<HTMLInputElement>(null)
@@ -739,7 +739,7 @@ function LocksFile() {
 
 /** What the server is, holds, keeps and did last — for the administrator. */
 function HealthPanel() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const health = useQuery({
     queryKey: ['health'],
     queryFn: () => api.get<Health>('/admin/health'),
@@ -803,7 +803,7 @@ function HealthPanel() {
  * and found one — the server sends nothing otherwise.
  */
 function UpdateLine({ update }: { update: UpdateAvailable }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const published = update.publishedAt ? fmt.relative(update.publishedAt, locale) : undefined
 
   return (

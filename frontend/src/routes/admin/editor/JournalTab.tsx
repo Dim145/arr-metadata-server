@@ -33,7 +33,7 @@ import {
 import { ApiError, api, query, segment } from '../../../lib/api'
 import { cn } from '../../../lib/cn'
 import * as fmt from '../../../lib/format'
-import { useI18n, type Dict } from '../../../lib/i18n'
+import { useAdminI18n, type AdminDict } from '../../../lib/i18n'
 import { describeIdentity, providerName } from '../../../lib/labels'
 import type { ChangeCause, ChangeEntry, ChangeList, FieldRegistry, MediaItem } from '../../../lib/types'
 
@@ -55,7 +55,7 @@ export function JournalTab({
   registry: FieldRegistry
   onChanged: () => void
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const j = t.admin.editor.journal
   const queryClient = useQueryClient()
 
@@ -235,7 +235,7 @@ function Change({
   reverting: boolean
   onRevert: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const j = t.admin.editor.journal
   const words = { yes: t.common.yes, no: t.common.no }
   const place = placeOf(change.scope)
@@ -317,7 +317,7 @@ function Change({
 }
 
 /** A field's name in the reader's language, wherever it is; an episode's move, or its coming and going, in words. */
-function named(field: string, scope: string, registry: FieldRegistry, t: Dict): string {
+function named(field: string, scope: string, registry: FieldRegistry, t: AdminDict): string {
   const j = t.admin.editor.journal
   if (field === MOVED) return j.fields.number
   const kind = kindOf(scope, field)
@@ -329,7 +329,7 @@ function named(field: string, scope: string, registry: FieldRegistry, t: Dict): 
 }
 
 /** Who made a change, as a reader names them: a person by their name, a source by its own. */
-function whoIs(label: string, t: Dict): string {
+function whoIs(label: string, t: AdminDict): string {
   if (!label.includes(':') && label !== 'anonymous') return providerName(label)
   const { name, role } = describeIdentity(label, t)
   return role ? `${name} · ${role}` : name

@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { en } from '../../../lib/lang/en'
-import { fr } from '../../../lib/lang/fr'
+import { en as visitors } from '../../../lib/lang/en'
+import { enAdmin } from '../../../lib/lang/en.admin'
+import { fr as visiteurs } from '../../../lib/lang/fr'
+import { frAdmin } from '../../../lib/lang/fr.admin'
 import type { Orders } from '../../../lib/types'
 import { backSaid, numberingSaid } from './numbering'
+
+const en = { ...visitors, ...enAdmin }
+const fr = { ...visiteurs, ...frAdmin }
 
 type Numbering = Orders['numbering']
 

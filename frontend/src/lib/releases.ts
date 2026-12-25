@@ -2,12 +2,14 @@
  * A work's releases and ratings, country by country, read for one reader.
  *
  * The country is the reader's: the one they picked on a work's page to see
- * where it is watched, else the one the server answers them for (its
- * `tmdb.watchRegion`, else the language's), else the one the interface's
- * language names. The same rules as the server's, kept beside the page that
+ * where it is watched, else the one the server was told to answer them for
+ * (`tmdb.watchRegion`, set on their key or changed on the server), else the
+ * one the language they read in points to, else the one the server guessed
+ * from its own. The same rules as the server's, kept beside the page that
  * reads them: `MediaItem::certification_in` and `days_in` in Rust.
  */
 
+import { countryOf, type Lang } from './i18n'
 import type { CountryRelease, MediaItem, Me, ReleaseKind } from './types'
 
 /** Where the country a reader picked is kept, in this browser alone. */
@@ -28,9 +30,15 @@ export function pickedRegion(): string | undefined {
   }
 }
 
-/** The reader's country: picked, answered for, or the language's own. */
-export function readerRegion(me: Me | undefined, locale: string, picked = pickedRegion()): string {
-  return picked ?? countryCode(me?.region) ?? countryCode(locale.split(/[-_]/)[1]) ?? 'US'
+/**
+ * The reader's country: picked, set for them on the server, their language's,
+ * or the server's guess. A server left in English answers for the United
+ * States without anybody having said so: whoever reads it in French is shown
+ * France, rather than a country neither they nor its administrator chose.
+ */
+export function readerRegion(me: Me | undefined, lang: Lang, picked = pickedRegion(), tags?: readonly string[]): string {
+  const served = countryCode(me?.region)
+  return picked ?? (me?.regionChosen ? served : undefined) ?? countryOf(lang, tags) ?? served ?? 'US'
 }
 
 /** A country's name where the engine knows it; its code where it does not. */

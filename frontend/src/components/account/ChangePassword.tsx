@@ -47,16 +47,16 @@ export function ChangePassword() {
       }}
     >
       <p className="max-w-prose text-xs leading-relaxed text-bone-faint sm:col-span-2">
-        {t.admin.config.passwordTitle}. {t.admin.config.passwordBody}
+        {t.password.title}. {t.password.body}
       </p>
 
       <div className="sm:col-span-2">
         <FormField
-          label={t.admin.config.currentPassword}
+          label={t.password.current}
           htmlFor="current-password"
           error={
             wrongCurrent
-              ? t.admin.config.passwordWrong
+              ? t.password.wrong
               : change.isError
                 ? change.error.message
                 : undefined
@@ -74,9 +74,9 @@ export function ChangePassword() {
       </div>
 
       <FormField
-        label={t.admin.config.newPassword}
+        label={t.password.next}
         htmlFor="new-password"
-        hint={t.admin.config.passwordRule}
+        hint={t.password.rule}
       >
         <Input
           id="new-password"
@@ -90,9 +90,9 @@ export function ChangePassword() {
       </FormField>
 
       <FormField
-        label={t.admin.config.repeatPassword}
+        label={t.password.repeat}
         htmlFor="repeat-password"
-        error={mismatch ? t.admin.config.passwordMismatch : undefined}
+        error={mismatch ? t.password.mismatch : undefined}
       >
         <Input
           id="repeat-password"
@@ -111,7 +111,7 @@ export function ChangePassword() {
           disabled={change.isPending || mismatch || !current || next.length < 12}
         >
           {change.isPending ? <Spinner className="size-4" /> : <Glyph name="lock" className="size-4" />}
-          {t.admin.config.passwordSubmit}
+          {t.password.submit}
         </Button>
       </div>
     </form>

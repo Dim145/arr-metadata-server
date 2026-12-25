@@ -80,7 +80,10 @@ const GROUPS: &[Group] = &[
                 key: "tmdb.watchRegion",
                 text: "The country whose streaming, rental and purchase services a work's page \
                        lists, as an ISO 3166-1 alpha-2 code: `FR`, `US`. Like the language, it can \
-                       be set for a key or an address rule.",
+                       be set for a key or an address rule. Left at its first value, it gives way \
+                       on the site to the country of the language a reader has chosen, where that \
+                       language names one: see [Release dates and certifications by \
+                       country](data.md#release-dates-and-certifications-by-country).",
                 variables: &[],
                 first: Some(
                     "Its first value is the country of the starting language's tag — `fr-FR` \

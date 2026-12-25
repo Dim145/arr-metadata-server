@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
 import { api } from '../lib/api'
-import { useI18n } from '../lib/i18n'
+import { useAdminI18n } from '../lib/i18n'
 import type { Listeners } from '../lib/types'
 import { Button, ButtonLink, Chip, Glyph, Lamp, Panel, PanelHead, Skeleton } from './ui'
 
@@ -24,7 +24,7 @@ const COMPOSE = `services:
       - ./trust-ca.sh:/custom-cont-init.d/10-trust-arr-metadata-ca:ro`
 
 export function ListenersPanel({ delay }: { delay: number }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const l = t.admin.access.listeners
   const queryClient = useQueryClient()
   // What the copy button last did: copied, or left the text selected for

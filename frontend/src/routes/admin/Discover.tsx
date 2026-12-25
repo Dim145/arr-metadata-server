@@ -35,7 +35,7 @@ import {
 import { Artwork } from '../../components/media'
 import { api, query } from '../../lib/api'
 import { useMe } from '../../lib/hooks'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import { providerName } from '../../lib/labels'
 import type { Found, ImportLine, MediaItem, MediaKind, SourceRules } from '../../lib/types'
 import { ImportWizard } from './ImportWizard'
@@ -90,7 +90,7 @@ function lineOfFound(found: Found): ImportLine | undefined {
 }
 
 export function Discover() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const queryClient = useQueryClient()
   const me = useMe()
   const admin = me.data?.isAdmin ?? false
@@ -159,9 +159,9 @@ export function Discover() {
   return (
     <div className="mx-auto max-w-4xl">
       <header className="rise mb-8">
-        <Label>{t.admin.title}</Label>
+        <Label>{t.places.administration}</Label>
         <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">
-          {t.admin.discover}
+          {t.places.discover}
         </h1>
         <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">
           {many ? t.admin.wizard.intro : t.admin.intake.lead}
@@ -196,7 +196,7 @@ export function Discover() {
       {many ? <ImportWizard picked={picked} onClearPicked={() => setPicked([])} /> : (
       <>
 
-      <Panel label={t.admin.discover} className="rise mb-6" style={{ animationDelay: '60ms' }}>
+      <Panel label={t.places.discover} className="rise mb-6" style={{ animationDelay: '60ms' }}>
         <form
           className="grid gap-4 p-5 sm:grid-cols-[9rem_minmax(0,1fr)_7rem]"
           onSubmit={(event) => {
@@ -387,7 +387,7 @@ function Result({
   picked?: boolean
   onPick?: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
 
   const ids = [
     found.tmdbId ? `tmdb:${found.tmdbId}` : null,

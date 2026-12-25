@@ -20,7 +20,7 @@ import { useLocation, useNavigate } from 'react-router'
 import { Keys } from '../../../components/CommandPalette'
 import { Button, Dialog, Glyph, MENU_ITEM, Menu, Spinner } from '../../../components/ui'
 import { cn } from '../../../lib/cn'
-import { useI18n } from '../../../lib/i18n'
+import { useAdminI18n } from '../../../lib/i18n'
 import { guardLeaving } from '../../../lib/leave'
 import type { FieldDef } from '../../../lib/types'
 
@@ -135,7 +135,7 @@ interface NavigateEvent extends Event {
  * once every change is saved.
  */
 export function useLeaveGuard(count: number, save: () => Promise<boolean>, discard: () => void) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const l = t.admin.editor.leave
   const navigate = useNavigate()
   const location = useLocation()
@@ -275,7 +275,7 @@ export function SaveBar({
   onSave: (then?: 'next') => void
   onDiscard: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const s = t.admin.editor.save
   const [discarding, setDiscarding] = useState(false)
 

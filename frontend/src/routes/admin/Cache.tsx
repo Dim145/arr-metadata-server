@@ -28,7 +28,7 @@ import {
 import { ApiError, api } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import { bytes as fmtBytes, relative } from '../../lib/format'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import type { CacheFlushed, CacheReport, CacheSpace } from '../../lib/types'
 
 const SPACES: CacheSpace['id'][] = ['items', 'searches', 'lists', 'relay', 'sessions']
@@ -45,7 +45,7 @@ function percent(value: number, locale: string): string {
 }
 
 export function Cache() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const p = t.admin.cachePage
   const queryClient = useQueryClient()
   const [asking, setAsking] = useState(false)
@@ -156,7 +156,7 @@ export function Cache() {
   return (
     <div className="mx-auto max-w-5xl">
       <header className="rise mb-8">
-        <Label>{t.admin.title}</Label>
+        <Label>{t.places.administration}</Label>
         <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.admin.cacheNav}</h1>
         <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">{p.lead}</p>
       </header>

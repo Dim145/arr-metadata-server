@@ -36,7 +36,7 @@ import {
 } from '../../../components/ui'
 import { api, segment } from '../../../lib/api'
 import { cn } from '../../../lib/cn'
-import { useI18n } from '../../../lib/i18n'
+import { useAdminI18n } from '../../../lib/i18n'
 import { jobLabel, providerName, titleOrigin } from '../../../lib/labels'
 import type { Credit, MediaItem, PersonCard, ProvenanceReport } from '../../../lib/types'
 
@@ -73,7 +73,7 @@ type PanelProps = {
 /* ── Credits ──────────────────────────────────────────────────────────────── */
 
 function Credits({ work, onChanged, onRemove }: PanelProps) {
-  const { t, lang } = useI18n()
+  const { t, lang } = useAdminI18n()
   const c = t.admin.editor.children
   const e = t.admin.editor
   const p = t.admin.peoplePage
@@ -115,13 +115,13 @@ function Credits({ work, onChanged, onRemove }: PanelProps) {
     filter === 'all' ? true : filter === 'cast' ? credit.creditType === 'actor' : filter === 'crew' ? credit.creditType !== 'actor' : credit.isManual,
   )
   const roles = [
-    ['actor', c.actor],
-    ['director', c.director],
-    ['writer', c.writer],
-    ['producer', c.producer],
-    ['guest', c.guest],
+    ['actor', t.labels.creditType.actor],
+    ['director', t.labels.creditType.director],
+    ['writer', t.labels.creditType.writer],
+    ['producer', t.labels.creditType.producer],
+    ['guest', t.labels.creditType.guest],
     // The rest of the crew — a composer, an editor — its job kept as its part.
-    ['crew', c.crew],
+    ['crew', t.labels.creditType.crew],
   ] as const
 
   const castFilter = (
@@ -373,7 +373,7 @@ function Correction({
   onSave: (body: Record<string, unknown>) => void
   onCancel: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const c = t.admin.editor.children
   const [character, setCharacter] = useState(credit.characterName ?? '')
   const [place, setPlace] = useState(String(credit.sortOrder))
@@ -441,7 +441,7 @@ function Correction({
  * site's own tooltip.
  */
 function RecordLink({ id, name }: { id: string; name: string }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const label = t.admin.peoplePage.inPeople(name)
   const { trigger, tip } = useTooltip(label)
 
@@ -475,7 +475,7 @@ function FileUnder({
   onFiled: (name: string) => void
   onCancel: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const client = useQueryClient()
   const file = useMutation({
     mutationFn: async (person: PersonCard) => {
@@ -509,7 +509,7 @@ function FileUnder({
 /* ── Alternative titles ───────────────────────────────────────────────────── */
 
 function AlternativeTitles({ work, onChanged, onRemove }: PanelProps) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const c = t.admin.editor.children
   const p = t.admin.editor.peopleTab
   const [title, setTitle] = useState('')
@@ -651,7 +651,7 @@ function AlternativeTitles({ work, onChanged, onRemove }: PanelProps) {
  * "Show in", on the record, reads the work in one.
  */
 function Translations({ work, report }: { work: MediaItem; report?: ProvenanceReport }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.editor.peopleTab
   const translations = [...(work.translations ?? [])].sort((x, y) => x.language.localeCompare(y.language))
   const from = report?.provenance?.translations ?? {}

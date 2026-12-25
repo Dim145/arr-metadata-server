@@ -46,7 +46,7 @@ import {
 } from '../../components/ui'
 import { ApiError, api, segment } from '../../lib/api'
 import * as fmt from '../../lib/format'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import type { Backup as Archive, BackupList, BackupRestore as RestoreState } from '../../lib/types'
 
 /** What a door says while the server restores: the step it is at. */
@@ -86,7 +86,7 @@ async function askRestore(): Promise<Following | null> {
 }
 
 export function Backups() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const p = t.admin.backupsPage
   const queryClient = useQueryClient()
   const [notice, setNotice] = useState<string | null>(null)
@@ -193,8 +193,8 @@ export function Backups() {
   return (
     <div className="mx-auto max-w-6xl">
       <header className="rise mb-8">
-        <Label>{t.admin.title}</Label>
-        <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.admin.backupsNav}</h1>
+        <Label>{t.places.administration}</Label>
+        <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.places.backups}</h1>
         <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">{p.lead}</p>
       </header>
 
@@ -333,7 +333,7 @@ export function Backups() {
                 <span className="flex items-center gap-4">
                   {data.archives.length ? <TableOptions table={table} /> : null}
                   <Link to="/admin/jobs" className="label transition-colors duration-150 hover:text-vermillion">
-                    {t.admin.jobs}
+                    {t.places.jobs}
                   </Link>
                 </span>
               }
@@ -501,7 +501,7 @@ export function Backups() {
 
 /** Why an archive was made, and whether it is where it should be. */
 function Reason({ archive }: { archive: Archive }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.backupsPage
   return (
     <span className="flex flex-wrap items-center gap-1.5">
@@ -530,7 +530,7 @@ function Reason({ archive }: { archive: Archive }) {
 
 /** What an archive holds, as far as this database knows. */
 function Holds({ archive }: { archive: Archive }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const p = t.admin.backupsPage
   const engine = archive.engine ? (p.engines[archive.engine] ?? archive.engine) : null
   return (
@@ -557,7 +557,7 @@ function Actions({
   onDelete: (archive: Archive) => void
   onRestore: (archive: Archive) => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.backupsPage
   return (
     <span className="flex flex-wrap items-center justify-end gap-2">
@@ -583,7 +583,7 @@ function Actions({
 
 /** How the last restore went, when one was asked for. */
 function LastRestore({ state }: { state: RestoreState }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const p = t.admin.backupsPage
   const when = fmt.dateTime(state.finishedAt ?? state.startedAt, locale) ?? ''
   return (
@@ -604,7 +604,7 @@ function LastRestore({ state }: { state: RestoreState }) {
 
 /** A restore, followed from the page that started it. */
 function Follow({ following, onClose }: { following: Following; onClose: () => void }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const p = t.admin.backupsPage
 
   if (following.stage === 'signedOut') {
@@ -696,7 +696,7 @@ function Follow({ following, onClose }: { following: Following; onClose: () => v
 
 /** How many of the schedule's archives are kept: typed, then saved. */
 function Keep({ value, disabled, onSave }: { value: number; disabled: boolean; onSave: (keep: number) => void }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.backupsPage
   const [draft, setDraft] = useState(String(value))
   useEffect(() => setDraft(String(value)), [value])

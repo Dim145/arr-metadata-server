@@ -62,7 +62,7 @@ import {
 import { api, query, segment } from '../../../lib/api'
 import { cn } from '../../../lib/cn'
 import * as fmt from '../../../lib/format'
-import { useI18n, type Dict } from '../../../lib/i18n'
+import { useAdminI18n, type AdminDict } from '../../../lib/i18n'
 import { languageName, providerName, statusLabel, titleOrigin } from '../../../lib/labels'
 import { trailerPage } from '../../../lib/links'
 import type { FieldDef, Override, ProvenanceReport, ValueSource } from '../../../lib/types'
@@ -123,7 +123,7 @@ export function FieldRow({
   onEdit?: () => void
   onChanged: () => void
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const e = t.admin.editor
   const [editing, setEditing] = useState(false)
   const locks = useEditorLocks()
@@ -351,7 +351,7 @@ export function FieldRow({
 
 /** A field changed and not saved yet: brass, as what a person did, and said in words. */
 function Changed() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   return (
     <span className="inline-flex items-center gap-1.5 font-mono text-label font-medium tracking-[0.1em] text-brass uppercase">
       <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-brass" />
@@ -368,7 +368,7 @@ function Code({ children }: { children: ReactNode }) {
 }
 
 function Shown({ def, value, locked }: { def: FieldDef; value: unknown; locked: boolean }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const tone = locked ? 'text-bone' : 'text-bone-dim'
   const text = cn('text-sm leading-relaxed break-words', tone)
 
@@ -516,7 +516,7 @@ function Shown({ def, value, locked }: { def: FieldDef; value: unknown; locked: 
 
 /** The keywords, the first dozen and then the rest a press away. */
 function Keywords({ list }: { list: string[] }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const [all, setAll] = useState(false)
   const shown = all ? list : list.slice(0, 12)
 
@@ -572,7 +572,7 @@ function Editor({
   /** Close the box, the focus back on what opened it or left where it went. */
   onClose: (refocus: boolean) => void
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const e = t.admin.editor
   const drafts = useDrafts()
   // The draft as the box found it: what Escape puts back.
@@ -777,7 +777,7 @@ function unlisted(text: string): string[] {
 }
 
 /** What a stored value looks like in a box a person types into. */
-export function readable(value: unknown, t: Dict): string {
+export function readable(value: unknown, t: AdminDict): string {
   if (value === null || value === undefined) return ''
   if (Array.isArray(value)) return listed(value)
   if (typeof value === 'boolean') return value ? t.common.yes : t.common.no
@@ -828,6 +828,6 @@ export function parse(draft: string, def: FieldDef): unknown {
  * "SORT TITLE" and "RUNTIME (MINUTES)". Its own label is kept as the fallback
  * for a field added to the server before it is added here.
  */
-export function fieldLabel(def: FieldDef, t: Dict): string {
+export function fieldLabel(def: FieldDef, t: AdminDict): string {
   return (t.labels.fields as Record<string, string>)[def.name] ?? def.label
 }

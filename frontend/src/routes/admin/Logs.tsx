@@ -33,7 +33,7 @@ import { api, query } from '../../lib/api'
 import { useSettled } from '../../lib/debounce'
 import * as fmt from '../../lib/format'
 import { useTitle } from '../../lib/hooks'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import type { LogEntry, LogLevel, LogResponse } from '../../lib/types'
 
 /** How many of the newest lines a page shows. */
@@ -44,7 +44,7 @@ const SHOWN = ['error', 'warn', 'info', 'trace'] as const
 type Shown = (typeof SHOWN)[number]
 
 export function Logs() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   useTitle(t.admin.log.title)
 
   const [level, setLevel] = useState<Shown>('info')
@@ -69,7 +69,7 @@ export function Logs() {
   return (
     <div className="mx-auto max-w-6xl">
       <header className="rise mb-8">
-        <Label>{t.admin.title}</Label>
+        <Label>{t.places.administration}</Label>
         <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.admin.log.title}</h1>
         <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">
           {t.admin.log.lead(count(log.data?.capacity ?? 2000))}
@@ -186,7 +186,7 @@ export function Logs() {
  * the error reports leave the server.
  */
 function Standing({ log }: { log: LogResponse }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
 
   return (
     <dl className="rise mb-6 grid gap-x-8 gap-y-3 text-sm sm:grid-cols-3">
@@ -233,7 +233,7 @@ function Standing({ log }: { log: LogResponse }) {
 
 /** One line: when, how grave, what it said, and where it was said from. */
 function Line({ entry, onTrace }: { entry: LogEntry; onTrace: (trace: string) => void }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const trace = entry.traceId
 
   return (

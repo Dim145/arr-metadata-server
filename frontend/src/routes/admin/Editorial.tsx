@@ -17,7 +17,7 @@ import { NoteBody } from '../../components/ProgrammersNote'
 import { Button, Chip, Dialog, EmptyState, Glyph, Input, Label, Panel, PanelHead, Select, Skeleton, Textarea } from '../../components/ui'
 import { api, query, segment } from '../../lib/api'
 import { relative } from '../../lib/format'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import { describeIdentity, languageName } from '../../lib/labels'
 import { MAX_NOTE, plain, problem } from '../../lib/note'
 import type { EditorialNote, EditorialNotes, EditorialScope } from '../../lib/types'
@@ -40,7 +40,7 @@ export function pageOf(note: Pick<EditorialNote, 'scope' | 'key'>): string {
 }
 
 export function Editorial() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const p = t.admin.editorial
   const [scope, setScope] = useState<EditorialScope | ''>('')
   const [language, setLanguage] = useState('')
@@ -70,8 +70,8 @@ export function Editorial() {
   return (
     <div className="mx-auto max-w-5xl">
       <header className="rise mb-8">
-        <Label>{t.admin.title}</Label>
-        <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.admin.editorialNav}</h1>
+        <Label>{t.places.administration}</Label>
+        <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.places.editorial}</h1>
         <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">{p.lead}</p>
       </header>
 
@@ -128,7 +128,7 @@ export function Editorial() {
         />
       ) : null}
 
-      <Panel label={t.admin.editorialNav}>
+      <Panel label={t.places.editorial}>
         <PanelHead title={p.written} />
         {notes.isPending ? (
           <div className="space-y-3 p-5" aria-hidden>
@@ -225,7 +225,7 @@ export function Editorial() {
  * already written — and its text, with what it will look like beneath it.
  */
 function NoteForm({ note, onDone, onCancel }: { note?: EditorialNote; onDone: () => void; onCancel: () => void }) {
-  const { t, lang, locale } = useI18n()
+  const { t, lang, locale } = useAdminI18n()
   const p = t.admin.editorial
   const [scope, setScope] = useState<EditorialScope>(note?.scope ?? 'genre')
   const [key, setKey] = useState(note?.key ?? '')

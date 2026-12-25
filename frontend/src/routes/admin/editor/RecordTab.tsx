@@ -29,7 +29,7 @@ import {
 } from '../../../components/ui'
 import { api, query } from '../../../lib/api'
 import * as fmt from '../../../lib/format'
-import { useI18n } from '../../../lib/i18n'
+import { useAdminI18n } from '../../../lib/i18n'
 import { providerName } from '../../../lib/labels'
 import { seasonNumbers } from '../../../lib/media'
 import type { FieldDef, FieldRegistry, MediaItem, MediaKind, Override, ProvenanceReport, Snapshot, SyncSource, WorkProvenance } from '../../../lib/types'
@@ -96,7 +96,7 @@ export function RecordTab({
   onRefresh: () => void
   onChanged: () => void
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const e = t.admin.editor
   const [filter, setFilter] = useState<Filter>('all')
   const [otherOpen, setOtherOpen] = useState(false)
@@ -333,7 +333,7 @@ function Maintenance({
   givenLocks: number
   onChanged: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const e = t.admin.editor
   const m = e.maintenance
   const navigate = useNavigate()
@@ -478,7 +478,7 @@ function Maintenance({
  * whole; the episodes, one source's list with the others filling it in.
  */
 function Summaries({ work, provenance, sources }: { work: MediaItem; provenance: WorkProvenance; sources: SyncSource[] }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const o = t.admin.editor.origin
   const images = imagesSummary(provenance, t, locale)
   const spine = provenance.episodes
@@ -533,7 +533,7 @@ function Summaries({ work, provenance, sources }: { work: MediaItem; provenance:
  * series' documents run to megabytes.
  */
 function RawSnapshot({ itemId, provider, onClose }: { itemId: string; provider: string | null; onClose: () => void }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no')
 
   const raw = useQuery({

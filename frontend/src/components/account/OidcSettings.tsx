@@ -12,7 +12,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 import { api } from '../../lib/api'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import type { OidcConfiguration, OidcTest } from '../../lib/types'
 import { Button, Chip, FormField, Glyph, Input, Lamp, Panel, PanelHead, Skeleton, Spinner, Toggle } from '../ui'
 
@@ -35,7 +35,7 @@ function draftOf(config: OidcConfiguration): Draft {
 }
 
 export function OidcSettings({ number, delay }: { number: number; delay: number }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const o = t.admin.oidc
   const queryClient = useQueryClient()
 

@@ -49,7 +49,7 @@ import {
 import { ApiError, api, query, segment } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import * as fmt from '../../lib/format'
-import { useI18n, type Dict } from '../../lib/i18n'
+import { useAdminI18n, type AdminDict } from '../../lib/i18n'
 import type {
   WebhookDeliveries,
   WebhookDelivery,
@@ -60,7 +60,7 @@ import type {
   WebhookTest,
 } from '../../lib/types'
 
-type Words = Dict['admin']['notifications']
+type Words = AdminDict['admin']['notifications']
 
 /** The destinations, as every part of the page reads them: one query, shared. */
 const DESTINATIONS = ['notifications'] as const
@@ -92,7 +92,7 @@ function originOf(address: string): string | null {
 }
 
 export function Notifications() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const n = t.admin.notifications
   const queryClient = useQueryClient()
 
@@ -142,9 +142,9 @@ export function Notifications() {
   return (
     <div className="mx-auto max-w-5xl">
       <header className="rise mb-8">
-        <Label>{t.admin.title}</Label>
+        <Label>{t.places.administration}</Label>
         <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">
-          {t.admin.notificationsNav}
+          {t.places.notifications}
         </h1>
         <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">{n.lead}</p>
         <p className="mt-2 max-w-prose text-xs leading-relaxed text-bone-faint">{n.legacy}</p>
@@ -291,7 +291,7 @@ function DestinationRow({
   onSwitch: (enabled: boolean) => void
   switching: boolean
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const n = t.admin.notifications
   const test = useMutation({
     mutationFn: () => api.post<WebhookTest>(`/admin/notifications/${segment(destination.id)}/test`),
@@ -400,7 +400,7 @@ function Editor({
   onClose: () => void
   onSaved: (saved: WebhookDestination) => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const n = t.admin.notifications
 
   const [kind, setKind] = useState<WebhookKind>(destination?.kind ?? 'standard')
@@ -665,7 +665,7 @@ function IssuedSecret({
   issued: { name: string; secret: string }
   onDismiss: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const s = t.admin.notifications.issued
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null)
 
@@ -728,7 +728,7 @@ const LAMPS = { pending: 'brass', delivered: 'moss', failed: 'vermillion' } as c
  * every few seconds while something waits, since that is when it moves.
  */
 function DeliveryLog({ destination, onClose }: { destination: WebhookDestination; onClose: () => void }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const n = t.admin.notifications
   const l = n.log
   const queryClient = useQueryClient()
@@ -872,7 +872,7 @@ function DeliveryRow({
   replaying: boolean
   onReplay: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const n = t.admin.notifications
   const l = n.log
   const says: Record<string, string | undefined> = t.admin.trail.says

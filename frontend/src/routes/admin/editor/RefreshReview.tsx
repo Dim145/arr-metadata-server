@@ -14,7 +14,7 @@ import { useState } from 'react'
 
 import { Button, Dialog, Glyph, Skeleton, Spinner } from '../../../components/ui'
 import { ApiError, api, query, segment } from '../../../lib/api'
-import { useI18n, type Dict } from '../../../lib/i18n'
+import { useAdminI18n, type AdminDict } from '../../../lib/i18n'
 import { providerName } from '../../../lib/labels'
 import type { FieldChange, FieldRegistry, MediaItem, RefreshPreview } from '../../../lib/types'
 
@@ -36,7 +36,7 @@ export function RefreshReview({
   /** The refresh in earnest: what the masthead's button did before it asked first. */
   onRefresh: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const r = t.admin.editor.review
   const [locking, setLocking] = useState<Set<string>>(() => new Set())
 
@@ -161,7 +161,7 @@ function Proposed({
   locked: boolean
   onLock: (on: boolean) => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const r = t.admin.editor.review
   const words = { yes: t.common.yes, no: t.common.no }
   const place = placeOf(change.scope)
@@ -206,7 +206,7 @@ function Proposed({
 }
 
 /** A value's name, as the journal names it. */
-function named(change: FieldChange, registry: FieldRegistry, t: Dict): string {
+function named(change: FieldChange, registry: FieldRegistry, t: AdminDict): string {
   const j = t.admin.editor.journal
   if (change.field === MOVED) return j.fields.number
   const kind = kindOf(change.scope, change.field)

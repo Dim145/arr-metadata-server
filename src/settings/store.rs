@@ -164,6 +164,27 @@ impl Store {
         self.at(Scope::Server, "", key)
     }
 
+    /// Whether the value that applies was somebody's choice: set for the
+    /// caller's key or address, or changed at the server's scope from what
+    /// the environment or the code gave it at the start.
+    ///
+    /// A value put by hand to what it already began as cannot be told from
+    /// one nobody touched, and is taken for the latter — which is what the
+    /// interface shows of it too.
+    pub fn chosen(&self, key: &str, client: Option<&str>, peer: Option<&str>) -> bool {
+        let narrower = [(Scope::Peer, peer), (Scope::Client, client)];
+        if narrower
+            .into_iter()
+            .any(|(scope, id)| id.is_some_and(|id| self.at(scope, id, key).is_some()))
+        {
+            return true;
+        }
+        match self.at(Scope::Server, "", key) {
+            Some(value) => self.defaults.read().get(key) != Some(&value),
+            None => false,
+        }
+    }
+
     pub fn bool_at(&self, key: &str, client: Option<&str>, peer: Option<&str>) -> Option<bool> {
         self.resolve(key, client, peer).and_then(|v| v.parse().ok())
     }
@@ -390,6 +411,43 @@ mod tests {
         assert!(own.iter().all(|setting| setting.default.is_none()));
         let shape = serde_json::to_value(own.first().expect("a setting a key may answer")).unwrap();
         assert!(shape.get("default").is_none(), "{shape}");
+    }
+
+    #[tokio::test]
+    async fn a_country_nobody_chose_is_told_from_one_somebody_did() {
+        let state = crate::api::native::testing::server().await;
+        let key = "tmdb.watchRegion";
+        let chosen = |client, peer| state.settings.chosen(key, client, peer);
+        let set = async |scope, id: &str, value: &str| {
+            state
+                .settings
+                .set(scope, id, key, value, Some("admin:x"))
+                .await
+                .expect("set");
+        };
+
+        // What the server began with came from its language.
+        assert!(state.settings.resolve(key, None, None).is_some());
+        assert!(!chosen(None, None));
+
+        // A key's own country is a choice, for that key alone.
+        set(Scope::Client, "abroad", "BE").await;
+        assert!(chosen(Some("abroad"), None));
+        assert!(!chosen(Some("home"), None));
+        assert!(!chosen(None, None));
+        set(Scope::Peer, "office", "CH").await;
+        assert!(chosen(None, Some("office")));
+
+        // So is the server's, once changed; put back, it is not any more.
+        let began = state.settings.at(Scope::Server, "", key).expect("seeded");
+        set(Scope::Server, "", "PT").await;
+        assert!(chosen(None, None));
+        assert!(chosen(Some("home"), Some("elsewhere")));
+        set(Scope::Server, "", &began).await;
+        assert!(!chosen(None, None));
+
+        // A setting nobody ever gave a value was chosen by nobody.
+        assert!(!state.settings.chosen("no.such.setting", None, None));
     }
 
     #[test]

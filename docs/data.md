@@ -61,6 +61,13 @@ setting `tmdb.watchRegion` as it stands for them — on the server, on their key
 of the address they call from — else the country of their language (`fr-FR` is `FR`). It is
 what `GET /api/v1/auth/me` says as `region`.
 
+The setting has a value from the first start, taken from the server's language: `US` on a server
+left in English. Nobody chose that one, and `GET /api/v1/auth/me` says so (`regionChosen` is
+`false`): the site then goes by the language its reader has chosen, where it names a country.
+Read in French, it is `FR`, or the country the browser names beside it (`fr-CA` is `CA`); read in
+English, which is no one country's, it stays the server's. A country set for a key or an address,
+or changed on the server, always stands. Any other client is answered for `region` as given.
+
 ## The schedule
 
 `GET /api/v1/calendar` lists what airs and what comes out in a window of at most 62 days

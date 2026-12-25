@@ -13,7 +13,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { Button, Dialog, Glyph, Spinner, type GlyphName } from '../../../components/ui'
 import { api } from '../../../lib/api'
 import { cn } from '../../../lib/cn'
-import { useI18n } from '../../../lib/i18n'
+import { useAdminI18n } from '../../../lib/i18n'
 import type { MediaItem } from '../../../lib/types'
 
 /** The sections of the editor, in the order the tabs show them: the journal of what changed last. */
@@ -66,7 +66,7 @@ export function Count({ children, className }: { children: ReactNode; className?
 
 /** How many locks something carries, in brass, with the padlock beside it. */
 export function LockBadge({ n, className }: { n: number; className?: string }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   if (!n) return null
   return (
     <span className={cn('inline-flex items-center gap-1 font-mono text-label font-medium text-brass tabular-nums', className)}>
@@ -142,7 +142,7 @@ export function AddForm({
   submitLabel?: string
   className?: string
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
 
@@ -205,7 +205,7 @@ export type Target = { path: string; label: string }
  * only name what they are and which route forgets them.
  */
 export function useRemove(item: MediaItem, onChanged: () => void) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const queryClient = useQueryClient()
   const [removing, setRemoving] = useState<Target | null>(null)
 
@@ -248,7 +248,7 @@ export function useRemove(item: MediaItem, onChanged: () => void) {
 
 /** A hand-added row's mark and its way out, at the end of the row. */
 export function Yours({ onRemove }: { onRemove?: () => void }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   return (
     <span className="flex shrink-0 items-center gap-1">
       <span className="inline-flex items-center gap-1.5 rounded-full border border-brass-deep px-2.5 py-1 font-mono text-label font-medium tracking-[0.12em] text-brass uppercase">

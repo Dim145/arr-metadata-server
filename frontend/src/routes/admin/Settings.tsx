@@ -45,7 +45,7 @@ import {
 import { KometaExport } from '../../components/Exports'
 import { ApiError, api, query } from '../../lib/api'
 import { cn } from '../../lib/cn'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import type { ExportStarted, JobsResponse, Settings as Config } from '../../lib/types'
 
 /** The groups of settings the page draws, in the order it draws them. */
@@ -67,7 +67,7 @@ function pastSixMonths(valueOf: (key: string) => string | undefined): string[] {
 }
 
 export function Settings() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const c = t.admin.config
   // What was typed to find a setting by, and whether only the changed ones are wanted.
   const [term, setTerm] = useState('')
@@ -119,9 +119,9 @@ export function Settings() {
   return (
     <div className="mx-auto max-w-4xl">
       <header className="rise mb-8">
-        <Label>{t.admin.title}</Label>
+        <Label>{t.places.administration}</Label>
         <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">
-          {t.admin.settings}
+          {t.places.settings}
         </h1>
         <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">
           {t.admin.config.lead}
@@ -245,7 +245,7 @@ export function Settings() {
               to="/admin/jobs"
               className="label -my-2 inline-flex min-h-11 items-center transition-colors duration-150 hover:text-vermillion"
             >
-              {t.admin.jobs}
+              {t.places.jobs}
             </Link>
           }
         />
@@ -289,7 +289,7 @@ export function Settings() {
             to="/admin/account"
             className="inline-flex min-h-11 items-center gap-1.5 text-vermillion transition-colors duration-150 hover:text-vermillion-bright"
           >
-            {t.admin.account}
+            {t.places.account}
             <Glyph name="chevronRight" className="size-3.5" />
           </Link>
         </p>
@@ -364,7 +364,7 @@ export function Settings() {
                 to="/admin/access"
                 className="inline-flex min-h-11 items-center gap-1.5 text-vermillion transition-colors duration-150 hover:text-vermillion-bright"
               >
-                {t.admin.accessPage}
+                {t.places.access}
                 <Glyph name="chevronRight" className="size-3.5" />
               </Link>
             </p>
@@ -389,7 +389,7 @@ function exportCounts(detail: string | null | undefined) {
  * record. One that ended before the visit is the jobs page's to tell.
  */
 function NfoExport() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const queryClient = useQueryClient()
 
   const run = useMutation({
@@ -481,7 +481,7 @@ function NfoExport() {
 }
 
 function ClearCache() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const clear = useMutation({ mutationFn: () => api.post('/cache/clear') })
 
   return (
@@ -518,7 +518,7 @@ function ClearCache() {
  * on.
  */
 function Webhooks({ delay }: { delay: number }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const w = t.admin.config.webhooks
 
   return (

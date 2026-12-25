@@ -5,14 +5,13 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useState } from 'react'
-import { Link } from 'react-router'
 
 import { CompanyLine } from '../../components/companies'
 import { ExternalLink } from '../../components/elsewhere'
 import { Field, Genre, Glyph, Panel, PanelHead, Select } from '../../components/ui'
 import { ApiError, api, query } from '../../lib/api'
 import { cn } from '../../lib/cn'
-import { companyPath, genrePath } from '../../lib/facets'
+import { genrePath } from '../../lib/facets'
 import * as fmt from '../../lib/format'
 import { useI18n } from '../../lib/i18n'
 import { languageName, listedGenres, providerName, statusLabel } from '../../lib/labels'
@@ -46,10 +45,10 @@ export function Record({ item, region }: { item: MediaItem; region: string }) {
   const onlyStudio =
     companies.length === 1 && companies[0]!.toLocaleLowerCase(locale) === item.studio?.toLocaleLowerCase(locale)
   const countries = (item.productionCountries ?? []).map((code) => countryName(code, locale))
-  // The network and the studio, as the work names them — locks and all —
-  // each the way to its page where a company of that name is credited in
-  // that role. The production companies are listed with their logos under
-  // the record, where there are any.
+  // The company a network's or a studio's name is, as the work names it —
+  // locks and all — where one of that name is credited in that role: it is
+  // then listed with its logo under the record, as the production companies
+  // are.
   const credited = item.companies ?? []
   const entity = (name: string | undefined, roles: CompanyRole[]): Company | undefined => {
     const wanted = name?.trim().toLocaleLowerCase(locale)
@@ -58,19 +57,12 @@ export function Record({ item, region }: { item: MediaItem; region: string }) {
       (c) => roles.includes(c.role) && c.company.id && c.company.name.trim().toLocaleLowerCase(locale) === wanted,
     )?.company
   }
-  const linked = (name: string | undefined, company: Company | undefined): ReactNode =>
-    name && company?.id ? (
-      <Link
-        to={companyPath(company.id)}
-        className="underline decoration-rule-bright underline-offset-4 transition-colors duration-150 hover:text-vermillion hover:decoration-vermillion"
-      >
-        {name}
-      </Link>
-    ) : (
-      name
-    )
   const listedBelow = credited.some((c) => c.role === 'production')
+  const network = entity(item.network, ['network'])
+  const studio = entity(item.studio, ['studio', 'production'])
 
+  // Named under the title, and with its logo in the panel below where a
+  // company of that name is credited: a third time here says nothing.
   const rows: [string, ReactNode, string?][] = [
     [t.work.status, statusLabel(item.status, t)],
     [
@@ -80,8 +72,8 @@ export function Record({ item, region }: { item: MediaItem; region: string }) {
     ],
     [t.work.lastAired, item.kind === 'series' ? fmt.longDate(item.lastAired, locale) : undefined],
     [t.work.runtime, fmt.runtime(item.runtime, locale)],
-    [t.work.network, linked(item.network, entity(item.network, ['network']))],
-    [t.work.studio, linked(item.studio, entity(item.studio, ['studio', 'production']))],
+    [t.work.network, network ? undefined : item.network],
+    [t.work.studio, studio ? undefined : item.studio],
     [t.work.companies, onlyStudio || !companies.length || listedBelow ? undefined : fmt.list(companies, locale)],
     [t.work.countries, countries.length ? fmt.list(countries, locale) : undefined],
     [t.work.certification, rated?.certification, rated?.country ? countryName(rated.country, locale) : undefined],
@@ -172,7 +164,8 @@ export function ratedIn(item: MediaItem, region: string): { certification: strin
 /**
  * When the work came out in each country, and the rating it carries there:
  * the reader's country, then every other a press away — a film shown in
- * forty countries is forty lines nobody came for.
+ * forty countries is forty lines nobody came for. The rating of the reader's
+ * own is on the plate and in the record, and is not said a third time.
  */
 export function Releases({ item, region }: { item: MediaItem; region: string }) {
   const { t, locale } = useI18n()
@@ -187,27 +180,29 @@ export function Releases({ item, region }: { item: MediaItem; region: string }) 
     release.releaseType ? (t.work.releaseKind[release.releaseType] ?? release.releaseType) : t.work.released
 
   const title = item.kind === 'movie' ? t.work.releases : t.work.certifications
+  if (!own.length && rating && !others.length) return null
 
   return (
     <Panel label={title}>
       <PanelHead title={title} />
-      <p className="label px-5 pt-3.5">{name}</p>
-      {rating || own.length ? (
-        <dl className="divide-y divide-rule">
-          {rating ? <Field label={t.work.certification}>{rating}</Field> : null}
-          {own.map((release, index) => (
-            <Field key={`${release.releaseType}-${release.date}-${index}`} label={kind(release)} hint={release.note}>
-              {fmt.longDate(release.date, locale)}
-            </Field>
-          ))}
-        </dl>
-      ) : (
-        <p className="px-5 py-2.5 text-sm text-bone-faint">
+      {own.length ? (
+        <>
+          <p className="label px-5 pt-3.5">{name}</p>
+          <dl className="divide-y divide-rule">
+            {own.map((release, index) => (
+              <Field key={`${release.releaseType}-${release.date}-${index}`} label={kind(release)} hint={release.note}>
+                {fmt.longDate(release.date, locale)}
+              </Field>
+            ))}
+          </dl>
+        </>
+      ) : rating ? null : (
+        <p className="px-5 pt-3.5 pb-2.5 text-sm text-bone-faint">
           {item.kind === 'movie' ? t.work.noneIn(name) : t.work.unratedIn(name)}
         </p>
       )}
       {others.length ? (
-        <div className="border-t border-rule px-5 py-2">
+        <div className={cn('px-5 py-2', (own.length || !rating) && 'border-t border-rule')}>
           <button
             type="button"
             aria-expanded={all}
@@ -387,9 +382,9 @@ const FOLDED_PROVIDERS = 4
  * read by the page too, which offers the way there only where there is one.
  * The same query, so it is asked once.
  */
-export function useWatch(id: string | undefined, region: string | undefined) {
+export function useWatch(id: string | undefined, region: string) {
   return useQuery({
-    queryKey: ['watch', id, region ?? ''],
+    queryKey: ['watch', id, region],
     queryFn: () => api.get<WhereToWatchData>(`/items/${id}/watch${query({ region })}`),
     enabled: Boolean(id),
     retry: false,
@@ -407,21 +402,20 @@ const WATCH_GROUPS = ['flatrate', 'free', 'ads', 'rent', 'buy'] as const
 /**
  * The services carrying the work in a country, as TMDB lists them from
  * JustWatch — named beside the data, as TMDB's terms ask. The country is
- * the reader's own setting, then the language's; any other TMDB knows of
- * can be picked. Absent altogether where there is no TMDB key, or nothing.
+ * the reader's (`readerRegion`); any other TMDB knows of can be picked.
+ * Absent altogether where there is no TMDB key, or nothing.
  */
 export function WhereToWatch({
   item,
-  picked,
+  region,
   onPick,
 }: {
   item: MediaItem
-  /** The country the reader picked here, if they did. */
-  picked: string | undefined
+  /** The reader's country, or the one they picked here. */
+  region: string
   onPick: (code: string | undefined) => void
 }) {
   const { t, locale } = useI18n()
-  const region = picked
   // The groups opened out past their first four, by name.
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set())
   const toggle = (group: string) =>
@@ -445,7 +439,7 @@ export function WhereToWatch({
   // A remembered country the server no longer takes is forgotten, and the
   // panel asked for again without it, rather than staying away for good.
   useEffect(() => {
-    if (region && watch.error instanceof ApiError && watch.error.status === 400) {
+    if (watch.error instanceof ApiError && watch.error.status === 400) {
       try {
         localStorage.removeItem(REGION_KEY)
       } catch {
@@ -453,7 +447,7 @@ export function WhereToWatch({
       }
       onPick(undefined)
     }
-  }, [region, watch.error, onPick])
+  }, [watch.error, onPick])
   if (!watch.data) return null
   const data = watch.data
   const groups = WATCH_GROUPS.filter((group) => data[group].length)

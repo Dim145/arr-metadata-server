@@ -7384,6 +7384,13 @@ export interface components {
              *     What a work's page dates and rates it by, and where it is watched.
              */
             region?: string | null;
+            /**
+             * @description Whether that country was chosen — set for this key or this address,
+             *     or changed on the server from the one its language gave it. Where it
+             *     was not, it is no more than a guess made from the server's language,
+             *     and a page may go by its reader's own instead.
+             */
+            regionChosen: boolean;
         };
         /** @description The signed-in person, as the interface needs them on every page. */
         MeUser: {

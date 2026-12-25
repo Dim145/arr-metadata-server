@@ -52,10 +52,10 @@ import { ApiError, api, query } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import { useSettled } from '../../lib/debounce'
 import * as fmt from '../../lib/format'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import { describeIdentity, providerName } from '../../lib/labels'
 import { useTaskBoard, type Following } from '../../lib/taskStream'
-import type { Dict } from '../../lib/i18n'
+import type { AdminDict } from '../../lib/i18n'
 import type {
   ImportRule,
   Job,
@@ -103,7 +103,7 @@ const Live = createContext(false)
  * they are read back here; anything else is shown as it came. `locale`
  * writes an archive's size as the reader counts bytes.
  */
-export function describeDetail(detail: string | null | undefined, t: Dict, locale: string): string {
+export function describeDetail(detail: string | null | undefined, t: AdminDict, locale: string): string {
   if (!detail) return ''
   const s = t.admin.tasks.summaries
   const n = (text: string | undefined) => Number(text ?? 0)
@@ -239,7 +239,7 @@ export function localTime(hhmm: string, timeZone: string, locale: string, today 
 }
 
 export function Jobs() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const { tasks, following } = useTaskBoard()
   const running = tasks.data?.some((task) => task.running) ?? false
   const live = following === 'live'
@@ -256,8 +256,8 @@ export function Jobs() {
     <Live.Provider value={live}>
       <div className="mx-auto max-w-6xl">
         <header className="rise mb-8">
-          <Label>{t.admin.title}</Label>
-          <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.admin.jobs}</h1>
+          <Label>{t.places.administration}</Label>
+          <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.places.jobs}</h1>
           <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">{t.admin.tasks.lead}</p>
           <FollowingLamp following={following} />
         </header>
@@ -289,7 +289,7 @@ export function Jobs() {
 
 /** How the cards are followed, said once and quietly. */
 function FollowingLamp({ following }: { following: Following }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   return (
     <p role="status" className="mt-3 flex items-center gap-2 text-xs text-bone-faint">
       <Lamp tone={following === 'live' ? 'moss' : 'faint'}>
@@ -302,7 +302,7 @@ function FollowingLamp({ following }: { following: Following }) {
 /* ── One task ─────────────────────────────────────────────────────────────── */
 
 function TaskCard({ task, delay }: { task: Task; delay: number }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const k = t.admin.tasks
   const queryClient = useQueryClient()
   const [confirming, setConfirming] = useState(false)
@@ -520,7 +520,7 @@ function TaskCard({ task, delay }: { task: Task; delay: number }) {
 }
 
 /** A schedule in a few words: its window, or its expression, and whose clock it goes by. */
-function scheduleWords(schedule: TaskSchedule, k: Dict['admin']['tasks']): string {
+function scheduleWords(schedule: TaskSchedule, k: AdminDict['admin']['tasks']): string {
   const zone = schedule.timeZone ?? 'UTC'
   if (schedule.kind === 'window') return k.when.window(schedule.from ?? '', schedule.to ?? '', zone)
   return k.when.cron(schedule.cron ?? '', zone)
@@ -531,7 +531,7 @@ function scheduleWords(schedule: TaskSchedule, k: Dict['admin']['tasks']): strin
  * know how many there are is a bar that only says it is working.
  */
 function RunProgress({ task, name }: { task: Task; name: string }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const k = t.admin.tasks
   const progress = task.progress
   const total = progress?.total ?? undefined
@@ -583,7 +583,7 @@ type ScheduleKind = 'own' | 'window' | 'cron'
  * schedule — before anything is kept.
  */
 function ScheduleDialog({ task, name, open, onClose }: { task: Task; name: string; open: boolean; onClose: () => void }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const k = t.admin.tasks.when
   const queryClient = useQueryClient()
   const ids = useId()
@@ -734,7 +734,7 @@ function ScheduleDialog({ task, name, open, onClose }: { task: Task; name: strin
 const PAGE = 50
 
 function History({ polling, live, ruleNames }: { polling: boolean; live: boolean; ruleNames: Record<string, string> }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const k = t.admin.tasks
   const [kind, setKind] = useState('')
   const [status, setStatus] = useState('')
@@ -965,7 +965,7 @@ export function JobTable({
   ruleNames?: Record<string, string>
   table: DataTableState
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const k = t.admin.tasks
   const queryClient = useQueryClient()
   // The run whose detail is open, under its row: one at a time.
@@ -1024,7 +1024,7 @@ export function JobTable({
           {again.error instanceof ApiError ? again.error.message : t.common.error}
         </p>
       ) : null}
-      <DataTable table={table} label={t.admin.jobs} onOpen={toggle}>
+      <DataTable table={table} label={t.places.jobs} onOpen={toggle}>
         <THead>
           <Th column="when" />
           <Th column="status" />
@@ -1134,7 +1134,7 @@ export function JobTable({
 
 /** A day's name, and how many of the runs shown under it failed, if any did. */
 function DayHeading({ day, jobs }: { day: string; jobs: Job[] }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const failed = jobs.filter((job) => job.status === 'failed').length
 
   return (
@@ -1154,7 +1154,7 @@ function DayHeading({ day, jobs }: { day: string; jobs: Job[] }) {
  * short, when it began and ended, and each work it took with how it went.
  */
 export function JobDetailPanel({ job }: { job: Job }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const k = t.admin.tasks
 
   const live = useContext(Live)
@@ -1253,7 +1253,7 @@ export function JobDetailPanel({ job }: { job: Job }) {
 
 /** How a run's work on one entry ended, as a glyph and a word. */
 function EntryOutcome({ outcome }: { outcome: JobEntry['outcome'] }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const word = t.admin.tasks.outcomes[outcome] ?? outcome
   if (outcome === 'failed') {
     return (
@@ -1281,7 +1281,7 @@ function EntryOutcome({ outcome }: { outcome: JobEntry['outcome'] }) {
 
 /** Status as a glyph, a word and a colour, in that order of importance. */
 export function RunStatus({ status }: { status: Job['status'] }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
 
   if (status === 'failed') {
     return (

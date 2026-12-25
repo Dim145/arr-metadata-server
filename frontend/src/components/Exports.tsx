@@ -14,7 +14,7 @@ import { Link } from 'react-router'
 
 import { ApiError, api, query } from '../lib/api'
 import { cn } from '../lib/cn'
-import { useI18n } from '../lib/i18n'
+import { useAdminI18n } from '../lib/i18n'
 import type { ExportStarted } from '../lib/types'
 import { Button, Glyph, Spinner } from './ui'
 
@@ -66,7 +66,7 @@ function save(name: string, text: string) {
  * library holding one kind — each downloaded when it has something to say.
  */
 export function KometaExport() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const e = t.admin.exports
   const [busy, setBusy] = useState<Kind | null>(null)
   const [outcome, setOutcome] = useState<Outcome>()
@@ -136,7 +136,7 @@ export function KometaExport() {
  * Jobs, where the run says what it wrote.
  */
 export function SelectionNfo({ listId }: { listId: string }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const e = t.admin.exports
   const queryClient = useQueryClient()
 

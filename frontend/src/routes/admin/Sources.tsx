@@ -27,7 +27,7 @@ import { api } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import * as fmt from '../../lib/format'
 import { useMe } from '../../lib/hooks'
-import { useI18n, type Dict } from '../../lib/i18n'
+import { useAdminI18n, type AdminDict } from '../../lib/i18n'
 import { providerName } from '../../lib/labels'
 import type { Dataset, MalReach, SourceRule, SourceRules } from '../../lib/types'
 
@@ -74,7 +74,7 @@ function markOf(row: SourceRule, provider: string): Mark {
   return at === 0 ? { kind: 'first' } : { kind: 'rank', rank: at + 1 }
 }
 
-function spoken(mark: Mark, t: Dict): string {
+function spoken(mark: Mark, t: AdminDict): string {
   const c = t.admin.sourcesPage.cell
   switch (mark.kind) {
     case 'first':
@@ -97,7 +97,7 @@ function spoken(mark: Mark, t: Dict): string {
  * ways in answers; which were passed over and which serves when another
  * does; that none answers when none does.
  */
-function reachNote(reach: MalReach | undefined, t: Dict): { text: string; none: boolean } | null {
+function reachNote(reach: MalReach | undefined, t: AdminDict): { text: string; none: boolean } | null {
   if (!reach) return null
   const r = t.admin.sourcesPage.reach
   if (!reach.serving) return { text: r.none, none: true }
@@ -134,7 +134,7 @@ function MarkGlyph({ mark }: { mark: Mark }) {
 }
 
 export function Sources() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.sourcesPage
 
   const rules = useQuery({
@@ -147,8 +147,8 @@ export function Sources() {
   return (
     <div className="mx-auto max-w-6xl">
       <header className="rise mb-8">
-        <Label>{t.admin.title}</Label>
-        <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.admin.sourcesNav}</h1>
+        <Label>{t.places.administration}</Label>
+        <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.places.sources}</h1>
         <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">{p.lead}</p>
       </header>
 
@@ -204,7 +204,7 @@ export function Sources() {
  * run that lands moves it while the page is open.
  */
 function Datasets() {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const p = t.admin.sourcesPage.datasets
   const me = useMe()
   const admin = Boolean(me.data?.isAdmin)
@@ -279,7 +279,7 @@ function Datasets() {
 
 /** Each source's terms of use, in a line, with the way to the whole of them. */
 function Terms() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.sourcesPage.terms
 
   return (
@@ -339,7 +339,7 @@ const ARROW =
  * beside the arrows rather than instead of them.
  */
 function Order({ rules }: { rules: SourceRules }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.sourcesPage
   const o = p.reorder
   const queryClient = useQueryClient()
@@ -563,7 +563,7 @@ function Order({ rules }: { rules: SourceRules }) {
 }
 
 function Matrix({ rules }: { rules: SourceRules }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.sourcesPage
   const providers = rules.providers
 

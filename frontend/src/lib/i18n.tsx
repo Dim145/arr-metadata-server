@@ -11,13 +11,21 @@
  * wanted: the reader's before anything is drawn (`main.tsx` waits for it), any
  * other once it is chosen. Both used to be in the first bundle: a quarter of
  * a megabyte of words sent to every visitor, who reads one language of them.
+ *
+ * And each is in two halves: what a visitor reads, and what the
+ * administration says (`lang/en.admin.ts`), four fifths of it, which only its
+ * own screens fetch. `useI18n` is the first, `useAdminI18n` both.
  */
 
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import type { Dict, Translation } from './lang/en'
+import type { DeepPartial, Dict, Translation } from './lang/en'
+import type { AdminWords } from './lang/en.admin'
 
 export type { Dict, Translation } from './lang/en'
+
+/** What the administration reads: the visitor's words, and its own. */
+export type AdminDict = Dict & AdminWords
 
 /** A language's words: the whole dictionary, or a translation English completes. */
 type Words = { whole: Dict } | { part: Translation }
@@ -28,8 +36,17 @@ interface Language {
   name: string
   /** The BCP-47 tag Intl formats dates and numbers with, and the server's `?language=`. */
   locale: string
+  /**
+   * The country whoever reads it is most likely in, for what differs from one
+   * to the next: a film's day in cinemas, its rating, the services carrying
+   * it. Only where the language says as much: English is read everywhere, and
+   * a server run in Lyon is no less in France for being read in it.
+   */
+  country?: string
   /** Its words, fetched the first time the language is wanted. */
   words: () => Promise<Words>
+  /** The administration's, fetched with its screens; English's where the language has none. */
+  admin?: () => Promise<{ whole: AdminWords } | { part: DeepPartial<AdminWords> }>
 }
 
 /**
@@ -37,8 +54,19 @@ interface Language {
  * The toggles list these; the browser's preference is matched against them.
  */
 export const LANGUAGES = {
-  en: { name: 'English', locale: 'en-GB', words: () => import('./lang/en').then(({ en }) => ({ whole: en })) },
-  fr: { name: 'Français', locale: 'fr-FR', words: () => import('./lang/fr').then(({ fr }) => ({ whole: fr })) },
+  en: {
+    name: 'English',
+    locale: 'en-GB',
+    words: () => import('./lang/en').then(({ en }) => ({ whole: en })),
+    admin: () => import('./lang/en.admin').then(({ enAdmin }) => ({ whole: enAdmin })),
+  },
+  fr: {
+    name: 'Français',
+    locale: 'fr-FR',
+    country: 'FR',
+    words: () => import('./lang/fr').then(({ fr }) => ({ whole: fr })),
+    admin: () => import('./lang/fr.admin').then(({ frAdmin }) => ({ whole: frAdmin })),
+  },
 } satisfies Record<string, Language>
 
 export type Lang = keyof typeof LANGUAGES
@@ -127,6 +155,44 @@ export function dictionary(lang: Lang): Promise<Dict> {
   return found
 }
 
+/** Every whole dictionary asked for, by language, and those that have come. */
+const fetchedWhole = new Map<Lang, Promise<AdminDict>>()
+const whole = new Map<Lang, AdminDict>()
+
+/**
+ * A language's dictionary with the administration's words in it. Kept as
+ * `dictionary` keeps its own, and forgotten as it is when a fetch fails.
+ */
+export function adminDictionary(lang: Lang): Promise<AdminDict> {
+  let found = fetchedWhole.get(lang)
+  if (!found) {
+    const { admin } = LANGUAGES[lang] as Language
+    const own = admin?.().then(async (words) =>
+      'whole' in words ? words.whole : (completed(await adminDictionary('en'), words.part) as AdminWords),
+    )
+    found = Promise.all([dictionary(lang), own ?? adminDictionary('en')]).then(([t, words]) => {
+      const both = Object.assign(Object.create(null), t, {
+        admin: bare(words.admin),
+        settings: bare(words.settings),
+      }) as AdminDict
+      whole.set(lang, both)
+      return both
+    })
+    fetchedWhole.set(lang, found)
+    found.catch(() => fetchedWhole.delete(lang))
+  }
+  return found
+}
+
+/**
+ * Asks for the administration's words along with its first screen rather
+ * than after it. One that does not come is asked for again by the screen,
+ * which says so.
+ */
+export function readyForAdmin(): void {
+  adminDictionary(preferred()).catch(() => {})
+}
+
 function isLang(value: unknown): value is Lang {
   return typeof value === 'string' && LANGS.includes(value as Lang)
 }
@@ -149,6 +215,21 @@ export function preferred(): Lang {
   }
 
   return 'en'
+}
+
+/**
+ * The country the reader's language points to, if it points to one: the one
+ * their browser names beside it — `fr-CA`, `fr-BE` — else the language's own.
+ */
+export function countryOf(lang: Lang, tags: readonly string[] = navigator.languages ?? [navigator.language]): string | undefined {
+  const own = (LANGUAGES[lang] as Language).country
+  if (!own) return undefined
+  for (const tag of tags) {
+    const [base, ...rest] = tag.split('-')
+    const region = base?.toLowerCase() === lang ? rest.find((part) => /^[a-z]{2}$/i.test(part)) : undefined
+    if (region) return region.toUpperCase()
+  }
+  return own
 }
 
 /** The language the page opened in, and its words, once `ready` has them. */
@@ -197,9 +278,10 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // The choice still applies to this visit.
     }
-    // The page stays in the language it is in until the other has arrived.
-    dictionary(next).then(
-      (t) => {
+    // The page stays in the language it is in until the other has arrived —
+    // the administration's words too, where a screen of its own has been open.
+    Promise.all([dictionary(next), whole.size ? adminDictionary(next) : undefined]).then(
+      ([t]) => {
         if (asked.current === next) setShown((current) => (current.lang === next ? current : { lang: next, t }))
       },
       // The server was updated beneath a tab that was already open, and the
@@ -277,4 +359,15 @@ export function useI18n(): Value {
   }
 
   return value
+}
+
+/**
+ * The same, for a screen of the administration: its words too. Drawn once
+ * they have come — the page's own fallback stands in until then — and at once
+ * ever after.
+ */
+export function useAdminI18n(): Omit<Value, 't'> & { t: AdminDict } {
+  const value = useI18n()
+  const t = whole.get(value.lang) ?? use(adminDictionary(value.lang))
+  return useMemo(() => ({ ...value, t }), [value, t])
 }

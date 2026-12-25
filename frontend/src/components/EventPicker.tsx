@@ -13,7 +13,7 @@
  * the rest rather than at each tick.
  */
 
-import { useI18n } from '../lib/i18n'
+import { useAdminI18n } from '../lib/i18n'
 import type { WebhookEvents } from '../lib/types'
 import { Glyph } from './ui'
 
@@ -32,7 +32,7 @@ export function EventPicker({
   onChange: (next: string[]) => void
   disabled?: boolean
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const e = t.admin.notifications.events
   const says: Record<string, string | undefined> = t.admin.trail.says
 

@@ -34,7 +34,7 @@ import { api } from '../../../lib/api'
 import { cn } from '../../../lib/cn'
 import * as fmt from '../../../lib/format'
 import { useOrders } from '../../../lib/hooks'
-import { useI18n } from '../../../lib/i18n'
+import { useAdminI18n } from '../../../lib/i18n'
 import { providerName } from '../../../lib/labels'
 import { episodeLinks } from '../../../lib/links'
 import { airTime, airValue, episodeCode, episodesOf, seasonImages, seasonName, seasonNumbers, seasonPoster } from '../../../lib/media'
@@ -77,7 +77,7 @@ export function SeasonsTab({
   report?: ProvenanceReport
   onChanged: () => void
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const e = t.admin.editor
   const c = e.children
   const s = e.seasonsTab
@@ -580,7 +580,7 @@ function SeasonPictures({
   ask: (target: { path: string; label: string }) => void
   onChanged: () => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const c = t.admin.editor.children
   const s = t.admin.editor.seasonsTab.pictures
   const hide = useMutation({
@@ -728,7 +728,7 @@ function ShiftDates({
   onClose: () => void
   onChanged: () => void
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const s = t.admin.editor.seasonsTab.shift
   const [days, setDays] = useState('7')
   const [tried, setTried] = useState(false)
@@ -908,7 +908,7 @@ function EpisodeRow({
   onRemove?: () => void
   children: React.ReactNode
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const s = t.admin.editor.seasonsTab
   const ref = useRef<HTMLLIElement>(null)
 
@@ -1027,7 +1027,7 @@ function AddSeason({
   onChanged: () => void
   onAdded: (season: number) => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const c = t.admin.editor.children
   const s = t.admin.editor.seasonsTab
   const next = numbers.length ? Math.max(...numbers) + 1 : 1
@@ -1096,7 +1096,7 @@ function AddEpisode({
   onChanged: () => void
   onAdded: (episode: number) => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const c = t.admin.editor.children
   const s = t.admin.editor.seasonsTab
   const next = episodes.length ? Math.max(...episodes.map((episode) => episode.episodeNumber)) + 1 : 1

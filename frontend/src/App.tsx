@@ -8,7 +8,7 @@ import { Spinner } from './components/ui'
 import { useAdultPostersFromAccount } from './lib/adultPosters'
 import { ApiError, api } from './lib/api'
 import { useAuthOptions } from './lib/hooks'
-import { I18nProvider } from './lib/i18n'
+import { I18nProvider, readyForAdmin } from './lib/i18n'
 import { sessionCaches } from './lib/session'
 import type { Me } from './lib/types'
 import { Browse } from './routes/Browse'
@@ -51,7 +51,11 @@ const Account = named(() => import('./routes/Account'), 'Account')
 const Users = named(() => import('./routes/admin/Users'), 'Users')
 const Access = named(() => import('./routes/admin/Access'), 'Access')
 const UserDetail = named(() => import('./routes/admin/UserDetail'), 'UserDetail')
-const AdminShell = named(() => import('./components/AdminShell'), 'AdminShell')
+// Its words with it, side by side: every screen of the administration reads them.
+const AdminShell = named(() => {
+  readyForAdmin()
+  return import('./components/AdminShell')
+}, 'AdminShell')
 const Dashboard = named(() => import('./routes/admin/Dashboard'), 'Dashboard')
 const Catalogue = named(() => import('./routes/admin/Catalogue'), 'Catalogue')
 const AdminPeople = named(() => import('./routes/admin/People'), 'People')

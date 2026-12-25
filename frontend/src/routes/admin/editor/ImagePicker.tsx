@@ -22,7 +22,7 @@ import { Button, Dialog, FormField, Glyph, Input, Spinner } from '../../../compo
 import { api } from '../../../lib/api'
 import { cn } from '../../../lib/cn'
 import * as fmt from '../../../lib/format'
-import { useI18n } from '../../../lib/i18n'
+import { useAdminI18n } from '../../../lib/i18n'
 import { providerName } from '../../../lib/labels'
 import type { Image, MediaItem, Uploaded, WorkMedia } from '../../../lib/types'
 
@@ -104,7 +104,7 @@ export function ImagePicker({
   /** Fields of the caller's above the sources: a kind and a language, for a picture added. */
   extra?: ReactNode
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const p = t.admin.editor.picker
   const id = useId()
   const offered = candidates ?? []

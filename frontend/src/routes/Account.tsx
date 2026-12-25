@@ -177,7 +177,7 @@ function TieProvider({ me, onClose }: { me: User; onClose: () => void }) {
   const missing = me.hasPassword && password === ''
   const wrong = tie.error instanceof ApiError && tie.error.isUnauthorized
   const waiting = tie.isPending || tie.isSuccess
-  const refusal = tie.isError ? (wrong ? t.admin.config.passwordWrong : tie.error.message) : undefined
+  const refusal = tie.isError ? (wrong ? t.password.wrong : tie.error.message) : undefined
 
   return (
     <Dialog
@@ -206,7 +206,7 @@ function TieProvider({ me, onClose }: { me: User; onClose: () => void }) {
           {me.hasPassword ? t.account.providerTieBody : t.account.providerTieBodyNoPassword}
         </p>
         {me.hasPassword ? (
-          <FormField label={t.admin.config.currentPassword} htmlFor="tie-password" error={refusal}>
+          <FormField label={t.password.current} htmlFor="tie-password" error={refusal}>
             <Input
               id="tie-password"
               type="password"

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { bare, completed, dictionary, LANGS, plurals, preferred } from './i18n'
+import { adminDictionary, bare, completed, dictionary, LANGS, plurals, preferred } from './i18n'
 import { en, type Dict } from './lang/en'
+import { enAdmin } from './lang/en.admin'
 import { fr } from './lang/fr'
+import { frAdmin } from './lang/fr.admin'
 
 /** Every leaf of a dictionary, by its path, with what kind of value it is. */
 function leaves(value: unknown, at = ''): string[] {
@@ -69,6 +71,19 @@ describe('the dictionaries', () => {
   // so the build does not refuse a key French lacks there; this does.
   it('hold every key in French that they hold in English, and no other', () => {
     expect(leaves(fr).sort()).toEqual(leaves(en).sort())
+    expect(leaves(frAdmin).sort()).toEqual(leaves(enAdmin).sort())
+  })
+
+  it('keep the administration’s words to themselves, until its screens ask', async () => {
+    expect('admin' in (await dictionary('fr'))).toBe(false)
+    expect('settings' in (await dictionary('fr'))).toBe(false)
+
+    const t = await adminDictionary('fr')
+    expect(await adminDictionary('fr')).toBe(t)
+    expect(t.brand.tagline).toBe(fr.brand.tagline)
+    expect(t.admin.people.lead).toBe(frAdmin.admin.people.lead)
+    expect(Object.getPrototypeOf(t)).toBeNull()
+    expect(Object.getPrototypeOf(t.admin.people)).toBeNull()
   })
 
   it('complete a partial language from English', async () => {

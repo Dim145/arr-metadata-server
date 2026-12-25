@@ -587,8 +587,7 @@ function Entry({ line, rated }: { line: Line; rated: boolean }) {
 
   // A job in words: TMDB files a director with no job title of its own, and
   // "director" is the name of a type, not how either language says it.
-  const jobs = t.admin.editor.children as unknown as Record<string, unknown>
-  const job = (type: string) => (typeof jobs[type] === 'string' ? jobs[type] : type)
+  const job = (type: string) => (t.labels.creditType as Record<string, string>)[type] ?? type
   const acting = (role: Role) => role.creditType === 'actor' || role.creditType === 'guest'
 
   // What they did on the work as a whole, then what they did on its

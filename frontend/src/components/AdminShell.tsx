@@ -18,7 +18,7 @@ import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react
 import { api } from '../lib/api'
 import { useNavigationReset } from '../lib/hooks'
 import { cn } from '../lib/cn'
-import { useI18n, type Dict } from '../lib/i18n'
+import { useAdminI18n, type AdminDict } from '../lib/i18n'
 import { leaving } from '../lib/leave'
 import { LanguageToggle } from './LanguageToggle'
 import { ThemeToggle } from './ThemeToggle'
@@ -32,7 +32,7 @@ import { Glyph, Spinner, type GlyphName } from './ui'
 type Entry = {
   to: string
   glyph: GlyphName
-  label: (t: Dict) => string
+  label: (t: AdminDict) => string
   end?: boolean
   /** Whether it earns one of the five places a thumb can reach. */
   tab?: boolean
@@ -47,25 +47,25 @@ type Entry = {
 // the dashboard's figures link to each. Importing takes the place that frees,
 // because adding a work is an errand somebody actually runs from a phone.
 const NAV: Entry[] = [
-  { to: '/admin', glyph: 'gauge', label: (t) => t.admin.dashboard, end: true, tab: true, group: 'catalogue' },
-  { to: '/admin/catalogue', glyph: 'list', label: (t) => t.admin.catalogue, tab: true, group: 'catalogue' },
-  { to: '/admin/people', glyph: 'user', label: (t) => t.admin.peopleNav, group: 'catalogue' },
-  { to: '/admin/discover', glyph: 'discover', label: (t) => t.admin.discover, tab: true, group: 'catalogue' },
-  { to: '/admin/lists', glyph: 'list', label: (t) => t.admin.lists, group: 'catalogue' },
-  { to: '/admin/editorial', glyph: 'pencil', label: (t) => t.admin.editorialNav, group: 'catalogue' },
-  { to: '/admin/jobs', glyph: 'clock', label: (t) => t.admin.jobs, group: 'system', admin: true },
-  { to: '/admin/sources', glyph: 'cloud', label: (t) => t.admin.sourcesNav, group: 'system' },
+  { to: '/admin', glyph: 'gauge', label: (t) => t.places.dashboard, end: true, tab: true, group: 'catalogue' },
+  { to: '/admin/catalogue', glyph: 'list', label: (t) => t.places.catalogue, tab: true, group: 'catalogue' },
+  { to: '/admin/people', glyph: 'user', label: (t) => t.places.people, group: 'catalogue' },
+  { to: '/admin/discover', glyph: 'discover', label: (t) => t.places.discover, tab: true, group: 'catalogue' },
+  { to: '/admin/lists', glyph: 'list', label: (t) => t.places.lists, group: 'catalogue' },
+  { to: '/admin/editorial', glyph: 'pencil', label: (t) => t.places.editorial, group: 'catalogue' },
+  { to: '/admin/jobs', glyph: 'clock', label: (t) => t.places.jobs, group: 'system', admin: true },
+  { to: '/admin/sources', glyph: 'cloud', label: (t) => t.places.sources, group: 'system' },
   { to: '/admin/arr', glyph: 'link', label: (t) => t.admin.arrNav, group: 'system', admin: true },
-  { to: '/admin/media', glyph: 'image', label: (t) => t.admin.mediaNav, group: 'system', admin: true },
+  { to: '/admin/media', glyph: 'image', label: (t) => t.places.media, group: 'system', admin: true },
   { to: '/admin/cache', glyph: 'database', label: (t) => t.admin.cacheNav, group: 'system', admin: true },
-  { to: '/admin/backups', glyph: 'shield', label: (t) => t.admin.backupsNav, group: 'system', admin: true },
-  { to: '/admin/audit', glyph: 'journal', label: (t) => t.admin.audit, group: 'system', admin: true },
-  { to: '/admin/logs', glyph: 'terminal', label: (t) => t.admin.logsNav, group: 'system', admin: true },
-  { to: '/admin/notifications', glyph: 'bell', label: (t) => t.admin.notificationsNav, group: 'system', admin: true },
-  { to: '/admin/users', glyph: 'user', label: (t) => t.admin.users, group: 'access', admin: true },
-  { to: '/admin/access', glyph: 'globe', label: (t) => t.admin.accessPage, group: 'access', admin: true },
-  { to: '/admin/clients', glyph: 'key', label: (t) => t.admin.clients, tab: true, group: 'access', admin: true },
-  { to: '/admin/settings', glyph: 'settings', label: (t) => t.admin.settings, tab: true, group: 'access', admin: true },
+  { to: '/admin/backups', glyph: 'shield', label: (t) => t.places.backups, group: 'system', admin: true },
+  { to: '/admin/audit', glyph: 'journal', label: (t) => t.places.audit, group: 'system', admin: true },
+  { to: '/admin/logs', glyph: 'terminal', label: (t) => t.places.logs, group: 'system', admin: true },
+  { to: '/admin/notifications', glyph: 'bell', label: (t) => t.places.notifications, group: 'system', admin: true },
+  { to: '/admin/users', glyph: 'user', label: (t) => t.places.users, group: 'access', admin: true },
+  { to: '/admin/access', glyph: 'globe', label: (t) => t.places.access, group: 'access', admin: true },
+  { to: '/admin/clients', glyph: 'key', label: (t) => t.places.clients, tab: true, group: 'access', admin: true },
+  { to: '/admin/settings', glyph: 'settings', label: (t) => t.places.settings, tab: true, group: 'access', admin: true },
 ]
 
 const GROUPS = ['catalogue', 'system', 'access'] as const
@@ -93,7 +93,7 @@ export function useAdminTitle(title: string | null) {
 }
 
 export function AdminShell() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const location = useLocation()
   useNavigationReset('admin-main')
   const [override, setOverride] = useState<string | null>(null)
@@ -141,7 +141,7 @@ export function AdminShell() {
       <Sidebar me={me.data} />
 
       <div className="flex min-w-0 flex-col">
-        <TopBar title={override ?? (current ? current.label(t) : t.admin.title)} />
+        <TopBar title={override ?? (current ? current.label(t) : t.places.administration)} />
 
         <main
           id="admin-main"
@@ -173,27 +173,27 @@ export function AdminShell() {
  * a task to run, followed on the Tasks page once it has started.
  */
 function AdminCommands({ isAdmin }: { isAdmin: boolean }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
   const go = (to: string) => () => leaving(() => navigate(to))
   const places: Command[] = [
-    { id: 'go-dashboard', label: t.admin.dashboard, keys: 'g d', run: go('/admin') },
-    { id: 'go-catalogue', label: t.admin.catalogue, keys: 'g c', run: go('/admin/catalogue') },
-    { id: 'go-people', label: t.admin.peopleNav, keys: 'g p', run: go('/admin/people') },
-    { id: 'go-discover', label: t.admin.discover, keys: 'g i', run: go('/admin/discover') },
-    { id: 'go-lists', label: t.admin.lists, keys: 'g l', run: go('/admin/lists') },
+    { id: 'go-dashboard', label: t.places.dashboard, keys: 'g d', run: go('/admin') },
+    { id: 'go-catalogue', label: t.places.catalogue, keys: 'g c', run: go('/admin/catalogue') },
+    { id: 'go-people', label: t.places.people, keys: 'g p', run: go('/admin/people') },
+    { id: 'go-discover', label: t.places.discover, keys: 'g i', run: go('/admin/discover') },
+    { id: 'go-lists', label: t.places.lists, keys: 'g l', run: go('/admin/lists') },
     ...(isAdmin
       ? [
-          { id: 'go-jobs', label: t.admin.jobs, keys: 'g t', run: go('/admin/jobs') },
-          { id: 'go-media', label: t.admin.mediaNav, keys: 'g m', run: go('/admin/media') },
-          { id: 'go-backups', label: t.admin.backupsNav, keys: 'g b', run: go('/admin/backups') },
-          { id: 'go-audit', label: t.admin.audit, keys: 'g a', run: go('/admin/audit') },
-          { id: 'go-notifications', label: t.admin.notificationsNav, keys: 'g n', run: go('/admin/notifications') },
-          { id: 'go-users', label: t.admin.users, keys: 'g u', run: go('/admin/users') },
-          { id: 'go-clients', label: t.admin.clients, keys: 'g k', run: go('/admin/clients') },
-          { id: 'go-settings', label: t.admin.settings, keys: 'g s', run: go('/admin/settings') },
+          { id: 'go-jobs', label: t.places.jobs, keys: 'g t', run: go('/admin/jobs') },
+          { id: 'go-media', label: t.places.media, keys: 'g m', run: go('/admin/media') },
+          { id: 'go-backups', label: t.places.backups, keys: 'g b', run: go('/admin/backups') },
+          { id: 'go-audit', label: t.places.audit, keys: 'g a', run: go('/admin/audit') },
+          { id: 'go-notifications', label: t.places.notifications, keys: 'g n', run: go('/admin/notifications') },
+          { id: 'go-users', label: t.places.users, keys: 'g u', run: go('/admin/users') },
+          { id: 'go-clients', label: t.places.clients, keys: 'g k', run: go('/admin/clients') },
+          { id: 'go-settings', label: t.places.settings, keys: 'g s', run: go('/admin/settings') },
         ]
       : []),
   ]
@@ -231,7 +231,7 @@ function AdminCommands({ isAdmin }: { isAdmin: boolean }) {
 /* ── Wide ─────────────────────────────────────────────────────────────────── */
 
 function Sidebar({ me }: { me: Me }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const identity = me.identity
   const who = me.user
     ? { name: me.user.name, role: t.labels.roles[me.user.role] }
@@ -276,7 +276,7 @@ function Sidebar({ me }: { me: Me }) {
             {t.brand.name}
           </span>
           <span className="mt-1.5 flex items-center gap-2">
-            <span className="label text-vermillion">{t.admin.title}</span>
+            <span className="label text-vermillion">{t.places.administration}</span>
             {settings.data ? (
               <span className="inline-flex items-center gap-1.5 font-mono text-label text-bone-faint tabular-nums">
                 v{settings.data.version}
@@ -325,7 +325,7 @@ function Sidebar({ me }: { me: Me }) {
             }
           >
             <Glyph name="user" className="size-4" />
-            {t.admin.account}
+            {t.places.account}
           </NavLink>
         ) : null}
         <Link
@@ -357,7 +357,7 @@ function Sidebar({ me }: { me: Me }) {
 }
 
 function NavRow({ entry, badge }: { entry: Entry; badge?: number }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
 
   return (
     <NavLink
@@ -407,7 +407,7 @@ function NavRow({ entry, badge }: { entry: Entry; badge?: number }) {
  * catalogue.
  */
 function TopBar({ title }: { title: string }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const location = useLocation()
 
   const up = location.pathname.startsWith('/admin/catalogue/')
@@ -440,7 +440,7 @@ function TopBar({ title }: { title: string }) {
 }
 
 function TabBar({ me }: { me: Me }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const tabs = allowed(me).filter((entry) => entry.tab)
 
   return (

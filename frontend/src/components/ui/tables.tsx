@@ -520,7 +520,7 @@ export function Th({
         <button
           type="button"
           onClick={() => table.sortBy(column)}
-          title={t.admin.table.sortBy(described.label)}
+          title={t.table.sortBy(described.label)}
           className={cn(
             'label -mx-1.5 inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-1.5 transition-colors duration-150',
             'hover:bg-ink-high hover:text-bone',
@@ -627,7 +627,7 @@ export function Tr({
  */
 export function TableOptions({ table, className }: { table: DataTableState; className?: string }) {
   const { t } = useI18n()
-  const o = t.admin.table
+  const o = t.table
   const optional = table.columns.filter((column) => !column.always)
 
   return (

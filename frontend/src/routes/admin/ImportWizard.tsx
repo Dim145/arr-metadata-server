@@ -32,7 +32,7 @@ import {
 import { ApiError, api } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import * as fmt from '../../lib/format'
-import { useI18n } from '../../lib/i18n'
+import { useAdminI18n } from '../../lib/i18n'
 import { MOST_LINES, linesOfFile, linesOfText, worthImporting } from '../../lib/importFile'
 import { languageName } from '../../lib/labels'
 import { TEXT_LANGUAGES } from '../../lib/prefs'
@@ -57,7 +57,7 @@ type Shown = 'all' | 'candidate' | 'held' | 'trouble'
 const DRAWN = 500
 
 export function ImportWizard({ picked, onClearPicked }: { picked: ImportLine[]; onClearPicked: () => void }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const w = t.admin.wizard
   const [step, setStep] = useState<Step>('source')
   const [text, setText] = useState('')
@@ -231,7 +231,7 @@ function Source({
   error: string | undefined
   onCheck: () => void
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const w = t.admin.wizard
   const ids = useId()
   const [over, setOver] = useState(false)
@@ -355,7 +355,7 @@ function Source({
 const TROUBLE: ImportPreviewLine['status'][] = ['missing', 'unreadable', 'needs_kind', 'repeated']
 
 function PreviewStep({ preview, onBack, onNext }: { preview: ImportPreview; onBack: () => void; onNext: () => void }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const w = t.admin.wizard
   const [shown, setShown] = useState<Shown>('all')
   const { counts } = preview
@@ -427,7 +427,7 @@ function camel(status: ImportPreviewLine['status']): keyof ImportPreview['counts
 }
 
 function PreviewRow({ line }: { line: ImportPreviewLine }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const w = t.admin.wizard
   const tone = line.status === 'candidate' ? 'provider' : line.status === 'held' ? 'neutral' : 'accent'
 
@@ -489,7 +489,7 @@ function Options({
   onBack: () => void
   onStart: () => void
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const w = t.admin.wizard
   const ids = useId()
   const selections = useQuery({
@@ -573,7 +573,7 @@ function Options({
 /* ── The run ──────────────────────────────────────────────────────────────── */
 
 function Follow({ started, onAgain }: { started: BatchStarted; onAgain: () => void }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const w = t.admin.wizard
   const run = useQuery({
     queryKey: ['job', started.jobId],

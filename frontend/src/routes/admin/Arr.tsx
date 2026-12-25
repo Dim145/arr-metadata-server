@@ -41,7 +41,7 @@ import {
 } from '../../components/ui'
 import { ApiError, api } from '../../lib/api'
 import * as fmt from '../../lib/format'
-import { useI18n, type Dict } from '../../lib/i18n'
+import { useAdminI18n, type AdminDict } from '../../lib/i18n'
 import type {
   ArrApp as GeneratedApp,
   ArrConfiguration as GeneratedConfiguration,
@@ -93,7 +93,7 @@ function draftsOf(config: ArrConfiguration): Record<ArrApp, Draft> {
 }
 
 /** What the page calls the secret of a connection: an API key, or Plex's token. */
-function secretWords(app: ArrApp, t: Dict) {
+function secretWords(app: ArrApp, t: AdminDict) {
   const p = t.admin.arrPage
   return app === 'plex'
     ? {
@@ -144,7 +144,7 @@ function keyMoves(kept: ArrConnection, typed: string): boolean {
  * `12 already here, 30 imported, 2 not found, 0 failed, of 44`, with
  * `{n} of {total}: ` before it while it runs and `stopped: ` once stopped.
  */
-function describeSeed(detail: string | null | undefined, t: Dict): string | null {
+function describeSeed(detail: string | null | undefined, t: AdminDict): string | null {
   if (!detail) return null
   const p = t.admin.arrPage
   const m = detail.match(
@@ -158,7 +158,7 @@ function describeSeed(detail: string | null | undefined, t: Dict): string | null
 }
 
 export function Arr() {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.arrPage
 
   const config = useQuery({
@@ -171,7 +171,7 @@ export function Arr() {
   return (
     <div className="mx-auto max-w-6xl">
       <header className="rise mb-8">
-        <Label>{t.admin.title}</Label>
+        <Label>{t.places.administration}</Label>
         <h1 className="mt-2 font-display text-3xl font-medium text-bone sm:text-4xl">{t.admin.arrNav}</h1>
         <p className="mt-3 max-w-prose text-sm leading-relaxed text-bone-dim">{p.lead}</p>
       </header>
@@ -208,7 +208,7 @@ export function Arr() {
 /* ── The three connections ────────────────────────────────────────────────── */
 
 function Connections({ config }: { config: ArrConfiguration }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.arrPage
   const queryClient = useQueryClient()
   const [drafts, setDrafts] = useState<Record<ArrApp, Draft>>(() => draftsOf(config))
@@ -286,7 +286,7 @@ function ConnectionPanel({
   draft: Draft
   onChange: (draft: Draft) => void
 }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.arrPage
   const current = config[app]
   const name = NAMES[app]
@@ -434,7 +434,7 @@ function ConnectionPanel({
 /* ── Telling them of a change ─────────────────────────────────────────────── */
 
 function Push({ config }: { config: ArrConfiguration }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const p = t.admin.arrPage
   const queryClient = useQueryClient()
   const connected = APPS.some((app) => config[app].ready)
@@ -482,7 +482,7 @@ function Push({ config }: { config: ArrConfiguration }) {
 /* ── The seed ─────────────────────────────────────────────────────────────── */
 
 function Seed({ connected }: { connected: boolean }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const p = t.admin.arrPage
   const queryClient = useQueryClient()
 
@@ -587,7 +587,7 @@ function Seed({ connected }: { connected: boolean }) {
 /* ── What was told lately ─────────────────────────────────────────────────── */
 
 function Outcome({ outcome }: { outcome: ArrPush['outcome'] }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   const word = t.admin.arrPage.outcomes[outcome] ?? outcome
   if (outcome === 'failed') {
     return (
@@ -606,7 +606,7 @@ function Outcome({ outcome }: { outcome: ArrPush['outcome'] }) {
 }
 
 function Work({ push }: { push: ArrPush }) {
-  const { t } = useI18n()
+  const { t } = useAdminI18n()
   if (push.mediaId && push.title) {
     return (
       <Link
@@ -621,7 +621,7 @@ function Work({ push }: { push: ArrPush }) {
 }
 
 function Sent({ pushes }: { pushes: ArrPush[] }) {
-  const { t, locale } = useI18n()
+  const { t, locale } = useAdminI18n()
   const p = t.admin.arrPage
   const why = (push: ArrPush) => push.reasons.map((reason) => p.reasons[reason] ?? reason).join(', ')
 
