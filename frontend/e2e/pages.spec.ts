@@ -60,6 +60,21 @@ function codeOf(episode: Episode): string {
 }
 
 /**
+ * An episode's title as the page writes it: its own, or its number where
+ * nobody has named it yet — nothing, TheTVDB's `TBA`, or "Episode 3", as
+ * `episodeName` tells them in src/lib/media.ts.
+ */
+function shownTitle(episode: Episode): string | RegExp {
+  const given = episode.title?.trim() ?? ''
+  const numbered = /^[eé]pisode\s*(\d+)$/i.exec(given)
+  const unnamed =
+    !given ||
+    /^(tba|tbd|to be (announced|determined))$/i.test(given) ||
+    Number(numbered?.[1]) === episode.episodeNumber
+  return unnamed ? pattern(`(^|\\s)(Episode|Épisode) ${episode.episodeNumber}$`) : given
+}
+
+/**
  * The most popular running series with an episode still to air, and that
  * episode: the first regular one not yet aired, as the page picks it.
  */
@@ -173,9 +188,7 @@ test.describe('an episode', () => {
     const [first, second] = episodes as [Episode, Episode]
 
     await page.goto(`/work/${work!.id}/season/${number}/episode/${first.episodeNumber}`)
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      first.title || pattern(`^(Episode|Épisode) ${first.episodeNumber}$`),
-    )
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(shownTitle(first))
 
     if (first.tvdbId) {
       // Offered in the header and again in the record: every one opens beside
@@ -339,7 +352,7 @@ test.describe('a running series', () => {
       `a[href="/work/${work.id}/season/${next.seasonNumber}/episode/${next.episodeNumber}"]`,
     )
     await expect(episode).toHaveAccessibleName(pattern(`^(Next episode:|Prochain épisode :)\\s+${codeOf(next)} · `))
-    if (next.title) await expect(episode).toContainText(next.title)
+    await expect(episode).toContainText(shownTitle(next))
     // "2 of 8 aired" while the season is under way, "8 episodes" before it
     // is — the season chart's words.
     const count = plate.locator(`a[href="/work/${work.id}/season/${next.seasonNumber}"]`)
