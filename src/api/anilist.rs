@@ -59,7 +59,7 @@ use crate::{
     error::{AppError, AppResult},
     service::{
         self,
-        cour::{Cour, Next, Status},
+        cour::{Airing, Cour, Next, Status},
     },
     state::AppState,
 };
@@ -110,6 +110,7 @@ const ANIME_ONLY: &[&str] = &[
     "seasonYear",
     "duration",
     "nextAiringEpisode",
+    "previousAiringEpisode",
 ];
 
 /// What only a manga has a value for: an anime's are null.
@@ -1037,8 +1038,9 @@ fn write_studio(studios: &mut Map<String, Value>, name: &str) -> bool {
 ///   entry's episodes, or an episode made by hand among them, the entry is
 ///   described from the episodes as they are served ([`Cour`]): its first
 ///   day, how far it has got, the next episode to air — its number counted
-///   from the entry's first — or none once it has finished, and its last
-///   day then. Its count of episodes is written only where an episode made
+///   from the entry's first — or none once it has finished, the last to
+///   have aired, or none before the first, and its last day once it has
+///   finished. Its count of episodes is written only where an episode made
 ///   here is among them and it has finished: a count still growing says
 ///   nothing a correction made.
 /// - **The work's own.** Its status, locked: ended is every entry
@@ -1057,6 +1059,8 @@ fn write_airing(object: &mut Map<String, Value>, item: &MediaItem, cour: &Cour, 
     let mut episodes: Option<i64> = None;
     // Some(None) is none to air.
     let mut next: Option<Option<&Next>> = None;
+    // Some(None) is none aired.
+    let mut previous: Option<Option<Airing>> = None;
 
     if cour.corrected {
         start.clone_from(&cour.starts);
@@ -1070,13 +1074,26 @@ fn write_airing(object: &mut Map<String, Value>, item: &MediaItem, cour: &Cour, 
             (None, Some(Status::Finished)) => Some(None),
             _ => None,
         };
+        if object
+            .get("previousAiringEpisode")
+            .is_some_and(Value::is_object)
+        {
+            let schedule = service::cour::schedule(item, cour);
+            previous = match (service::cour::aired_last(&schedule, now), cour.status) {
+                (Some(aired), _) => Some(Some(aired)),
+                (None, Some(Status::NotYetReleased)) => Some(None),
+                _ => None,
+            };
+        }
     }
 
     let locked = crate::wire::anilist::locked_airing(item, cour);
     if let Some(said) = locked.status {
         status = Some(said);
-        if said == Status::Finished {
-            next = Some(None);
+        match said {
+            Status::Finished => next = Some(None),
+            Status::NotYetReleased => previous = Some(None),
+            Status::Releasing => {}
         }
     }
     if locked.start.is_some() {
@@ -1108,33 +1125,50 @@ fn write_airing(object: &mut Map<String, Value>, item: &MediaItem, cour: &Cour, 
         object.insert("episodes".to_string(), Value::from(count));
         changed = true;
     }
-    match next {
-        Some(None) => {
-            if object
-                .get("nextAiringEpisode")
-                .is_some_and(|theirs| !theirs.is_null())
-            {
-                object.insert("nextAiringEpisode".to_string(), Value::Null);
-                changed = true;
-            }
+    for (key, said) in [
+        (
+            "nextAiringEpisode",
+            next.map(|next| next.map(|coming| (coming.episode, coming.airing_at))),
+        ),
+        (
+            "previousAiringEpisode",
+            previous.map(|previous| previous.map(|aired| (aired.episode, aired.airing_at))),
+        ),
+    ] {
+        if let Some(said) = said {
+            changed |= write_scheduled(object, key, said, now);
         }
-        // Over the one AniList gave: what a client asked of it is known
-        // only from what came back, and its id is AniList's.
-        Some(Some(coming)) => {
-            if let Some(Value::Object(theirs)) = object.get_mut("nextAiringEpisode") {
-                for (key, value) in [
-                    ("airingAt", coming.airing_at),
-                    ("timeUntilAiring", coming.airing_at - now),
-                    ("episode", i64::from(coming.episode)),
-                ] {
-                    if let Some(slot) = theirs.get_mut(key) {
-                        *slot = Value::from(value);
-                        changed = true;
-                    }
-                }
-            }
+    }
+    changed
+}
+
+/// An episode on the schedule — its number within the entry and its instant —
+/// written over the one AniList gave under `key`; null for none. Over
+/// AniList's alone: what a client asked of it is known only from what came
+/// back, and its id is AniList's.
+fn write_scheduled(
+    object: &mut Map<String, Value>,
+    key: &str,
+    said: Option<(i32, i64)>,
+    now: i64,
+) -> bool {
+    let Some(Value::Object(theirs)) = object.get_mut(key) else {
+        return false;
+    };
+    let Some((episode, airing_at)) = said else {
+        object.insert(key.to_string(), Value::Null);
+        return true;
+    };
+    let mut changed = false;
+    for (part, value) in [
+        ("airingAt", airing_at),
+        ("timeUntilAiring", airing_at - now),
+        ("episode", i64::from(episode)),
+    ] {
+        if let Some(slot) = theirs.get_mut(part) {
+            *slot = Value::from(value);
+            changed = true;
         }
-        None => {}
     }
     changed
 }
@@ -3449,6 +3483,61 @@ mod tests {
         assert_eq!(entry["episodes"], json!(7));
         assert_eq!(entry["nextAiringEpisode"], Value::Null);
         assert_eq!(entry["status"], json!("FINISHED"));
+    }
+
+    #[test]
+    fn the_episode_aired_last_follows_what_was_corrected_here() {
+        let as_theirs = || {
+            object(json!({ "id": 3, "previousAiringEpisode":
+                { "id": 76, "airingAt": 1, "timeUntilAiring": 1, "episode": 6 } }))
+        };
+        let mut item = locked_anime();
+        item.episodes = [(6, "2026-10-04"), (7, "2026-10-11"), (8, "2026-11-08")]
+            .map(|(number, day)| {
+                let mut episode = repo::child::blank_episode(2, number);
+                episode.air_date_utc = Some(format!("{day}T12:00:00Z"));
+                episode
+            })
+            .to_vec();
+
+        // The second half begins at the season's seventh: its first, three
+        // weeks ago; the sixth is the first half's, the eighth to come.
+        let mut entry = as_theirs();
+        assert!(write_airing(&mut entry, &item, &second_half(), NOW));
+        let ago = 21 * 86_400;
+        assert_eq!(
+            entry["previousAiringEpisode"],
+            json!({ "id": 76, "airingAt": NOW - ago, "timeUntilAiring": -ago, "episode": 1 })
+        );
+
+        // Nothing corrected: AniList's. Where it gave none, none is made.
+        let untouched = Cour {
+            corrected: false,
+            ..second_half()
+        };
+        let mut entry = as_theirs();
+        assert!(!write_airing(&mut entry, &item, &untouched, NOW));
+        assert_eq!(entry, as_theirs());
+        let mut none = object(json!({ "id": 3, "previousAiringEpisode": null }));
+        assert!(!write_airing(&mut none, &item, &second_half(), NOW));
+
+        // Every episode moved to a day to come: none has aired.
+        let mut later = item.clone();
+        later.episodes.retain(|episode| episode.episode_number > 7);
+        let unreleased = Cour {
+            status: Some(Status::NotYetReleased),
+            ..second_half()
+        };
+        let mut entry = as_theirs();
+        assert!(write_airing(&mut entry, &later, &unreleased, NOW));
+        assert_eq!(entry["previousAiringEpisode"], Value::Null);
+
+        // The work locked as not released outweighs its episodes.
+        item.status = Some("upcoming".into());
+        item.locked_fields.push("item/status".into());
+        let mut entry = as_theirs();
+        assert!(write_airing(&mut entry, &item, &second_half(), NOW));
+        assert_eq!(entry["previousAiringEpisode"], Value::Null);
     }
 
     #[test]

@@ -486,6 +486,15 @@ pub fn schedule(item: &MediaItem, cour: &Cour) -> Vec<Airing> {
         .collect()
 }
 
+/// The episode of a [`schedule`] aired last as of `now`, in seconds since
+/// the epoch: AniList's `previousAiringEpisode`. None before the first.
+pub fn aired_last(schedule: &[Airing], now: i64) -> Option<Airing> {
+    schedule
+        .iter()
+        .rfind(|airing| airing.airing_at <= now)
+        .copied()
+}
+
 /// What names an episode for good: the catalogue's id for it, else — one
 /// not stored — its work's and its own numbers.
 fn episode_key(item: &MediaItem, episode: &Episode) -> String {

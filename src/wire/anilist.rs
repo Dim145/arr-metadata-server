@@ -57,7 +57,7 @@ use crate::{
     graphql::{Arguments, FieldError, Object, Resolved},
     providers::mal,
     service::{
-        cour::{Airing, AnilistSeason, Cour, Next, Status},
+        cour::{self, Airing, AnilistSeason, Cour, Next, Status},
         ids,
     },
 };
@@ -1002,7 +1002,8 @@ enum Absent {
     False,
 }
 
-/// Every field of AniList's `Media`, as introspected on 1 November 2026
+/// Every field of AniList's `Media`, as introspected on 1 November 2026, and
+/// `previousAiringEpisode`, which it grew by 28 December
 /// (`scripts/watch/snapshots/anilist.json`), with the arguments it takes,
 /// and what an entry written here answers for it where it holds nothing.
 const MEDIA: &[(&str, &[&str], Absent)] = &[
@@ -1060,6 +1061,7 @@ const MEDIA: &[(&str, &[&str], Absent)] = &[
     ("isFavouriteBlocked", &[], Absent::False),
     ("isAdult", &[], Absent::Null),
     ("nextAiringEpisode", &[], Absent::Null),
+    ("previousAiringEpisode", &[], Absent::Null),
     (
         "airingSchedule",
         &["notYetAired", "page", "perPage"],
@@ -1241,7 +1243,9 @@ impl Object for Media<'_> {
             "isAdult" => Resolved::Value(json!(item.is_adult)),
             // Two episodes of the entry under one id would be one to a
             // client, whichever of them it is shown.
-            "nextAiringEpisode" | "airingSchedule" if !distinct(entry.schedule) => {
+            "nextAiringEpisode" | "previousAiringEpisode" | "airingSchedule"
+                if !distinct(entry.schedule) =>
+            {
                 return Err(FieldError::Unanswerable);
             }
             "nextAiringEpisode" => match &written.run.next {
@@ -1255,6 +1259,14 @@ impl Object for Media<'_> {
                         .ok_or(FieldError::Unanswerable)?,
                 }),
                 None => Resolved::Null,
+            },
+            // The last to have aired, of an entry that has finished too; none
+            // of one a lock here says is not released.
+            "previousAiringEpisode" => match cour::aired_last(entry.schedule, entry.now) {
+                Some(airing) if written.run.status != Some(Status::NotYetReleased.anilist()) => {
+                    Resolved::object(Scheduled { written, airing })
+                }
+                _ => Resolved::Null,
             },
             "airingSchedule" => {
                 let (page, per_page) = page_asked(arguments)?;
@@ -3955,6 +3967,7 @@ mod tests {
               voiceActors { id isFavourite isFavouriteBlocked }
             } }
             nextAiringEpisode { id airingAt timeUntilAiring episode mediaId }
+            previousAiringEpisode { id airingAt timeUntilAiring episode mediaId }
             airingSchedule { nodes { id airingAt timeUntilAiring episode mediaId } }
           } }";
         let theirs = fixture("media-finished");
@@ -4962,5 +4975,43 @@ mod tests {
         held.schedule[last].id = held.schedule[0].id;
         assert!(!distinct(&held.schedule));
         assert_eq!(held.answer(asked, &[]), Err(Failure::Unanswerable));
+        assert_eq!(
+            held.answer("{ Media { previousAiringEpisode { episode } } }", &[]),
+            Err(Failure::Unanswerable)
+        );
+    }
+
+    #[test]
+    fn the_episode_aired_last_is_written_until_a_lock_says_none_has() {
+        let asked = "{ Media {
+            previousAiringEpisode { id airingAt timeUntilAiring episode mediaId }
+            airingSchedule(notYetAired: false, perPage: 50) {
+              nodes { id airingAt timeUntilAiring episode mediaId }
+            }
+          } }";
+        // Airing, and finished: the last of the schedule's that has aired.
+        for (item, episode) in [(one_piece(), 1179), (frieren(), 28)] {
+            let held = Held::whole(item, None);
+            let media = &held.answer(asked, &[]).unwrap()["Media"];
+            let last = &media["previousAiringEpisode"];
+            assert_eq!(last["episode"], json!(episode));
+            assert!(last["timeUntilAiring"].as_i64().unwrap() <= 0);
+            assert_eq!(
+                Some(last),
+                media["airingSchedule"]["nodes"].as_array().unwrap().last()
+            );
+        }
+
+        // Locked as not released: none has aired. A film has no schedule.
+        let mut upcoming = one_piece();
+        upcoming.status = Some("upcoming".into());
+        upcoming.locked_fields.push("item/status".into());
+        for item in [upcoming, your_name()] {
+            let held = Held::whole(item, None);
+            assert_eq!(
+                held.answer(asked, &[]).unwrap()["Media"]["previousAiringEpisode"],
+                Value::Null
+            );
+        }
     }
 }

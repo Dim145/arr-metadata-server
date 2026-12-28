@@ -539,8 +539,8 @@ hands it; with `wikidata.enabled`, a work the catalogue ties to no AniList id is
 under the one Wikidata ties to it, where nothing makes that ambiguous. The query is
 read as GraphQL reads it — variables and their defaults, fragments, aliases,
 `@include` and `@skip`, `__typename` — and the entry is written from the catalogue:
-its days, status, count, season, next episodes and schedule from its episodes as
-served, corrections included; the work's English title and overview, pictures,
+its days, status, count, season, last and next episodes and schedule from its
+episodes as served, corrections included; the work's English title and overview, pictures,
 trailer and characters, with who voices them, for an entry that is the whole work;
 then AniList's own document of the work's entry as last fetched — its romaji and
 native titles, other names, tags, studios, score, count of members and relations —

@@ -7,6 +7,14 @@ may change what the API or the configuration means, and says so here.
 
 ## [Unreleased]
 
+### Added
+
+- **AniList's `previousAiringEpisode`**, the episode of an entry aired last,
+  which its schema grew in December 2026: the AniList relay answers it from
+  the catalogue, where a query asking for it was refused with `400` as a field
+  AniList does not have (*local-first*, *local-only*), and writes into
+  AniList's own the air dates corrected here, as it does for the next one.
+
 ## [0.19.0] — 2026-12-25
 
 ### Added

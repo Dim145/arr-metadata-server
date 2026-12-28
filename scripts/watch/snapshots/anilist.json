@@ -1,5 +1,5 @@
 {
-  "taken": "2026-12-04",
+  "taken": "2026-12-28",
   "endpoint": "https://graphql.anilist.co",
   "watched": [
     "ActivityReply",
@@ -204,6 +204,7 @@
     "Media.isFavouriteBlocked": "Boolean!",
     "Media.isAdult": "Boolean",
     "Media.nextAiringEpisode": "AiringSchedule",
+    "Media.previousAiringEpisode": "AiringSchedule",
     "Media.airingSchedule": "AiringScheduleConnection",
     "Media.airingSchedule(notYetAired:)": "Boolean",
     "Media.airingSchedule(page:)": "Int",
@@ -1189,6 +1190,7 @@
     "User.bannerImage": "String",
     "User.isFollowing": "Boolean",
     "User.isFollowRequested": "Boolean",
+    "User.followRequestNote": "String",
     "User.isLocked": "Boolean",
     "User.isFollower": "Boolean",
     "User.isBlocked": "Boolean",

@@ -15,6 +15,7 @@ query {
     seasonYear
     duration
     nextAiringEpisode { id }
+    previousAiringEpisode { id }
     chapters
     volumes
     title { english userPreferred }
